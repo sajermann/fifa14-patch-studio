@@ -15,9 +15,10 @@ import unicodedata
 from . import fifa14, formation, installer, kitfonts, t3db, teamkits
 from .gamefs import DATABASE, GameFiles
 
-SCHEMA_VERSION = 8  # 2: country names and flags; 3: formations and the kit files of each team; 4: kit print, fonts;
+SCHEMA_VERSION = 9  # 2: country names and flags; 3: formations and the kit files of each team; 4: kit print, fonts;
 #                    5: the country's confederation; 6: the country's row and its sound row (audionation);
-#                    7: stadiums (rows, names, files) and the teams' stadium links; 8: each formation's row
+#                    7: stadiums (rows, names, files) and the teams' stadium links; 8: each formation's row;
+#                    9: the full names the game shows for some generic formations (names kind 'formation')
 LOCALE = 'data/loc/locale.big'
 
 SCHEMA = """
@@ -55,6 +56,9 @@ TEAM_KEYS = fifa14.TEAM_NAME_STRINGS     # full, abbr15, abbr10, abbr7, abbr3, c
 LEAGUE_KEYS = fifa14.LEAGUE_NAME_STRINGS  # full, abbr15, abbr, trophy, trophy_abbr15
 COUNTRY_KEYS = fifa14.COUNTRY_NAME_STRINGS  # full, abbr3
 STADIUM_KEYS = fifa14.STADIUM_NAME_STRINGS  # full
+# the name the game shows for a generic formation whose formationfullnameid is not -1 ("4-3-3 Attack"); the others
+# show their formationname
+FORMATION_FULL_NAME = 'Formation_FullName_'
 
 
 def fold(text) -> str:
@@ -124,10 +128,14 @@ def build(game_dir: str, path: str, progress=None) -> str:
     search_league: dict[int, set[str]] = {}
     search_country: dict[int, set[str]] = {}
     prefixes = (tuple(TEAM_KEYS.values()) + tuple(LEAGUE_KEYS.values()) + tuple(COUNTRY_KEYS.values())
-                + tuple(STADIUM_KEYS.values()))
+                + tuple(STADIUM_KEYS.values()) + (FORMATION_FULL_NAME,))
+    formation_texts: dict[str, dict[int, str]] = {}  # language -> {formationfullnameid: text}
     for i, lang in enumerate(langs):
         step(f'language {lang}', 0.1 + 0.5 * i / max(1, len(langs)))
         strings = _language_strings(files, lang, prefixes)
+        formation_texts[lang] = {int(sid[len(FORMATION_FULL_NAME):]): text.strip() for sid, text in strings.items()
+                                 if sid.startswith(FORMATION_FULL_NAME) and sid[len(FORMATION_FULL_NAME):].isdigit()
+                                 and text.strip()}
         rows = []
         for kind, table, search in (('team', TEAM_KEYS, search_team), ('league', LEAGUE_KEYS, search_league),
                                     ('country', COUNTRY_KEYS, search_country), ('stadium', STADIUM_KEYS, {})):
@@ -200,6 +208,10 @@ def build(game_dir: str, path: str, progress=None) -> str:
          r.get('relativeformationid'), r.get('formationname'), json.dumps([r.get(f'position{i}') for i in range(11)]),
          json.dumps({c: r[c] for c in formation.COLUMNS if r.get(c) is not None}))
         for r in src.rows('formations')])
+    con.executemany('INSERT OR REPLACE INTO names VALUES (?,?,?,?,?)', [
+        ('formation', r['relativeformationid'], 'full', lang, texts[r['formationfullnameid']])
+        for r in src.rows('formations') if r['teamid'] == -1 and r.get('formationfullnameid', -1) != -1
+        for lang, texts in formation_texts.items() if r['formationfullnameid'] in texts])
     kit_rows = set()
     for kit_path in files.list('data/sceneassets/kit/kit_'):
         m = re.match(r'data/sceneassets/kit/kit_(\d+)_(\d+)_0\.rx3$', kit_path)

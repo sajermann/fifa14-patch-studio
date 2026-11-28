@@ -54,6 +54,7 @@ STRINGS = [
     (f'TrophyName_Abbr15_{LEAGUE}', 'Test Cup'),
     ('NationName_54', 'Nowhereland of Tests'),
     ('nationname_abbr3_54', 'NWL'),
+    ('Formation_FullName_4', '4-3-3 Attack\xa0 '),  # the game pads some with no-break spaces
     ('Other_String_1', 'ignored'),
 ]
 STRINGS_UPD = [(f'TeamName_{TEAM}', 'Test Athletic Club')]

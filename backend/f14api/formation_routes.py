@@ -42,7 +42,7 @@ def _detail(con, fid: int) -> dict:
         out = {'id': fid, 'is_new': True, 'name': shape['name'], 'base': shape['base'],
                'hidden': fid in p.hidden('formation'), 'created_at': _iso(created_at), 'updated_at': _iso(updated_at)}
     else:
-        row = queries.formation_row(con, fid)
+        row = queries.formation_row(con, fid, lang())
         if row is None:
             raise ApiError(404, 'not_found')
         columns = row['columns']
@@ -66,7 +66,7 @@ def list_formations():
         for f in own:
             f['hidden'] = f['id'] in hidden
         game_items = [{**f, 'is_new': False, 'hidden': False,
-                       'teams': len(p.formation_users(f['id']))} for f in queries.formations(con)]
+                       'teams': len(p.formation_users(f['id']))} for f in queries.formations(con, lang())]
     return {'items': own + sorted(game_items, key=lambda f: f['id']), 'max': fifa14.MAX_FORMATIONS}
 
 

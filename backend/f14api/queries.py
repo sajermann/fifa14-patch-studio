@@ -541,7 +541,7 @@ def team(con, lang: str, tid: int) -> dict | None:
             'roster': roster, 'roster_changed': con.execute(
                 'SELECT 1 FROM p.team_rosters_set WHERE team_id = ?', (tid,)).fetchone() is not None,
             'leagues': leagues_of, 'template': template if head['is_new'] else None, 'copied': copied,
-            'formations': formations(con) + project_formations(con), 'kits': team_kits(con, tid, look_from, bool(head['is_new'])),
+            'formations': formations(con, lang) + project_formations(con), 'kits': team_kits(con, tid, look_from, bool(head['is_new'])),
             'adboard_id': adboard_of(con, 'team', tid),
             'max_squad': fifa14.MAX_SQUAD, **form, 'raw': raw}
 
@@ -566,10 +566,21 @@ def team_slots(con, tid: int, is_new: bool) -> list[int]:
     return json.loads(row['positions']) if row else []
 
 
-def formations(con) -> list[dict]:
-    """The game's 33 formations: {id, name, positions (11 position codes)}."""
-    return [{'id': r['formation_id'], 'name': r['name'], 'positions': json.loads(r['positions'])}
-            for r in con.execute('SELECT * FROM formations WHERE generic = 1 ORDER BY name, formation_id')]
+def _formation_name(lang: str | None) -> str:
+    """SQL of the name the game shows for a generic formation (alias f): its full name in the language ("4-3-3
+    Attack"), else in English, else its formationname ("4-3-3")."""
+    return f"""COALESCE(
+        (SELECT text FROM names WHERE kind = 'formation' AND id = f.formation_id AND key = 'full' AND lang = :lang),
+        (SELECT text FROM names WHERE kind = 'formation' AND id = f.formation_id AND key = 'full'
+         AND lang = '{FALLBACK_LANG}'),
+        f.name)"""
+
+
+def formations(con, lang: str | None = None) -> list[dict]:
+    """The game's 33 formations: {id, name (as the game shows it), positions (11 position codes)}."""
+    return [{'id': r['formation_id'], 'name': r['shown'], 'positions': json.loads(r['positions'])}
+            for r in con.execute(f'SELECT f.*, {_formation_name(lang)} AS shown FROM formations f WHERE generic = 1 '
+                                 'ORDER BY shown, formation_id', {'lang': lang})]
 
 
 def project_formations(con) -> list[dict]:
@@ -588,12 +599,13 @@ def project_formations(con) -> list[dict]:
     return out
 
 
-def formation_row(con, fid: int) -> dict | None:
+def formation_row(con, fid: int, lang: str | None = None) -> dict | None:
     """One of the game's 33 formations whole: {id, name, positions, columns (f14mod.formation.COLUMNS)}."""
-    r = con.execute('SELECT * FROM formations WHERE generic = 1 AND formation_id = ?', (fid,)).fetchone()
+    r = con.execute(f'SELECT f.*, {_formation_name(lang)} AS shown FROM formations f '
+                    'WHERE generic = 1 AND formation_id = :fid', {'lang': lang, 'fid': fid}).fetchone()
     if r is None:
         return None
-    return {'id': fid, 'name': r['name'], 'positions': json.loads(r['positions']),
+    return {'id': fid, 'name': r['shown'], 'positions': json.loads(r['positions']),
             'columns': json.loads(r['row'] or '{}')}
 
 

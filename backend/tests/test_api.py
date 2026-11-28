@@ -617,6 +617,9 @@ def test_formations_screen_creates_saves_and_deletes_and_teams_take_them(client,
     from f14mod import fifa14
     items = client.get('/api/formations').json()['items']
     assert [(f['id'], f['is_new']) for f in items] == [(8, False), (13, False)]
+    # the name the game shows: its full name text when it has one (Formation_FullName_4), else formationname
+    assert [f['name'] for f in items] == ['4-3-3 Attack', '4-2-2-2']
+    assert client.get('/api/formations/8').json()['name'] == '4-3-3 Attack'
     made = client.post('/api/formations', json={'name': 'WM', 'copy_of': 8}).json()
     fid = made['id']
     assert fid == fifa14.FIRST_OWN_FORMATION and made['base'] == 8 and made['positions'] == items[0]['positions']

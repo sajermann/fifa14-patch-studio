@@ -1525,6 +1525,7 @@ export const ptBR = {
   'formations.runNone': "Nenhuma",
   'formations.repeated': "Duas vagas com a mesma posição: cada posição só pode aparecer uma vez.",
   'squad.openFormation': "Abrir a formação",
+  'squad.formationPickHint': 'As formações criadas no projeto (tela Formações) e as do jogo. Os titulares mantêm a ordem na escalação.',
   'apiError.bad_formation': "Formação inválida: o goleiro fica na 1ª vaga e as 11 posições têm que ser diferentes.",
   'apiError.game_formation': "As formações do jogo não mudam: faça uma cópia.",
   'adboards.title': 'Placas de publicidade',

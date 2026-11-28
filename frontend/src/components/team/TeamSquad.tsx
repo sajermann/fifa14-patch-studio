@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { CornerUpLeft, CornerUpRight, Crown, Dices, Goal, Loader2, type LucideIcon, MoveUpRight, Plus, ScanFace, Target, UserMinus } from 'lucide-react'
+import { ChevronDown, CornerUpLeft, CornerUpRight, Crown, Dices, Goal, Loader2, type LucideIcon, MoveUpRight, Plus, ScanFace, Target, UserMinus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, api } from '@/api/client'
@@ -8,6 +8,7 @@ import { FillScroll, OriginalBadge, OverallBadge, Section } from '@/components/c
 import { EntityIssues } from '@/components/common/form'
 import { OutOfPatchBadge } from '@/components/common/HideButton'
 import { PickerDialog, type PickerItem } from '@/components/common/PickerDialog'
+import { FormationMini } from '@/components/formation/FormationMini'
 import { Photo } from '@/components/common/pictures'
 import {
   AlertDialog,
@@ -21,7 +22,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useI18n, type MessageKey } from '@/i18n'
@@ -134,6 +135,8 @@ export function TeamSquad({
   const { t } = useI18n()
   const positions = useOptions().data?.positions ?? []
   const [adding, setAdding] = useState(false)
+  const [pickingFormation, setPickingFormation] = useState(false)
+  const [formationQuery, setFormationQuery] = useState('')
   const [added, setAdded] = useState<Record<number, PlayerInfo>>({})
   const info = useMemo(() => {
     const out: Record<number, PlayerInfo> = { ...added }
@@ -175,11 +178,24 @@ export function TeamSquad({
   }
   const gameFormations = team.formations.filter((f) => !f.is_new)
   const projectFormations = team.formations.filter((f) => f.is_new)
-  const formationItem = (f: Formation) => (
-    <SelectItem key={f.id} value={String(f.id)}>
-      {f.name} <span className="text-muted-foreground">({f.positions.slice(1).map(posName).join(' ')})</span>
-    </SelectItem>
-  )
+  const positionsText = (f: Formation) => f.positions.slice(1).map(posName).join(' ')
+  const fq = formationQuery.trim().toLowerCase()
+  const formationItem = (f: Formation): PickerItem<number> => ({
+    key: f.id,
+    icon: <FormationMini positions={f.positions} />,
+    title: f.name,
+    subtitle: positionsText(f),
+    disabled: f.id === current?.id,
+  })
+  const formationGroups = [
+    { label: t('squad.importedFormations'), items: projectFormations },
+    { label: t('squad.gameFormations'), items: gameFormations },
+  ].map((g) => ({
+    label: g.label,
+    items: g.items
+      .filter((f) => !fq || f.name.toLowerCase().includes(fq) || String(f.id).includes(fq) || positionsText(f).toLowerCase().includes(fq))
+      .map(formationItem),
+  }))
   const freeNumber = () => {
     for (let n = 1; n <= 99; n++) if (!numbers.includes(n)) return n
     return null
@@ -250,30 +266,44 @@ export function TeamSquad({
         }
       >
         <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-          <label className="flex items-center gap-2">
+          <span className="flex items-center gap-2">
             {t('squad.formation')}
-            <Select value={current ? String(current.id) : ''} onValueChange={changeFormation}>
-              <SelectTrigger className={cn('w-44', !current && 'border-amber-500 text-amber-700 dark:text-amber-400')}>
-                <SelectValue placeholder={t('squad.formationPick')} />
-              </SelectTrigger>
-              <SelectContent>
-                {projectFormations.length ? (
-                  <>
-                    <SelectGroup>
-                      <SelectLabel>{t('squad.gameFormations')}</SelectLabel>
-                      {gameFormations.map(formationItem)}
-                    </SelectGroup>
-                    <SelectGroup>
-                      <SelectLabel>{t('squad.importedFormations')}</SelectLabel>
-                      {projectFormations.map(formationItem)}
-                    </SelectGroup>
-                  </>
-                ) : (
-                  gameFormations.map(formationItem)
-                )}
-              </SelectContent>
-            </Select>
-          </label>
+            <Button
+              variant="outline"
+              className={cn('min-w-44 justify-between font-normal', !current && 'border-amber-500 text-amber-700 dark:text-amber-400')}
+              onClick={() => setPickingFormation(true)}
+            >
+              {current ? (
+                <span className="flex items-center gap-2">
+                  <FormationMini positions={current.positions} className="h-5 w-7" />
+                  {current.name}
+                </span>
+              ) : (
+                t('squad.formationPick')
+              )}
+              <ChevronDown className="opacity-50" />
+            </Button>
+          </span>
+          <PickerDialog
+            open={pickingFormation}
+            onOpenChange={(o) => {
+              setPickingFormation(o)
+              if (!o) setFormationQuery('')
+            }}
+            title={t('formations.choose')}
+            description={t('squad.formationPickHint')}
+            placeholder={t('formations.search')}
+            query={formationQuery}
+            onQuery={setFormationQuery}
+            groups={formationGroups}
+            empty={t('field.pick.empty')}
+            actionLabel={t('field.pick.choose')}
+            onPick={(id) => {
+              changeFormation(String(id))
+              setPickingFormation(false)
+              setFormationQuery('')
+            }}
+          />
           <span className={cn('tabular-nums', starters.length !== 11 && 'text-amber-600 dark:text-amber-400')}>{t('squad.starters', { count: starters.length })}</span>
           <span className="tabular-nums">{t('squad.bench', { count: rows.filter((r) => r.slot === BENCH).length })}</span>
         </div>

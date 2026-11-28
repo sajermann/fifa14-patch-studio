@@ -1527,6 +1527,7 @@ export const en: Record<MessageKey, string> = {
   'formations.runNone': "None",
   'formations.repeated': "Two slots with the same position: each position can only appear once.",
   'squad.openFormation': "Open the formation",
+  'squad.formationPickHint': "The formations created in the project (Formations screen) and the game's. The starters keep their order in the lineup.",
   'apiError.bad_formation': "Invalid formation: the goalkeeper takes the 1st slot and the 11 positions must be different.",
   'apiError.game_formation': "The game's formations do not change: copy one.",
   'adboards.title': 'Advertising boards',
