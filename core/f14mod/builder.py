@@ -29,7 +29,7 @@ import re
 
 from PIL import Image
 
-from . import (adboards, bh, buildcache, equipment, facefill, faceconv, fields, fifa14, flags, images, rx3,
+from . import (adboards, bh, buildcache, equipment, facefill, faceconv, fields, fifa14, flags, genericparts, images, rx3,
                stadium_files, t3db, teamkits, workers)
 from .big import BigArchive, normalize, rebuild
 from .dbedit import Database, LanguageStrings, Table
@@ -887,7 +887,8 @@ def place_pointed_starters(db: Database, pointed: dict[int, list]) -> int:
 def compact_formations(db: Database, project: Project, hidden_leagues=()) -> int:
     """The formations table as the game takes it (fifa14.MAX_FORMATIONS): a team that cannot be picked loses its row -
     hidden in the game, or with leagues that are all hidden by the user (hidden_leagues: write_visibility's; the leagues
-    the game itself hides count as shown; a team with no league keeps it) -; the generic ones (team -1) stay, and the
+    the game itself hides count as shown; a team with no league keeps it) -; the teams the game uses by their id
+    keep it all the same (fifa14.GAME_USED_TEAMS); the generic ones (team -1) stay, and the
     rows get ids 1-N in their order (the teams' formations keep their content). More rows than the game takes:
     BuildError with how many too many (the user hides that many teams or leagues of the game that are not played)."""
     formations, teams, links = db.table('formations'), db.table('teams'), db.table('leagueteamlinks')
@@ -897,6 +898,7 @@ def compact_formations(db: Database, project: Project, hidden_leagues=()) -> int
         leagues_of.setdefault(links.get(r, 'teamid'), set()).add(links.get(r, 'leagueid'))
     playing = {t for t in (teams.get(r, 'teamid') for r in teams.records)
                if not leagues_of.get(t) or leagues_of[t] - hidden_leagues} - project.hidden_in_game('team')
+    playing |= fifa14.GAME_USED_TEAMS  # the game uses them all the same (fifa14.GAME_USED_TEAMS)
     raws = formations.raw_records + [bytes(formations.rec_size)] * (len(formations.records) - len(formations.raw_records))
     kept = [(row, raw) for row, raw in zip(formations.records, raws)
             if formations.get(row, 'teamid') == -1 or formations.get(row, 'teamid') in playing]
@@ -1368,7 +1370,7 @@ def write_database(files: GameFiles, project: Project, builder: 'PatchBuilder', 
             ('team_stadiums', None, lambda: write_team_stadiums(db, project)),
             ('team_files', 'kits', lambda: team_files(files, db, project, builder)),
             ('player_files', 'faces', lambda: write_player_files(
-                files, db, project, builder, lambda done, total: part('faces', done, total)))):
+                genericparts.overlay(files, project), db, project, builder, lambda done, total: part('faces', done, total)))):
         if code:
             part(code)
         if value := make():
@@ -1426,6 +1428,15 @@ def write_equipment_rows(db: Database, project: Project) -> dict:
         if added := equipment.add_menu_balls(db.table('teamballs'), balls):
             out['balls'] = added
     return out
+
+
+def write_generic(project: Project, builder: 'PatchBuilder') -> int:
+    """The generic eyes and hair a package brought that the game lacks (f14mod.genericparts), at the game's generic
+    paths (a patch of the source game adds them the same way); how many files."""
+    found = genericparts.game_paths(project.generic_files())
+    for path, data in found.items():
+        builder.put(path, data)
+    return len(found)
 
 
 def write_equipment(files: GameFiles, project: Project, builder: 'PatchBuilder') -> dict | None:
@@ -1563,6 +1574,7 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         boards = write_adboards(files, project, builder)
         part('equipment')
         gear = write_equipment(files, project, builder)
+        generic = write_generic(project, builder)
         part('stadiums')
         stadiums = write_stadiums(files, project, builder)
         step('database', DATABASE_SCALE, DATABASE_SCALE)
@@ -1613,6 +1625,8 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         summary['adboards'] = boards
     if gear:
         summary['equipment'] = gear
+    if generic:
+        summary['generic_files'] = generic
     if stadiums:
         summary['stadiums'] = stadiums
     return summary

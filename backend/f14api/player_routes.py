@@ -16,8 +16,8 @@ from urllib.parse import quote
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from f14mod import (appearance_thumbs, buildcache, builder, chunk, faceconv, facefill, facepack, fields, fifa14, images,
-                   preview)
+from f14mod import (appearance_thumbs, buildcache, builder, chunk, faceconv, facefill, facepack, fields, fifa14,
+                   genericparts, images, preview)
 from f14mod.project import BENCH, RESERVE
 
 from . import queries, settings
@@ -346,9 +346,10 @@ def save_player(pid: int, body: PlayerBody):
         raise ApiError(400, 'unknown_face', str(face['player']))
     if face and face['source'] == 'pack':
         fill = face.get('fill') or {}
-        if (fill.get('eyes') not in (None, *facefill.eyes_codes(game.files()))
-                or fill.get('hair') not in (None, *facefill.hair_codes(game.files()))
-                or fill.get('hairlod') not in (None, *facefill.hairlod_codes(game.files()))):
+        seen = _files()
+        if (fill.get('eyes') not in (None, *facefill.eyes_codes(seen))
+                or fill.get('hair') not in (None, *facefill.hair_codes(seen))
+                or fill.get('hairlod') not in (None, *facefill.hairlod_codes(seen))):
             raise ApiError(400, 'unknown_fill')
         if _without_fill(face) != _without_fill(before) or not p.player_files(pid):
             assets = _check_pack(face['pack'])
@@ -580,7 +581,7 @@ def game_face_thumb(pid: int):
 
 # ---- options of the look codes, thumbnails --------------------------------------------------------------------
 
-_options_cache: dict[str, dict] = {}
+_options_cache: dict[tuple, dict] = {}  # (game token, the project's generic parts) -> options
 _faces_cache: dict[str, list] = {}
 
 
@@ -592,7 +593,32 @@ def _generic_faces() -> list[tuple[int, ...]]:
 
 def _file_codes(folder: str, pattern: str) -> list[int]:
     rx = re.compile(pattern)
-    return sorted({int(m.group(1)) for p in game.files().list(folder) if (m := rx.search(p))})
+    return sorted({int(m.group(1)) for p in _files().list(folder) if (m := rx.search(p))})
+
+
+_overlays: dict = {}
+_overlays_lock = threading.Lock()
+
+
+def _files():
+    """The game's files with the generic eyes and hair the project keeps (f14mod.genericparts): what the look screen
+    and the preview see. The same object while neither changes (the preview's caches key on it)."""
+    base, stamp = game.files(), project().generic_stamp()
+    key = (id(base), stamp)
+    with _overlays_lock:
+        found = _overlays.get(key)
+    if found is None:
+        found = genericparts.overlay(base, project())
+        with _overlays_lock:
+            _overlays.clear()
+            _overlays[key] = found
+    return found
+
+
+def _generic_codes(field: str) -> set[int]:
+    """The codes of a look field the project keeps generic files of."""
+    part = next((p for p, f in genericparts.FIELD.items() if f == field), None)
+    return set(project().generic_kept().get(part, {})) if part else set()
 
 
 @app.get('/api/player-options')
@@ -600,8 +626,9 @@ def player_options():
     """The values the screen offers for each code of the player (`code` fields): the generic heads and hairs the game
     has files of, the other codes every value its players use (and the field's whole range for small fields), and the
     traits."""
-    if game.token in _options_cache:
-        return _options_cache[game.token]
+    cache_key = (game.token, project().generic_stamp())
+    if cache_key in _options_cache:
+        return _options_cache[cache_key]
     with db() as con:
         codes = {}
         for spec in fields.PLAYER:
@@ -615,7 +642,8 @@ def player_options():
     heads = _file_codes('data/sceneassets/heads/', r'/head_(\d+)_1\.rx3$')
     hairs = _file_codes('data/sceneassets/hair/', r'/hair_(\d+)_1_0\.rx3$')
     for field, (name, shift) in appearance_thumbs.READY.items():  # the colors the game has a Create Player picture of
-        ready = [c for c in codes.get(field, []) if game.files().exists(
+        own = _generic_codes(field)  # a generic of the project has no picture: offered all the same
+        ready = [c for c in codes.get(field, []) if c in own or game.files().exists(
             appearance_thumbs.CREATE_PLAYER.format(name.format(c + shift)))]
         if ready:
             codes[field] = ready
@@ -638,9 +666,10 @@ def player_options():
                            'slots': fifa14.ACCESSORY_SLOTS, 'colours': list(fifa14.ACCESSORY_COLOURS),
                            'textured': list(fifa14.ACCESSORY_TEXTURED), 'model': list(fifa14.ACCESSORY_MODEL)},
            # the game's generic eyes / hair / hair seen from afar a face lacking them may be filled in with (facefill)
-           'fill': {'eyes': facefill.eyes_codes(game.files()), 'hair': facefill.hair_codes(game.files()),
-                    'hairlod': facefill.hairlod_codes(game.files())}}
-    _options_cache[game.token] = out
+           'fill': {'eyes': facefill.eyes_codes(_files()), 'hair': facefill.hair_codes(_files()),
+                    'hairlod': facefill.hairlod_codes(_files())}}
+    _options_cache.clear()
+    _options_cache[cache_key] = out
     return out
 
 
@@ -652,13 +681,17 @@ def appearance_thumb(field: str, code: int, variant: int = 0):
         raise ApiError(409, 'game_not_ready')
     if field not in appearance_thumbs.FIELDS:
         raise ApiError(404, 'not_found')
+    # a code the project keeps a generic of is the project's (two projects may differ): never on the disk cache
+    own = code in _generic_codes(field)
     cache = os.path.join(settings.CACHE_DIR, 'appearance', game.token, f'{field}_{code}_{variant}.png')
-    if os.path.isfile(cache):
+    if not own and os.path.isfile(cache):
         return FileResponse(cache, media_type='image/png', headers=IMAGE_HEADERS)
     try:
-        png = images.png(appearance_thumbs.thumbnail(game.files(), field, code, variant))
+        png = images.png(appearance_thumbs.thumbnail(_files(), field, code, variant))
     except appearance_thumbs.ThumbError as e:
         raise ApiError(404, 'not_found', str(e))
+    if own:
+        return Response(png, media_type='image/png', headers={'Cache-Control': 'no-cache'})
     os.makedirs(os.path.dirname(cache), exist_ok=True)
     with open(cache, 'wb') as f:
         f.write(png)
@@ -724,7 +757,7 @@ def _face_files(face_pack: Optional[str], face_id: Optional[int], face_stored: O
     in_game: its meshes as the patch takes them (_as_in_game; seconds the first time). The look only asks which
     parts the face has: False there, so the conversion happens while the preview loads the meshes (and shows that
     it is loading)."""
-    files = game.files()
+    files = _files()
     if face_pack and face_id is not None:
         assets = _check_pack(face_pack)
         try:
@@ -767,7 +800,7 @@ def _player_look(pid: int, values: dict, face: Optional[dict]) -> dict:
     except (ValueError, TypeError):
         columns = {}
     raw.update({k: v for k, v in columns.items() if isinstance(v, int)})
-    files, look_id, query = game.files(), (None if created else pid), ''
+    files, look_id, query = _files(), (None if created else pid), ''
     if face:
         if face.get('source') == 'generic':
             raw['headclasscode'] = 1
@@ -813,7 +846,7 @@ def preview_look(pid: int):
         raise ApiError(409, 'game_not_ready')
     with db() as con:
         if not con.execute('SELECT 1 FROM v_players WHERE id = ?', (pid,)).fetchone():
-            return preview.look(game.files(), None, None)
+            return preview.look(_files(), None, None)
     saved = project().fields('player', pid)
     return _player_look(pid, saved, saved.get('face'))
 

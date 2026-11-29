@@ -310,6 +310,19 @@ def test_a_team_only_in_hidden_leagues_frees_its_formation(installed, tmp_path):
     assert [r['formationid'] for r in rows] == list(range(1, len(rows) + 1))
 
 
+def test_a_team_the_game_uses_by_its_id_keeps_its_formation_when_hidden(installed, tmp_path, monkeypatch):
+    """The game builds some teams by their id even when nobody can pick them (World XI from every player, by the
+    slots of its formation): their row stays, hidden or in hidden leagues (fifa14.GAME_USED_TEAMS)."""
+    monkeypatch.setattr(builder.fifa14, 'GAME_USED_TEAMS', frozenset({fakegame.TEAM}))
+    project = Project(str(tmp_path / 'p.sqlite'))
+    project.set_hidden('league', fakegame.LEAGUE, True)
+    project.set_hidden('team', fakegame.TEAM, True)
+    _, tables, _ = _build(installed, tmp_path, project)
+    rows = tables['formations']
+    assert fakegame.TEAM in {r['teamid'] for r in rows}
+    assert [r['formationid'] for r in rows] == list(range(1, len(rows) + 1))
+
+
 def test_a_created_team_only_in_hidden_leagues_stays_out_of_the_patch(installed, tmp_path):
     """Nobody can pick it: left out like a hidden team (a faster build with leagues put aside), and so is a created
     player who only plays for it; one league still shown is enough to keep both."""

@@ -291,3 +291,91 @@ def test_a_formation_the_game_has_is_found_by_its_positions_another_is_kept_whol
     _with_formation(path, {'name': 'Bad', 'positions': positions([3, 0, 5, 7, 10, 12, 16, 18, 23, 25, 27])})
     fields = share.read(path, game).by_key()['team:1043']['fields']
     assert fields['formation'] == 24 and 'formation_shape' not in fields  # no goalkeeper first: the nearest one
+
+
+class _GameGenerics:
+    """The game's generic eyes 1-7 and hairs 1-122 (as the clean game): only names, no real pictures."""
+
+    def __init__(self):
+        self.paths = {f'data/sceneassets/heads/eyes_{c}_1_textures.rx3' for c in range(1, 8)}
+        for c in range(1, 123):
+            self.paths |= {f'data/sceneassets/hair/hair_{c}_1_0.rx3', f'data/sceneassets/hair/hair_{c}_1_textures.rx3'}
+
+    def list(self, prefix):
+        return sorted(p for p in self.paths if p.startswith(prefix))
+
+    def exists(self, path):
+        return path in self.paths
+
+    def read(self, path):
+        return b'game ' + path.encode() if path in self.paths else None
+
+
+def _patch_codes(eyes: bytes, hair: bytes):
+    """Player 9002 with a generic head of codes a patch of the source added (eyes 8, hair 123), and their files."""
+    def change(manifest, files):
+        manifest['players'][1]['raw']['players'][0].update(headclasscode=1, headtypecode=5, eyecolorcode=8,
+                                                           hairtypecode=123, haircolorcode=2)
+        manifest['generic_parts'] = {'eyes': {'8': {'file': 'game/e8'}},
+                                     'hair': {'123': {'files': {'hair': 'game/h123', 'hair_textures': 'game/t123'}}}}
+        files.update({'game/e8': eyes, 'game/h123': hair, 'game/t123': hair + b' textures'})
+    return change
+
+
+def _import_into(dst, path, notes=None):
+    bundle = share.read(path)
+    dest = FakeDest(dst)
+    ids = share.as_new(share.plan(bundle, dest), [k for k in share.plan(bundle, dest)])
+    chosen = {k for k, v in ids.items() if v['default'] or k == 'player:9002'}
+    share.apply(dst, bundle, ids, chosen, dest, game_files=_GameGenerics(), notes=notes)
+    return dst.fields('player', ids['player:9002']['id'])
+
+
+def test_generic_parts_a_patch_added_are_known_by_their_files_not_by_their_codes(tmp_path):
+    from f14mod import genericparts
+    dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
+    first = os.path.join(tmp_path, 'a')
+    os.makedirs(first)
+    path = _package(first)
+    _rewrite(path, _patch_codes(b'EYES P01', b'HAIR P01'))
+    player = _import_into(dst, path)
+    # the game lacks eyes 8 and hair 123: they come into the project under their own codes
+    assert (player['eyecolorcode'], player['hairtypecode']) == (8, 123)
+    kept = dst.generic_files()
+    assert kept == {'eyes': {8: {'eyes': b'EYES P01'}},
+                    'hair': {123: {'hair': b'HAIR P01', 'hair_textures': b'HAIR P01 textures'}}}
+    assert genericparts.game_paths(kept)['data/sceneassets/heads/eyes_8_1_textures.rx3'] == b'EYES P01'
+
+    # the same files from another package: the same codes, nothing new kept
+    again = os.path.join(tmp_path, 'b')
+    os.makedirs(again)
+    path = _package(again)
+    _rewrite(path, _patch_codes(b'EYES P01', b'HAIR P01'))
+    player = _import_into(dst, path)
+    assert (player['eyecolorcode'], player['hairtypecode']) == (8, 123)
+    assert set(dst.generic_files()['eyes']) == {8} and set(dst.generic_files()['hair']) == {123}
+
+    # other files under the same codes (another patch): hair takes the next free code; eyes have none left (the
+    # database stores 1-8), the closest of the game's
+    other = os.path.join(tmp_path, 'c')
+    os.makedirs(other)
+    path = _package(other)
+    _rewrite(path, _patch_codes(b'EYES P02', b'HAIR P02'))
+    notes = []
+    player = _import_into(dst, path, notes)
+    assert player['hairtypecode'] == 124 and set(dst.generic_files()['hair']) == {123, 124}
+    assert player['eyecolorcode'] in range(1, 8) and set(dst.generic_files()['eyes']) == {8}
+    assert ('eyes', 8, player['eyecolorcode'], 'full') in {(n['part'], n['from'], n['to'], n['how']) for n in notes}
+
+
+def test_a_generic_code_the_game_has_stays_the_games(tmp_path):
+    def change(manifest, files):
+        _patch_codes(b'EYES P01', b'HAIR P01')(manifest, files)
+        manifest['players'][1]['raw']['players'][0].update(eyecolorcode=3, hairtypecode=20)
+        manifest['generic_parts'] = {'eyes': {'3': {'file': 'game/e8'}},
+                                     'hair': {'20': {'files': {'hair': 'game/h123', 'hair_textures': 'game/t123'}}}}
+    dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
+    path = _package(tmp_path)
+    _rewrite(path, change)
+    player = _import_into(dst, path)
+    assert (player['eyecolorcode'], player['hairtypecode']) == (3, 20) and dst.generic_files() == {}

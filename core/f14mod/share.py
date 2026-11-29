@@ -40,7 +40,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from . import facefill, fields as fieldspecs
+from . import facefill, fields as fieldspecs, genericparts
 from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, FACES, PICTURES, STADIUMS, FileStore
 from .project import EQUIPMENT_KINDS, KINDS, NAME_TABLES, OWN_TABLES, Project
 
@@ -295,6 +295,8 @@ def _record_files(rec: dict) -> list[str]:
         col = BLOB_COLUMNS.get(table)
         if col:
             out += [r[col] for r in rows if isinstance(r.get(col), str)]
+    for part in (rec.get('generic') or {}).values():  # generic eyes / hair of the package (_generic)
+        out += [n for n in (part.get('files') or {}).values() if isinstance(n, str)]
     return out
 
 
@@ -746,16 +748,50 @@ def _fill(rec: dict, wanted: bool, game: dict[str, set[int]] | None) -> None:
         face['fill'] = {**(face.get('fill') or {}), **codes}
 
 
+def _generic(con: sqlite3.Connection, project: Project, rec: dict, read, game_files, game: dict[str, set[int]],
+             notes: list | None, oid: int) -> None:
+    """The generic eyes / hair of a player with a generic head that the package brings (rec['generic'],
+    package.generic): the game's when it has the code, else kept in the project under a code of its own
+    (f14mod.genericparts.resolve), the player's code rewritten to it. notes gets every code that changed."""
+    given = rec.pop('generic', None)
+    if not given or rec.get('kind') != 'player' or game_files is None:
+        return
+    values = rec.setdefault('fields', {})
+    for part, field in genericparts.FIELD.items():
+        item = given.get(part)
+        if not isinstance(item, dict) or not isinstance(item.get('code'), int) or values.get(field) != item['code']:
+            continue
+        code = item['code']
+        if code in game[part]:
+            continue
+        data = {k: read(n) for k, n in (item.get('files') or {}).items() if isinstance(n, str)}
+        data = {k: v for k, v in data.items() if v}
+        if not genericparts.whole(part, data):
+            continue
+        kept = project.generic_kept(con).get(part, {})
+        how, new = genericparts.resolve(part, code, data, game[part], kept)
+        if how == 'new':
+            project.keep_generic(con, part, new, data, genericparts.digest(part, data))
+        elif how == 'full':
+            new = genericparts.nearest(game_files, part, data, game[part])
+            if new is None:
+                continue
+        values[field] = new
+        if notes is not None and (new != code or how == 'full'):
+            notes.append({'part': part, 'from': code, 'to': new, 'how': how, 'player': oid, 'name': label(rec)})
+
+
 def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[str], dest: Destination,
           progress=None, cancel: threading.Event | None = None, workers: int = 1,
           memory_budget: int = 512 * 2 ** 20, fill_missing: bool = False,
-          generic: dict[str, set[int]] | None = None) -> dict:
+          generic: dict[str, set[int]] | None = None, game_files=None, notes: list | None = None) -> dict:
     """Writes the chosen records into the project, in one transaction; {kind: [ids]} of what came in.
     progress(step, done, total, item): step of APPLY_STEPS, item = {'kind', 'name', 'id'} of the record being
     written. cancel: set it to stop (ImportCancelled; the transaction is rolled back, nothing changes). workers:
     threads that read the files of the next records ahead (unpacking the zip entries is the slow part).
     fill_missing: complete the faces of a package that lack their eyes or hair (_fill; generic = the codes of the
-    game's generic eyes and hair, {'eyes': {...}, 'hair': {...}})."""
+    game's generic eyes and hair, {'eyes': {...}, 'hair': {...}}). game_files: the game's files, to keep the generic
+    eyes / hair of a package the game lacks (_generic; None = not kept); notes gets the codes that changed."""
     def report(step, done=0, total=0, item=None):
         if progress:
             progress(step, done, total, item)
@@ -765,6 +801,7 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
             raise ImportCancelled()
 
     fix = resolver(bundle, ids, chosen, dest)
+    own_codes = {p: genericparts.game_codes(game_files, p) for p in genericparts.FIELD} if game_files else {}
     picked = [r for r in bundle.records
               if bundle.key(r) in chosen and ids.get(bundle.key(r), {}).get('id') is not None]
     records = []
@@ -789,6 +826,8 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
             for i, ((new, rec), data) in enumerate(_prefetched(bundle, records, workers, memory_budget)):
                 check()
                 report('write', i, len(records), {'kind': rec['kind'], 'name': label(rec), 'id': new})
+                _generic(con, project, rec, lambda n, d=data: d[n] if d is not None and n in d else bundle.read_file(n),
+                         game_files, own_codes, notes, new)
                 _write(con, bundle, rec, new, data, columns, project.files)
                 done.setdefault(rec['kind'], []).append(new)
             report('write', len(records), len(records))

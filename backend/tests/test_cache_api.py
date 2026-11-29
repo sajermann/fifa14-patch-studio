@@ -43,3 +43,22 @@ def test_not_while_a_build_runs(client, monkeypatch):
     monkeypatch.setattr(main.jobs, 'view', lambda: {'state': 'running', 'kind': 'build'})
     r = client.post('/api/cache/clear')
     assert r.status_code == 409 and r.json()['detail']['code'] == 'busy'
+
+
+def test_clearing_the_project_keeps_the_settings(client):
+    from f14api.main import project
+    before = client.get('/api/status').json()['config']
+    project().create('team', 131001, names={'full': {'*': 'A01'}})
+    project().save('player', 7, fields={'height': 180})
+    r = client.post('/api/project/clear')
+    assert r.status_code == 200, r.text
+    cleared = r.json()['cleared']  # other tests of the session may have left more
+    assert cleared.get('new_team', 0) >= 1 and cleared.get('player', 0) >= 1
+    assert project().counts() == {} and client.get('/api/status').json()['project'] == {}
+    assert client.get('/api/status').json()['config'] == before  # game folder, face packs... untouched
+
+
+def test_not_clearing_the_project_while_a_build_runs(client, monkeypatch):
+    from f14api import main
+    monkeypatch.setattr(main.jobs, 'view', lambda: {'state': 'running', 'kind': 'build'})
+    assert client.post('/api/project/clear').status_code == 409

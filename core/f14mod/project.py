@@ -82,6 +82,10 @@ Schema 16 (26/11/2026) adds `origins`: where an entity that came in by an import
 name>' of an extractor's package or 'prj:<uid>' of a project, `source_id` = its id there, `imported_at`), so importing
 from the same source again updates it instead of adding a copy (f14mod.share.plan). `meta` 'uid' = the project's own
 id, made the first time it exports. Older files open as they are (the table starts empty).
+Schema 18 (28/11/2026) adds `generic_files`: generic eyes and hair a package brought that the game does not have
+(f14mod.genericparts: `part` 'eyes' or 'hair', the `code` they got in the project, `name` = the kind of file,
+`digest` of the part's files together in `part_digest`, so the same part from another package is found). The patch
+writes them at the game's generic paths. Older files open as they are (the table starts empty).
 """
 import json
 import os
@@ -89,9 +93,9 @@ import sqlite3
 import time
 
 from . import fifa14, formation as formations
-from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, FACES, PICTURES, STADIUMS, FileStore
+from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, FACES, GENERIC, PICTURES, STADIUMS, FileStore
 
-SCHEMA_VERSION = 17  # 17: formations of the project (a drawing kept on a team becomes one)
+SCHEMA_VERSION = 18  # 18: generic eyes and hair of the project (genericparts)
 FILES_SUFFIX = '_files'  # project.sqlite keeps its files in project_files/ (f14mod.filestore)
 DEFAULT_LANG = '*'
 KINDS = ('team', 'league', 'player', 'country', 'stadium', 'adboard', 'boot', 'glove', 'ball', 'formation')
@@ -140,11 +144,14 @@ CREATE TABLE IF NOT EXISTS stadium_scene (stadium_id INTEGER, name TEXT, file TE
                                           PRIMARY KEY (stadium_id, name));
 CREATE TABLE IF NOT EXISTS origins (kind TEXT, id INTEGER, source TEXT, source_id INTEGER, imported_at INTEGER,
                                     PRIMARY KEY (kind, id));
+CREATE TABLE IF NOT EXISTS generic_files (part TEXT, code INTEGER, name TEXT, file TEXT, size INTEGER, digest TEXT,
+                                          part_digest TEXT, PRIMARY KEY (part, code, name));
 CREATE INDEX IF NOT EXISTS origins_source ON origins (source, kind, source_id);
 CREATE INDEX IF NOT EXISTS pictures_file ON pictures (file);
 CREATE INDEX IF NOT EXISTS player_files_file ON player_files (file);
 CREATE INDEX IF NOT EXISTS equipment_files_file ON equipment_files (file);
 CREATE INDEX IF NOT EXISTS stadium_scene_file ON stadium_scene (file);
+CREATE INDEX IF NOT EXISTS generic_files_file ON generic_files (file);
 """
 ADBOARD_PICTURE = 'board'  # picture slot of an advertising board
 EQUIPMENT_PICTURE = 'thumbnail'  # picture slot of a boot, glove or ball (the user's; none = drawn from its files)
@@ -518,6 +525,26 @@ class Project:
             return out
         finally:
             con.close()
+
+    def clear(self) -> int:
+        """Empties the project: every created entity leaves it, every edited one of the game is the game's again, and
+        its files go. Only `meta` stays (the schema and the project's own id). How many files were removed."""
+        con = self.connect()
+        try:
+            tables = [r[0] for r in con.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'meta'")]
+            for table in tables:
+                con.execute(f'DELETE FROM {table}')
+            con.commit()
+            removed = self.files.prune(con, min_age=0)
+        finally:
+            con.close()
+        con = sqlite3.connect(self.path)  # gives the freed pages back to the disk
+        try:
+            con.execute('VACUUM')
+        finally:
+            con.close()
+        return removed
 
     def counts(self) -> dict[str, int]:
         con = self.connect()
@@ -1304,6 +1331,56 @@ class Project:
             con.close()
         out = {name: self.file_bytes(rel) for name, rel in rows}
         return {k: v for k, v in out.items() if v is not None}
+
+    # ---- generic eyes and hair a package brought (f14mod.genericparts) ----------------------------------------------
+
+    def generic_kept(self, con: sqlite3.Connection | None = None) -> dict[str, dict[int, str]]:
+        """{part: {code: digest of the part}} of the generic parts the project keeps (only the parts the game takes new
+        codes of: a hair kept by an older import stays out of the patch, f14mod.genericparts)."""
+        own = con is None
+        con = con or self.connect()
+        try:
+            out: dict[str, dict[int, str]] = {}
+            for part, code, mark in con.execute('SELECT DISTINCT part, code, part_digest FROM generic_files'):
+                out.setdefault(part, {})[code] = mark
+            return out
+        finally:
+            if own:
+                con.close()
+
+    def keep_generic(self, con: sqlite3.Connection, part: str, code: int, files: dict[str, bytes], mark: str) -> None:
+        """Keeps a generic part under a code (inside the caller's transaction: share.apply)."""
+        old = [r[0] for r in con.execute('SELECT file FROM generic_files WHERE part = ? AND code = ?', (part, code))]
+        con.execute('DELETE FROM generic_files WHERE part = ? AND code = ?', (part, code))
+        for name, data in files.items():
+            rel, size, dig = self.files.put(GENERIC, data, '.rx3')
+            con.execute('INSERT INTO generic_files (part, code, name, file, size, digest, part_digest) '
+                        'VALUES (?, ?, ?, ?, ?, ?, ?)', (part, code, name, rel, size, dig, mark))
+        self.files.release(con, old)
+
+    def generic_files(self) -> dict[str, dict[int, dict[str, bytes]]]:
+        """{part: {code: {kind: bytes}}} of the generic parts the project keeps."""
+        con = self.connect()
+        try:
+            rows = con.execute('SELECT part, code, name, file FROM generic_files').fetchall()
+        finally:
+            con.close()
+        out: dict[str, dict[int, dict[str, bytes]]] = {}
+        for part, code, name, rel in rows:
+            data = self.file_bytes(rel)
+            if data is not None:
+                out.setdefault(part, {}).setdefault(code, {})[name] = data
+        return out
+
+    def generic_stamp(self) -> str:
+        """Changes when the project's generic parts change (the screens' caches key on it)."""
+        con = self.connect()
+        try:
+            rows = con.execute('SELECT part, code, name, digest FROM generic_files' +
+                               ' ORDER BY part, code, name').fetchall()
+        finally:
+            con.close()
+        return '|'.join(f'{a}:{b}:{c}:{d}' for a, b, c, d in rows)
 
     def with_equipment_files(self, kind: str) -> list[int]:
         con = self.connect()

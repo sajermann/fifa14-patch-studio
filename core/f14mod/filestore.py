@@ -18,9 +18,10 @@ PICTURES = 'images'
 FACES = 'faces'
 STADIUMS = 'stadiums'
 EQUIPMENT = {'boot': 'boots', 'glove': 'gloves', 'ball': 'balls'}
-FOLDERS = (PICTURES, FACES, STADIUMS, *EQUIPMENT.values())
+GENERIC = 'generic'  # generic eyes and hair a package brought (f14mod.genericparts)
+FOLDERS = (PICTURES, FACES, STADIUMS, *EQUIPMENT.values(), GENERIC)
 # the tables whose rows point to files (column `file`)
-FILE_TABLES = ('pictures', 'player_files', 'equipment_files', 'stadium_scene')
+FILE_TABLES = ('pictures', 'player_files', 'equipment_files', 'stadium_scene', 'generic_files')
 
 _lock = threading.Lock()  # a file being released is not taken by a put at the same time
 

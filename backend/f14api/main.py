@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from . import settings  # noqa: I001 - first: it puts the core folder on the path
 
-from f14mod import (buildcache, builder, fields, fifa14, flags, images, install_check, installer, kitprint,  # noqa: E402
+from f14mod import (buildcache, builder, fields, fifa14, flags, genericparts, images, install_check, installer, kitprint,  # noqa: E402
                     preview, stadium3d, stadium_files, teamkits, workers)
 
 from . import diagnostics, dialogs, patch_info, queries, validation  # noqa: E402
@@ -72,8 +72,11 @@ def get_issues():
     """The project's problems (errors stop the build, warnings do not); empty while the game is not ready."""
     if game.state != 'ready' or not game.catalog_path:
         return {'issues': []}
+    kept = project().generic_kept()
+    generic = {part: genericparts.game_codes(game.files(), part) | set(kept.get(part, {}))
+               for part in genericparts.FIELD}
     with db() as con:
-        return {'issues': validation.issues(con, lang())}
+        return {'issues': validation.issues(con, lang(), generic)}
 
 
 _last_counts: dict = {}

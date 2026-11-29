@@ -28,6 +28,33 @@ import { issueLink, issueText } from '@/lib/issues'
 import { toast } from '@/lib/notify'
 import { useProjectIssues, useStatus } from '@/state/queries'
 
+/** A generic eye / hair of an imported package that changed code (backend f14mod.genericparts). */
+interface GenericNote {
+  part: 'eyes' | 'hair'
+  from: number
+  to: number
+  how: 'new' | 'same' | 'full'
+}
+
+/** One line per change (players with the same change counted together). */
+function genericLines(t: ReturnType<typeof useI18n>['t'], notes: GenericNote[]) {
+  const groups = new Map<string, { note: GenericNote; count: number }>()
+  for (const n of notes) {
+    const key = `${n.part}:${n.from}:${n.to}:${n.how}`
+    const g = groups.get(key)
+    if (g) g.count++
+    else groups.set(key, { note: n, count: 1 })
+  }
+  return [...groups.values()].map(({ note, count }) =>
+    t(note.how === 'full' ? 'share.genericNearest' : 'share.genericMoved', {
+      part: t(note.part === 'eyes' ? 'share.genericEyes' : 'share.genericHair'),
+      from: note.from,
+      to: note.to,
+      count,
+    }),
+  )
+}
+
 export type PatchJobKind = Exclude<Job['kind'], 'import'>
 
 /** Starts a build / install / uninstall job; the status is polled while it runs. */
@@ -97,12 +124,26 @@ export function JobWatcher() {
     last.current = key
     if (job.state === 'running' || first) return // still running, or ended before the app opened
     if (job.kind === 'import') {
-      const r = job.result as { count?: number; imported?: Record<string, number[]> } | null
+      const r = job.result as { count?: number; imported?: Record<string, number[]>; generic?: GenericNote[] } | null
       if (job.state === 'done') {
         const what = Object.entries(r?.imported ?? {})
           .map(([k, ids]) => `${t(`nav.${IMPORT_NAV[k] ?? k}` as MessageKey)}: ${ids.length}`)
           .join(' · ')
-        toast.success(t('share.imported', { count: r?.count ?? 0, what }))
+        const changed = genericLines(t, r?.generic ?? [])
+        if (changed.length) toast.warning(t('share.imported', { count: r?.count ?? 0, what }), {
+            description: (
+              <span className="block space-y-1">
+                {changed.map((line) => (
+                  <span key={line} className="block">
+                    {line}
+                  </span>
+                ))}
+              </span>
+            ),
+            duration: Infinity,
+            closeButton: true,
+          })
+        else toast.success(t('share.imported', { count: r?.count ?? 0, what }))
       } else if (job.code === 'import_cancelled') toast.info(t('import.stopped'))
       else toast.error(t('import.failed', { detail: job.error ?? '' }))
       void qc.invalidateQueries()

@@ -161,6 +161,12 @@ MAX_TEAM_ID = 131071
 # (27/11/2026, tests FM1-FM3: a team with a formation id of 900 or more, or without a row, shows all its starters as
 # goalkeepers and the match crashes when it starts). The clean game has 670 rows (33 generic + 637 teams).
 MAX_FORMATIONS = 899
+# teams the game builds or uses by their id even when nobody can pick them (their ids are in the executable): their
+# own formation row stays though their league is hidden. Without it the game crashes while starting, now and then
+# (28/11/2026: it fills World XI with the best player of each slot of its formation; a missing row gives slots of
+# no position group and a garbage count is read). The ones with a row in the clean game: World XI, Classic XI,
+# MLS All Stars, Adidas All-Star, Youth Squad (Free Agents and Create Player have none).
+GAME_USED_TEAMS = frozenset({111072, 111205, 111596, 112190, 112264})
 GAME_FORMATIONS = 33  # the game's generic formations (team -1): relativeformationid 1-33, the ids the Studio shows
 # the formations the user creates (f14mod.formation, the Formations screen): written as generic ones of their own
 FIRST_OWN_FORMATION, MAX_OWN_FORMATION = 101, 999

@@ -168,10 +168,15 @@ const withFace = (path: string, look: PreviewLook) => (look.real && look.query ?
 function Head({ look }: { look: PreviewLook }) {
   const url = useAssetUrl()
   const [glb, face] = [meshUrl('head', look.head, 0, look.real), `/api/preview/face/${look.face}.png`].map((p) => url(withFace(p, look)))
-  // a face without its eyes texture: checkered eyes, like the game shows a missing texture (nothing is filled in)
+  // a face without its eyes texture, or an eye color the game has no file of: checkered eyes, like the game shows a
+  // missing texture (nothing is filled in), never a head left out of the preview
   const eyes = look.eyes === null ? null : url(withFace(textureUrl('eyes', look.eyes, look.real), look))
   const loaded = useLoaded([glb, face, eyes].join('|'), () =>
-    Promise.all([loadMeshes(glb), loadTexture(face), eyes === null ? Promise.resolve(missingTexture()) : loadTexture(eyes, true, 0, true)]),
+    Promise.all([
+      loadMeshes(glb),
+      loadTexture(face),
+      eyes === null ? Promise.resolve(missingTexture()) : loadTexture(eyes, true, 0, true).catch(() => missingTexture()),
+    ]),
   )
   if (!loaded) return null
   const [meshes, faceMap, eyesMap] = loaded

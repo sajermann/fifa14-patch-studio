@@ -308,6 +308,28 @@ class _Converter:
                           tables=tables, links={'teams': teams})
         if fill:
             rec['fill'] = fill
+        row = _first_row(pl, 'players')
+        if 'face' not in values and row.get('headclasscode') == 1 and (generic := self.generic(row)):
+            rec['generic'] = generic
+
+    def generic(self, row: dict) -> dict | None:
+        """The generic eyes and hair of a player with a generic head, as the source game has them (generic_parts):
+        {'eyes': {code, files}, 'hair': {code, files}}; share.apply keeps the ones the game lacks
+        (f14mod.genericparts). Only whole parts (hair: model and texture)."""
+        generic = self.m.get('generic_parts') if isinstance(self.m.get('generic_parts'), dict) else {}
+        out = {}
+        eye = row.get('eyecolorcode')
+        given = (generic.get('eyes') or {}).get(str(eye)) if _int(eye) else None
+        if isinstance(given, dict) and (name := self.file(given.get('file'))):
+            out['eyes'] = {'code': eye, 'files': {'eyes': name}}
+        hair = row.get('hairtypecode')
+        given = ((generic.get('hair') or {}).get(str(hair)) or {}).get('files') if _int(hair) and hair > 0 else None
+        if isinstance(given, dict):
+            files = {k: self.file(given.get(k)) for k in facefill.HAIR_KINDS if given.get(k)}
+            files = {k: v for k, v in files.items() if v}
+            if 'hair' in files and 'hair_textures' in files:
+                out['hair'] = {'code': hair, 'files': files}
+        return out or None
 
     def fill(self, face: dict, row: dict) -> dict | None:
         """What a real face of the package lacks and the source game shows in its place (the generic eyes / hair of

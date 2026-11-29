@@ -312,6 +312,7 @@ def apply_import(body: ApplyBody):
         def progress(step, done, total, item):
             prog.update(step=step, done=done, total=total, item=item)
             job_progress(step, (steps.index(step) + (done / total if total else 0)) / len(steps))
+        notes = []  # generic eyes / hair of the package that changed code (genericparts)
         try:
             with db() as con:
                 files = game.files()
@@ -319,7 +320,7 @@ def apply_import(body: ApplyBody):
                            'hairlod': set(facefill.hairlod_codes(files))}
                 done = share.apply(project(), bundle, ids, chosen, GameDestination(con), progress, import_cancel,
                                    workers=workers.plan(cfg.build_cores, cfg.build_memory_percent),
-                                   fill_missing=body.fill_missing, generic=generic)
+                                   fill_missing=body.fill_missing, generic=generic, game_files=files, notes=notes)
         except share.ImportCancelled:
             prog['cancelled'] = True
             raise
@@ -332,7 +333,7 @@ def apply_import(body: ApplyBody):
             _staged.pop(body.token, None)
         if os.path.exists(staged['path']):
             os.remove(staged['path'])
-        prog['result'] = {'imported': done, 'count': sum(len(v) for v in done.values())}
+        prog['result'] = {'imported': done, 'count': sum(len(v) for v in done.values()), 'generic': notes}
         log.info('import: %s item(s) in %.1f s', prog['result']['count'], prog['finished_at'] - prog['started_at'])
         return prog['result']
 

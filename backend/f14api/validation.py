@@ -7,7 +7,7 @@ differs from what the screen shows. Entities left out of the patch (Hide) are no
 import json
 import sqlite3
 
-from f14mod import facefill, facepack, fields, fifa14
+from f14mod import facefill, facepack, fields, fifa14, genericparts
 from f14mod.builder import STARTERS
 from f14mod.project import ADBOARD_PICTURE, EQUIPMENT_NEEDS, STADIUM_SCENE_NAME
 
@@ -23,7 +23,9 @@ def _issue(code: str, severity: str, kind: str | None = None, oid: int | None = 
             'entity': f'{kind}:{oid}' if kind else None, 'field': field, 'params': params, 'name': None}
 
 
-def issues(con: sqlite3.Connection, lang: str) -> list[dict]:
+def issues(con: sqlite3.Connection, lang: str, generic: dict[str, set[int]] | None = None) -> list[dict]:
+    """generic: {part: codes} of the generic eyes / hair the game and the project have (genericparts; None = not
+    checked)."""
     out: list[dict] = []
     hidden = {(k, i) for k, i in con.execute('SELECT kind, id FROM p.hidden')}
     created = {(k, i) for k, i in con.execute('SELECT kind, id FROM p.created')}
@@ -37,7 +39,7 @@ def issues(con: sqlite3.Connection, lang: str) -> list[dict]:
                   any(saved.get(('player', pid), {}).get(f) is None for f in fields.PLAYER_REQUIRED)}
     _teams(con, out, hidden | incomplete, created, saved, states)
     _leagues(con, out, hidden, created, saved, states)
-    _players(con, out, hidden, created, saved)
+    _players(con, out, hidden, created, saved, generic)
     _stadiums(con, out, hidden, created, saved)
     _boards_and_equipment(con, out, hidden, created)
     _league_links(con, out)
@@ -157,7 +159,7 @@ def _leagues(con, out, hidden, created, saved, states):
             out.append(_issue('league_hidden_in_countries', 'warning', 'league', lid, 'countryid'))
 
 
-def _players(con, out, hidden, created, saved):
+def _players(con, out, hidden, created, saved, generic=None):
     in_team = {r[0] for r in con.execute('SELECT DISTINCT player_id FROM v_team_players WHERE hidden = 0')}
     # made from scratch: out of the patch (a warning) until the required fields are saved
     blank = {r[0] for r in con.execute('SELECT player_id FROM p.player_sources WHERE template IS NULL')}
@@ -187,6 +189,13 @@ def _players(con, out, hidden, created, saved):
                            if k not in facefill.covered(face.get('fill'))]):
             # a part the pack lacks goes out without it, unless the user filled it with the game's (facefill)
             out.append(_issue('face_incomplete', 'warning', 'player', pid, 'face', parts=parts))
+        if generic is not None and not (isinstance(face, dict) and face.get('source') in ('pack', 'player')):
+            # a generic head with a code neither the game nor the project has a file of (a package made before the
+            # packages brought them, or a code typed in another tool): checkered eyes, no hair
+            for part, field in genericparts.FIELD.items():
+                code = values.get(field)
+                if isinstance(code, int) and code > 0 and code not in generic.get(part, ()):
+                    out.append(_issue(f'generic_{part}_missing', 'warning', 'player', pid, field, code=code))
 
 
 def _hair_code(con, pid: int, values: dict):
@@ -265,6 +274,7 @@ def _formations(con, out, hidden, created, saved, states):
     made = {i for k, i in created if k == 'team'}
     game_teams = {r[0] for r in con.execute('SELECT id FROM teams')} - made
     playing = {t for t in game_teams if not leagues_of.get(t) or leagues_of[t] - out_leagues} - hidden_teams
+    playing |= fifa14.GAME_USED_TEAMS & game_teams  # their row stays (builder.compact_formations)
     count = con.execute('SELECT COUNT(*) FROM formations WHERE generic = 1').fetchone()[0]
     count += sum(1 for t in playing if t in own or saved.get(('team', t), {}).get('formation') is not None)
     # the user's formations (the Formations screen): each one a generic formation of its own, shared by its teams

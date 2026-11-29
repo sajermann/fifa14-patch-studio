@@ -8,6 +8,7 @@ import { BuildResourcesFields } from '@/components/common/BuildResources'
 import { CacheClearProgressDialog } from '@/components/common/CacheClearProgress'
 import { Facts } from '@/components/common/detail'
 import { FacePackFolders } from '@/components/common/FacePackFolders'
+import { ProjectClearDialog, type ProjectClearResult } from '@/components/common/ProjectClearResult'
 import { Field } from '@/components/common/form'
 import { SupportActions } from '@/components/common/SupportActions'
 import {
@@ -306,6 +307,61 @@ function CacheCard() {
   )
 }
 
+/** The danger zone (the Street Studio's SaveCard): empties the whole project, after asking, then shows what left it
+ * (ProjectClearDialog). The folders stay. */
+function DangerCard({ status }: { status: Status }) {
+  const { t } = useI18n()
+  const qc = useQueryClient()
+  const [asking, setAsking] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const [result, setResult] = useState<ProjectClearResult | null>(null)
+  const empty = !Object.values(status.project ?? {}).some((n) => n > 0)
+  const clear = async () => {
+    setAsking(false)
+    setResult(null)
+    setClearing(true)
+    const started = performance.now()
+    try {
+      const r = await api.clearProject()
+      setResult({ ...r, elapsed: (performance.now() - started) / 1000 })
+    } catch (e) {
+      setClearing(false)
+      toast.error((e as Error).message)
+    } finally {
+      void qc.invalidateQueries() // every list and screen changes
+    }
+  }
+  return (
+    <Card className="border-destructive/50">
+      <CardHeader>
+        <CardTitle className="text-destructive">{t('danger.title')}</CardTitle>
+        <CardDescription>{t('danger.description')}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex items-center gap-3">
+        <Button variant="destructive" onClick={() => setAsking(true)} disabled={empty || clearing}>
+          <Trash2 /> {t('danger.clearButton')}
+        </Button>
+        {empty && <span className="text-sm text-muted-foreground">{t('danger.empty')}</span>}
+      </CardContent>
+      <AlertDialog open={asking} onOpenChange={setAsking}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('danger.confirmTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('danger.confirmDescription')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={(e) => (e.preventDefault(), void clear())}>
+              <Trash2 /> {t('danger.confirm')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <ProjectClearDialog open={clearing} result={result} onClose={() => (setClearing(false), setResult(null))} />
+    </Card>
+  )
+}
+
 export function SettingsPage() {
   const { t } = useI18n()
   const status = useStatus().data
@@ -362,6 +418,7 @@ export function SettingsPage() {
           <p className="mt-4 text-xs text-muted-foreground">{t('settings.disclaimer')}</p>
         </CardContent>
       </Card>
+      <DangerCard status={status} />
     </div>
   )
 }

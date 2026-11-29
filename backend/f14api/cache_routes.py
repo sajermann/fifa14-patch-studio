@@ -2,7 +2,9 @@
 cache and the pictures drawn for the screens). Registered by main (imported before the interface's catch-all route).
 
 Left alone: the game's originals read into the cache (the app works from them: deleting them would make it read the
-game again) and the files of an import in progress."""
+game again) and the files of an import in progress.
+
+Also the danger zone of the same screen: emptying the whole project (POST /api/project/clear)."""
 import os
 import shutil
 import threading
@@ -91,3 +93,26 @@ def get_clear_progress():
     if prog.get('started_at'):
         prog['elapsed'] = round((prog['finished_at'] or time.time()) - prog['started_at'], 1)
     return prog
+
+
+@app.post('/api/project/clear')
+def clear_project():
+    """The settings' danger zone: empties the project (f14mod.project.Project.clear) - every created country, league,
+    team, player, stadium, board, boot, glove, ball and formation leaves it, every edited one of the game is the game's
+    again. The config (game folder, project folder, face pack folders...) is not touched. Not while a build, an install,
+    an import or a bulk delete runs."""
+    from . import share_routes  # noqa: PLC0415 - imported by main after this module
+    from .main import _bulk_lock, project  # noqa: PLC0415
+    view = jobs.view()
+    if (view and view['state'] == 'running') or share_routes.import_progress.get('running'):
+        raise ApiError(409, 'busy')
+    if not _bulk_lock.acquire(blocking=False):
+        raise ApiError(409, 'busy')
+    try:
+        proj = project()
+        before = proj.counts()
+        files = proj.clear()
+    finally:
+        _bulk_lock.release()
+    log.info('project cleared: %s, %s files removed', before, files)
+    return {'cleared': before, 'files': files}

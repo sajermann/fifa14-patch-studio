@@ -184,6 +184,8 @@ export const api = {
   /** Deletes the parts of the cache the app makes again; answers when it ends (progress: cacheClearProgress). */
   clearCache: () => post<{ files: number; bytes: number; failed: number }>('/api/cache/clear'),
   cacheClearProgress: () => get<CacheClearProgress>('/api/cache/progress'),
+  /** Empties the project (created items leave it, edited game items are the game's again); the settings stay. */
+  clearProject: () => post<{ cleared: Record<string, number>; files: number }>('/api/project/clear'),
   limits: () => get<Limits>('/api/limits'),
   player: (id: number) => get<PlayerDetail>(`/api/players/${id}`),
   /** The whole form of a player: fields (face included) and, when given, his teams. */
