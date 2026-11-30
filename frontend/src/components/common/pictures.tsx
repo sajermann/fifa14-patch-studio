@@ -71,6 +71,13 @@ export function Crest({ id, size = 64, className, available, version, plain }: {
   )
 }
 
+/** A picture of the team's crowd (`slot`: crowd_flag0-3 or crowd_banner): the user's, the game's, or a drawn flag
+ * (`colors` = the team's two colors not saved yet; `gameOnly` = what shows without the user's picture). */
+export function CrowdPicture({ id, slot, size = 256, className, version, colors, gameOnly }: { id: number; slot: string; size?: number; className?: string; version?: number | null; colors?: [string, string]; gameOnly?: boolean }) {
+  const params = [`size=${size}`, version ? `own=${version}` : '', colors ? `c1=${colors[0]}&c2=${colors[1]}` : '', gameOnly ? 'game_only=true' : ''].filter(Boolean).join('&')
+  return <GameImage url={`/api/image/crowd/${id}/${slot}?${params}`} alt="" className={className} fallback={<ImageOff className="size-1/3" />} />
+}
+
 export function Photo({ id, size = 64, className, available }: { id: number; size?: number; className?: string; available?: boolean }) {
   return <GameImage url={`/api/image/photo/${id}?size=${size}`} alt="" className={className} available={available} fallback={<User className="size-1/2" />} />
 }

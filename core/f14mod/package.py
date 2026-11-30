@@ -6,8 +6,9 @@ What is converted:
   - country: its names (full, abbr3) and flag;
   - league: names, database name, level, country, logo, teams, the first board picture;
   - team: names, every editable column of its row (fields.TEAM), crest, kits (the jersey and shorts pictures with
-    the colors, placements and collar of their name and numbers; the fonts stay the game's), squad (number and
-    position), formation, stadium, ball, the first board picture and the leagues it is in;
+    the colors, placements and collar of their name and numbers, and where the source kit puts them; the number fonts the game lacks come in too:
+    f14mod.kitnumberfonts), the crowd's flags and banner (f14mod.crowd), squad (number and position), formation,
+    stadium, ball, the first board picture and the leagues it is in;
   - player: names, every editable column of his row (fields.PLAYER), photo, his own face files and the teams he is in;
   - stadium: names, columns, menu pictures and scene files;
   - board picked on its own: its picture;
@@ -22,7 +23,7 @@ import re
 import zipfile
 
 from . import facefill, fields as fieldspecs
-from . import fifa14, formation
+from . import crowd, fifa14, formation, teamkits
 from .share import Bundle, ShareError, package_source as share_source
 
 FORMAT = 'fifa-patch-package'
@@ -262,7 +263,12 @@ class _Converter:
         pictures = {'crest': self.file(crest.get('image_no_background')) if crest.get('preferred') == 'no_background'
                     else None}
         pictures['crest'] = pictures['crest'] or self.image(crest)
-        kits = []
+        crowd_files = t.get('crowd') if isinstance(t.get('crowd'), dict) else {}  # the crowd's flags and banner
+        flag_images = (crowd_files.get('flags') or {}).get('images') if isinstance(crowd_files.get('flags'), dict) else None
+        for i, name in enumerate((flag_images if isinstance(flag_images, list) else [])[:len(crowd.FLAG_SLOTS)]):
+            pictures[crowd.FLAG_SLOTS[i]] = self.file(name)
+        pictures[crowd.BANNER_SLOT] = self.image(crowd_files.get('banner'))
+        kits, fonts = [], []
         for k in t.get('kits') or []:
             if not isinstance(k, dict) or k.get('type') not in KIT_TYPES:
                 continue
@@ -275,12 +281,31 @@ class _Converter:
             config = {'source': 'upload', 'print': _kit_print(k)}
             if _int(k.get('collar')) and 0 <= k['collar'] <= 15:
                 config['collar'] = k['collar']
+            if positions := teamkits.positions_of(k.get('print_positions')):  # where the source kit has its print
+                config['positions'] = positions
             kits.append({'kind': k['type'], 'config': json.dumps(config, ensure_ascii=False)})
+            fonts += self.kit_fonts(k)
         if kits:
             tables['team_kits'] = kits
         links = {'leagues': [x for x in t.get('league_ids') or [] if _int(x)]}
-        self.record('team', tid, _names(t.get('names') or {}, fifa14.TEAM_NAME_STRINGS, t.get('language_names')), values, pictures, tables,
-                    links)
+        rec = self.record('team', tid, _names(t.get('names') or {}, fifa14.TEAM_NAME_STRINGS, t.get('language_names')),
+                          values, pictures, tables, links)
+        if fonts:
+            rec['kit_fonts'] = fonts
+
+    def kit_fonts(self, k: dict) -> list[dict]:
+        """The number fonts of a package kit as the source game has them: {'kind', 'key' (teamkits.PRINT),
+        'font', 'color', 'file' (the font file in the package, if any), 'ink'}; share.apply finds where each goes in
+        this game (f14mod.kitnumberfonts) and writes it into the kit's print."""
+        out = []
+        for key in ('number_font', 'shorts_number_font'):
+            f = k.get(key)
+            if not isinstance(f, dict) or not _int(f.get('id')) or not _int(f.get('color')) \
+                    or not 0 <= f['color'] <= 19 or f['id'] < 0:
+                continue
+            out.append({'kind': k['type'], 'key': key, 'font': f['id'], 'color': f['color'],
+                        'file': self.file(f.get('file')), 'ink': f.get('ink_color')})
+        return out
 
     def player(self, pl: dict) -> None:
         pid = pl['source_id']
@@ -422,8 +447,8 @@ class _Converter:
 
 
 def _kit_print(k: dict) -> dict:
-    """The name and numbers of a package kit as config['print'] (f14mod.teamkits.PRINT); the fonts are left to the
-    game's (the package's font ids are another database's)."""
+    """The name and numbers of a package kit as config['print'] (f14mod.teamkits.PRINT). The number fonts (ids of
+    another database) go in at import (_Converter.kit_fonts, share._kit_fonts), which also sets their color."""
     out = {}
     color = k.get('name_color')
     if isinstance(color, list) and len(color) == 3 and all(_int(c) and 0 <= c <= 255 for c in color):

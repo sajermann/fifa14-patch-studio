@@ -513,12 +513,13 @@ def equipment_textures(kind, color):
     return equipment.textures_file([(n, Image.new('RGB', (16, 16), color)) for n in equipment.TEXTURES[kind]])
 
 
-def number_font_rx3(color):
-    """kitnumbers file: ten digit textures painted in `color` (raw BGRA, 8x8)."""
+def number_font_rx3(color, count=10):
+    """kitnumbers file: ten digit textures painted in `color` (raw BGRA, 8x8); `count` textures (a crowd flag file: 4,
+    a banner: 1)."""
     def texture():
         raw = Image.new('RGBA', (8, 8), color + (255,)).tobytes('raw', 'BGRA')
         return struct.pack('<IBBBBHHHH', 0, 0, 7, 0, 0, 8, 8, 0, 1) + struct.pack('<IIII', 0, 0, len(raw), 0) + raw
-    sections = [(TEXTURE_SECTION, texture()) for _ in range(10)]
+    sections = [(TEXTURE_SECTION, texture()) for _ in range(count)]
     off = 16 + 16 * len(sections)
     table, body = b'', b''
     for kind, blob in sections:

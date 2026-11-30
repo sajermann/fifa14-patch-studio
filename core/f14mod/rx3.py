@@ -112,3 +112,30 @@ def positions(d: bytes):
         rects.append([round(v, 6) for v in struct.unpack(e + '4f', d[p:p + 16])])
         p += 16
     return rects if tuple(found_names) == POSITION_NAMES else None
+
+
+def set_positions(d: bytearray, rects) -> bool:
+    """Writes 8 [u0, v0, u1, v1] lists (POSITION_NAMES order) over the kit's position table, in place (same size).
+    False (nothing written) when the file has no table of that shape."""
+    e = _endian(bytes(d))
+    found = next(((off, size) for t, off, size, _ in _sections(bytes(d)) if t == POSITIONS_SECTION), None)
+    if found is None or len(rects) != len(POSITION_NAMES):
+        return False
+    off, size = found
+    p, end, slots = off + 16, off + size, []
+    while p < end:
+        m = re.match(rb'([a-z_]+)\0', bytes(d[p:end]))
+        if not m:
+            break
+        name = m.group(1).decode()
+        p += len(m.group(0))
+        if name in ('jersey', 'shorts'):
+            p += 1
+            continue
+        slots.append((name, p))
+        p += 16
+    if tuple(n for n, _ in slots) != POSITION_NAMES:
+        return False
+    for (_, at), rect in zip(slots, rects):
+        d[at:at + 16] = struct.pack(e + '4f', *(float(v) for v in rect))
+    return True

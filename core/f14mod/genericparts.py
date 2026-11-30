@@ -22,7 +22,7 @@ import struct
 
 from PIL import ImageStat
 
-from . import facefill, fields, rx3
+from . import facefill, fields, kitnumberfonts, rx3
 
 PATHS = {
     'eyes': {'eyes': facefill.EYES_PATH},
@@ -152,15 +152,19 @@ class Overlay:
 
 
 def game_paths(kept: dict[str, dict[int, dict[str, bytes]]]) -> dict[str, bytes]:
-    """{game path: bytes} of the project's generic parts (Project.generic_files)."""
+    """{game path: bytes} of the project's generic parts (Project.generic_files), number fonts too (f14mod.
+    kitnumberfonts: name = the color)."""
     out = {}
     for part, by_code in kept.items():
         for code, files in by_code.items():
+            if part == kitnumberfonts.KIT_NUMBERS:
+                out.update((kitnumberfonts.path(code, int(color)), data) for color, data in files.items())
+                continue
             where = paths(part, code) if part in PATHS else {}
             out.update((where[kind], data) for kind, data in files.items() if kind in where)
     return out
 
 
 def overlay(files, project) -> 'Overlay':
-    """The game's files with the project's generic parts (Overlay)."""
-    return Overlay(files, game_paths(project.generic_files()), project.generic_stamp())
+    """The game's files with the project's generic eyes and hair (Overlay; its number fonts: kitnumberfonts.Overlay)."""
+    return Overlay(files, game_paths(project.generic_files(tuple(PATHS))), project.generic_stamp())

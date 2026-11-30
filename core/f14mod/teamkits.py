@@ -9,6 +9,8 @@ A kit comes from one of (`config['source']`):
   - 'game'    a kit of a game team, as it is ({'team', 'kind'});
   - 'upload'  the user's jersey and shorts pictures (FIFA 14-16 layout, any size: scaled into the model kit file) and
               optionally a minikit picture; crest_cm is left empty (the picture already has the crest: TN1 A);
+              `positions` (optional) = the position table of the kit the pictures came from (a package's
+              print_positions), written over the model's so the name and numbers go where that kit has them;
   - 'keep'    the kit file stays (the game's, or the default of a created team): only `print`/`collar` change;
   - 'generic' one of the game's mask kits (ids 7500-7799: red = color 1, green = color 2) painted with two colors
               ({'model', 'colors': [[r, g, b], [r, g, b]]}) + the team's crest on crest_cm (TN1 B/C: the game does
@@ -122,6 +124,11 @@ def set_texture(d: bytearray, name: str, img: Image.Image) -> None:
         t = rx3.by_name(bytes(d), name)
     except KeyError:
         return
+    write_texture(d, t, img)
+
+
+def write_texture(d: bytearray, t: dict, img: Image.Image) -> None:
+    """Writes img into every mip of texture t (an entry of rx3.textures(d)), same size and format as the file's."""
     for q, n, w, h in t['levels']:
         b = _encode(img, t['fmt'], w, h)
         d[q:q + n] = b[:n].ljust(n, b'\0')
@@ -150,6 +157,21 @@ def textures(data: bytes) -> dict[str, Image.Image]:
 EMPTY = Image.new('RGBA', (8, 8), (0, 0, 0, 0))
 
 
+def positions_of(value) -> list[list[float]] | None:
+    """An uploaded kit's `config['positions']` (where the game draws the crest, name and numbers: the position table
+    of the kit the pictures came from, rx3.POSITION_NAMES order) as 8 [u0, v0, u1, v1] lists, or None when it is not
+    one (the model kit's table stays)."""
+    if not isinstance(value, list) or len(value) != len(rx3.POSITION_NAMES):
+        return None
+    out = []
+    for r in value:
+        if not isinstance(r, list) or len(r) != 4 or not all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) and -1 <= v <= 2 for v in r):
+            return None
+        out.append([float(v) for v in r])
+    return out
+
+
 def kit_file(files, config: dict, kind: int, template: int, crest: Image.Image | None,
              pictures: dict[str, Image.Image]) -> bytes:
     """The kit file of one kit of a team (see the module docstring); `template` = the team whose kit file is the
@@ -166,6 +188,8 @@ def kit_file(files, config: dict, kind: int, template: int, crest: Image.Image |
             if name in pictures:
                 set_texture(d, f'{name}_cm', pictures[name])
         set_texture(d, 'crest_cm', EMPTY)
+        if positions_of(config.get('positions')):
+            rx3.set_positions(d, config['positions'])
         return bytes(d)
     if source == 'generic':
         model = int(config.get('model', DEFAULT_MASKS.get(kind, 7500)))

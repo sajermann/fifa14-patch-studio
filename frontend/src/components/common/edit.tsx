@@ -30,11 +30,12 @@ export const ALL = '*'
 export type Fields = Record<string, FieldValue>
 
 /** Longest text the game shows for each name (the others have no fixed limit). */
-export const NAME_LIMITS: Record<'team' | 'league' | 'country' | 'stadium', Record<string, number | undefined>> = {
+export const NAME_LIMITS: Record<'team' | 'league' | 'country' | 'stadium' | 'menu', Record<string, number | undefined>> = {
   team: { abbr15: 15, abbr10: 10, abbr7: 7, abbr3: 3 },
   league: { abbr15: 15, trophy_abbr15: 15 },
   country: { full: 40, abbr3: 3 },
   stadium: { full: 60 },
+  menu: {}, // the game's menus: every name has the same limit (NamesGrid `limit`)
 }
 
 // ---- comparing forms -------------------------------------------------------------------------------------------
@@ -307,19 +308,29 @@ export function NamesGrid({
   names,
   setNames,
   required = [],
+  labels,
+  title,
+  limit,
 }: {
-  kind: 'team' | 'league' | 'country' | 'stadium'
+  kind: 'team' | 'league' | 'country' | 'stadium' | 'menu'
   columns: string[]
   languages: string[]
   original: NameTable
   names: NameTable
   setNames: (n: NameTable) => void
   required?: string[]
+  /** the column titles, when they are not the kind's name keys (the game's menus: a tab's name) */
+  labels?: Record<string, string>
+  /** the card's title (default: "Names") */
+  title?: ReactNode
+  /** the longest text of every name without a limit of its own */
+  limit?: number
 }) {
   const { t } = useI18n()
   const uiLang = useStatus().data?.names_language ?? 'eng_us'
-  const limits = NAME_LIMITS[kind]
+  const limits: Record<string, number | undefined> = { ...Object.fromEntries(columns.map((c) => [c, limit])), ...NAME_LIMITS[kind] }
   const label = (key: string) => {
+    if (labels?.[key]) return labels[key]
     const k = `${kind}Name.${key}`
     return hasMessage(k) ? t(k as MessageKey) : key
   }
@@ -387,7 +398,7 @@ export function NamesGrid({
   if (columns.length === 1) {
     const half = Math.ceil((languages.length + 1) / 2) - 1 // "All" is the first row of the left half
     return (
-      <Section title={t('team.tab.names')} description={t('names.gridHint')}>
+      <Section title={title ?? t('team.tab.names')} description={t('names.gridHint')}>
         <div className="grid items-start gap-x-6 lg:grid-cols-2">
           {[languages.slice(0, half), languages.slice(half)].map((codes, i) => (
             <table key={i} className="w-full text-sm">
@@ -404,7 +415,7 @@ export function NamesGrid({
     )
   }
   return (
-    <Section title={t('team.tab.names')} description={t('names.gridHint')}>
+    <Section title={title ?? t('team.tab.names')} description={t('names.gridHint')}>
       {/* the grid scrolls on its own, with the header always on top */}
       <FillScroll>
         <table className="w-full text-sm">

@@ -7,8 +7,9 @@ shorts' 'number'.
 What: the crest is the kit file's own crest_cm; the numbers are 10 textures per font and color
 (sceneassets/kitnumbers/kitnumbers_<font>_<color>.rx3, one image per digit); the name is drawn with a TrueType font
 (sceneassets/jerseyfonts/font_<n>.ttf) in the RGB name color, straight (jerseynamelayouttype 0) or in an arc (1). The
-arc is an approximation: a circle around name_arccenter whose radius is ARC_RADIUS_FACTOR times its distance to
-name_arctangent, each letter kept as wide as when straight.
+arc is an approximation: a circle around name_arccenter whose radius is its distance to name_arctangent; the name stays
+in its rectangle and its ends turn toward the center's side (center past the name's lower edge on the body = the ends
+go down, past the upper edge = up), each letter kept as wide as when straight.
 """
 import io
 import math
@@ -21,7 +22,6 @@ from .teamkits import NAME_FONT, NUMBER_FONT
 
 TRACKING = 0.2  # gap between the letters, in average letter widths
 MAX_STRETCH = 1.8  # a short name is widened up to this much to fill the rectangle
-ARC_RADIUS_FACTOR = 2.0
 CELL = 128  # a digit's cell when two digits are put side by side
 
 
@@ -135,39 +135,44 @@ def draw_name(img, rect, name, font_data, color, arc=None):
         layer.alpha_composite(line, ((layer.width - line.width) // 2, 0))
         _paste(img, layer, box, flip_x, flip_y)
         return
+    below = arc[0][1] * img.size[1] >= (box[1] + box[3]) / 2  # the center is under the name in the texture
     _paste_arc(img, line, [(a * fit_w / text_w, b * fit_w / text_w) for a, b in spans], radius, box, w * scale,
-               h * scale, flip_x, flip_y)
+               h * scale, flip_x, flip_y, down=below != flip_y)
 
 
 def _arc_radius(arc, size):
     center, tangent = arc
     if not any(center) or not any(tangent):
         return 0
-    return ARC_RADIUS_FACTOR * math.hypot((tangent[0] - center[0]) * size[0], (tangent[1] - center[1]) * size[1])
+    return math.hypot((tangent[0] - center[0]) * size[0], (tangent[1] - center[1]) * size[1])
 
 
-def _paste_arc(img, line, spans, radius, box, w, h, flip_x, flip_y):
-    """The name bent on a circle (the middle highest, the ends lower and turned outwards); the layer grows down by
-    the bend, past the rectangle."""
+def _paste_arc(img, line, spans, radius, box, w, h, flip_x, flip_y, down=True):
+    """The name bent on a circle, its ends turned toward the center (down = the center is under the name in the
+    layer: the middle highest, the ends lower; else the middle lowest) and outwards; the layer grows past the
+    rectangle by the bend, on the center's side."""
+    sign = 1 if down else -1
     mid = line.width / 2
     letters = []
-    lowest = 0.0
+    reach = 0.0
     for a, b in spans:
         theta = ((a + b) / 2 - mid) / radius
         x = radius * math.sin(theta)
         drop = radius * (1 - math.cos(theta))
         piece = line.crop((max(0, math.floor(a)), 0, min(line.width, math.ceil(b)), line.height))
-        piece = piece.rotate(-math.degrees(theta), resample=Image.BICUBIC, expand=True)
-        letters.append((piece, x, drop))
-        lowest = max(lowest, drop + piece.height / 2)
-    extra = max(0, math.ceil(lowest + h / 2 - h))
+        piece = piece.rotate(-sign * math.degrees(theta), resample=Image.BICUBIC, expand=True)
+        letters.append((piece, x, sign * drop))
+        reach = max(reach, drop + piece.height / 2)
+    extra = max(0, math.ceil(reach + h / 2 - h))
     layer = Image.new('RGBA', (w, h + extra), (0, 0, 0, 0))
-    for piece, x, drop in letters:
+    top = 0 if down else extra  # where the rectangle starts in the layer
+    for piece, x, dy in letters:
         px = round(w / 2 + x - piece.width / 2)
-        py = round(h / 2 + drop - piece.height / 2)
+        py = round(top + h / 2 + dy - piece.height / 2)
         layer.alpha_composite(piece, (max(0, px), max(0, py)), (max(0, -px), max(0, -py)))
     grow = round(extra * (box[3] - box[1]) / h)
-    bigger = (box[0], box[1] - grow, box[2], box[3]) if flip_y else (box[0], box[1], box[2], box[3] + grow)
+    above = down == flip_y  # the layer's extra rows land above the rectangle in the texture
+    bigger = (box[0], box[1] - grow, box[2], box[3]) if above else (box[0], box[1], box[2], box[3] + grow)
     _paste(img, layer, bigger, flip_x, flip_y)
 
 

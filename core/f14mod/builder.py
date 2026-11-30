@@ -29,12 +29,13 @@ import re
 
 from PIL import Image
 
-from . import (adboards, bh, buildcache, equipment, facefill, faceconv, fields, fifa14, flags, genericparts, images, rx3,
-               stadium_files, t3db, teamkits, workers)
+from . import (adboards, bh, buildcache, crowd, equipment, facefill, faceconv, fields, fifa14, flags, genericparts, images,
+               menus, rx3, stadium_files, t3db, teamkits, workers)
 from .big import BigArchive, normalize, rebuild
 from .dbedit import Database, LanguageStrings, Table
 from .gamefs import DATABASE, GameFiles
-from .project import ADBOARD_PICTURE, DEFAULT_LANG, EQUIPMENT_KINDS, EQUIPMENT_PICTURE, Project
+from .project import (ADBOARD_PICTURE, DEFAULT_LANG, EQUIPMENT_KINDS, EQUIPMENT_PICTURE, MENU_ANIMATED, MENU_KIND,
+                      MENU_PAGE, MENU_PICTURE, Project)
 
 LOCALE = 'data/loc/locale.big'
 
@@ -257,6 +258,20 @@ def language_edits(project: Project) -> dict[str, dict[str, str]]:
             if name:
                 out.setdefault(DEFAULT_LANG, {}).update(equipment.name_strings(kind, oid, name))
     return out
+
+
+def menu_names(files: GameFiles, project: Project) -> tuple:
+    """((new stringid, the game's stringid it replaces, ((language, text), ...)), ...) of the names the user gave the
+    menus' tabs and items (f14mod.menus.named); language_files gives every language its text."""
+    edits = project.menu_edits(menus.MAIN)
+    if not edits.get('tab_names') and not any(c.get('title') or c.get('page_titles')
+                                              for c in (edits.get('items') or {}).values()):
+        return ()
+    raw = files.read(menus.LAYOUTS[menus.MAIN])
+    if raw is None:
+        return ()
+    named = menus.named(raw.decode('ascii'), edits)
+    return tuple((sid, old, tuple(sorted(names.items()))) for sid, (old, names) in sorted(named.items()))
 
 
 def team_language_edits(project: Project) -> dict[str, dict[str, str]]:
@@ -612,7 +627,8 @@ def _flag_files(files: GameFiles, nid: int, png_data: bytes) -> dict[str, bytes]
 
 TEAM_COPIED_FILES = re.compile(r'data/sceneassets/(?:warmup|warmup/tra|adboard|banner|flag)/')  # copied from the model
 # the crowd's flags and banners (and any board) of the model show the model's own crest and colors: only a copy of a
-# team keeps them; a team made from scratch or imported has none (the game shows no team flag then, as in other patches)
+# team keeps them; a team made from scratch or imported gets its own (f14mod.crowd: flags drawn from its crest and
+# colors, the game shows checkered flags without a file; no banner = the game's generic one)
 TEAM_CROWD_FILES = re.compile(r'data/sceneassets/(?:adboard|banner|flag)/')
 TEAM_LOOKS = re.compile(r'data/(?:sceneassets/kit/|ui/imgassets/(?:crest|crest16x16|crest32x32|crest50x50|kits)/)')
 STARTERS = 11
@@ -1147,6 +1163,8 @@ def team_files(files: GameFiles, db: Database, project: Project, builder: 'Patch
     created = set(project.created('team'))
     all_kits = project.all_kits()
     teams = created | set(project.with_picture('team', 'crest')) | set(all_kits)
+    for slot in crowd.SLOTS:  # a game team with crowd pictures of the user's
+        teams |= set(project.with_picture('team', slot))
     teams = {t for t in teams if db.table('teams').find(teamid=t)}
     if not teams:
         return {}
@@ -1223,7 +1241,43 @@ def team_files(files: GameFiles, db: Database, project: Project, builder: 'Patch
                 kits_table.set(row, 'jerseycollargeometrytype', int(config['collar']))
             teamkits.apply_print(kits_table, row, config.get('print') or {})
             counts['kits'] += 1
+        # the crowd's flags and banner (f14mod.crowd): the user's pictures over the team's (or its model's) own; a team
+        # made from scratch or imported without them gets flags drawn from its crest and colors
+        plain_crowd = tid in created and not copy
+        crowd_flags = [_png(project, 'team', tid, slot) for slot in crowd.FLAG_SLOTS]
+        if plain_crowd or any(f is not None for f in crowd_flags):
+            colors = [_team_color(db, project, tid, 1), _team_color(db, project, tid, 2)] if plain_crowd else None
+            builder.later('flag', team_name,
+                          builder.key('crowd', ('crowd', 'teamkits'), tid, template, plain_crowd, colors,
+                                      _keyed(crest) if plain_crowd else None, *crowd_flags),
+                          functools.partial(_crowd_flag_files, files, tid, template, plain_crowd, crest, colors, crowd_flags))
+        banner = _png(project, 'team', tid, crowd.BANNER_SLOT)
+        if banner is not None:
+            builder.later('flag', team_name, builder.key('crowd-banner', ('crowd', 'teamkits'), tid, template, banner),
+                          functools.partial(_crowd_banner_files, files, tid, template, banner))
     return counts
+
+
+def _crowd_flag_files(files: GameFiles, tid: int, template: int, plain: bool, crest, colors, pngs: list) -> dict[str, bytes]:
+    """flag_<team>.rx3: each flag the user's picture, else the team's (or its model's) own, else drawn."""
+    own = [] if plain else crowd.team_flags(files, tid, template)
+    crest_image = _image(crest) if plain else None
+    pictures = []
+    for i, data in enumerate(pngs):
+        if data is not None:
+            pictures.append(images.decode_png(data))
+        elif i < len(own):
+            pictures.append(own[i])
+        else:
+            c1, c2 = colors or ([255, 255, 255], [0, 0, 0])
+            pictures.append(crowd.draw_flag(i, crest_image, c1, c2))
+    data = crowd.flag_file(files, tid, template, pictures)
+    return {crowd.FLAG.format(tid): data} if data is not None else {}
+
+
+def _crowd_banner_files(files: GameFiles, tid: int, template: int, png: bytes) -> dict[str, bytes]:
+    data = crowd.banner_file(files, tid, template, images.decode_png(png))
+    return {crowd.BANNER.format(tid): data} if data is not None else {}
 
 
 class _LazyPicture:
@@ -1318,6 +1372,76 @@ def write_adboards(files: GameFiles, project: Project, builder: 'PatchBuilder') 
         builder.later('adboard', name, builder.key('adboard', ('adboards', 'teamkits'), path, png, base),
                       functools.partial(_adboard_files, base, path, png))
     return {'boards': len(own), 'game_boards': len(edited_game), 'teams': len(teams), 'leagues': len(leagues)}
+
+
+def write_menus(files: GameFiles, project: Project, builder: 'PatchBuilder') -> dict | None:
+    """The game's menus (f14mod.menus): the layout with the user's changes and the pictures of its items. Their names
+    go with the language texts (language_edits). What was written, or None."""
+    edits = project.menu_edits(menus.MAIN)
+    pictures = project.menu_pictures(menus.MAIN)
+    if not edits and not pictures:
+        return None
+    layout = menus.LAYOUTS[menus.MAIN]
+    raw = files.read(layout)
+    if raw is None:
+        raise BuildError('menu_layout', layout)
+    xml = raw.decode('ascii')
+    try:
+        edits = menus.clean_edits(edits, xml)  # the rules of now over edits saved before them
+    except (menus.MenuError, ValueError, TypeError):
+        pass
+    try:
+        copied = menus.with_copies(xml, edits)
+    except (menus.MenuError, ValueError) as e:
+        raise BuildError('menu_layout', str(e)) from e
+    animated = menus.animated_items(copied)  # and the copies
+    pages = menus.page_items(copied)
+    has_file = lambda n: files.exists(menus.TILE_FILE.format(n))  # noqa: E731
+    with_picture = set()
+    page_pictures = set()
+    done = {'pictures': 0}
+    for slot in pictures:
+        png = project.picture(MENU_KIND, menus.MAIN, slot)
+        if png is None:
+            continue
+        if slot.startswith(MENU_ANIMATED):
+            iid = slot[len(MENU_ANIMATED):]
+            item = animated.get(iid)
+            if item is None:
+                continue
+            template = files.read(menus.TILE_FILE.format(menus.own_template(item, has_file)))
+            path = menus.TILE_FILE.format(menus.ANIMATED_FILE.format(*iid.split(':', 1)))
+            with_picture.add(iid)
+        elif slot.startswith(MENU_PAGE):
+            ref = slot[len(MENU_PAGE):]
+            if ref not in pages:
+                continue
+            item, page = pages[ref]
+            name = menus.page_template(item, page, has_file)
+            template = files.read(menus.TILE_FILE.format(name))
+            pid = ref.split(':', 1)[0]
+            path = menus.TILE_FILE.format(menus.PAGE_FILE.format(pid, page['tile'], page['n']))
+            page_pictures.add(ref)
+        else:
+            path = menus.TILE_FILE.format(slot[len(MENU_PICTURE):])
+            template = files.read(path)
+        if template is None:
+            continue
+        builder.later('menu', slot, builder.key('menu', ('menus', 'images'), path, png[0], template),
+                      functools.partial(_menu_picture, template, path, png[0]))
+        done['pictures'] += 1
+    try:
+        new = menus.apply(xml, edits, with_picture, page_pictures)
+    except (menus.MenuError, ValueError) as e:
+        raise BuildError('menu_layout', str(e)) from e
+    if new != xml:
+        builder.put(layout, new.encode('ascii'))
+        done['layout'] = layout
+    return done
+
+
+def _menu_picture(template: bytes, path: str, png: bytes) -> dict[str, bytes]:
+    return {path: menus.tile_file(template, png)}
 
 
 def _adboard_files(model: bytes, path: str, png: bytes) -> dict[str, bytes]:
@@ -1482,11 +1606,27 @@ def _equipment_files(files: GameFiles, kind: str, code: int, mesh: bytes | None,
 
 
 def language_files(lang: str, base: bytes | None, upd: bytes | None, wanted: dict[str, str],
-                   fill: dict[str, str]) -> dict[str, bytes]:
+                   fill: dict[str, str], menu: tuple = ()) -> dict[str, bytes]:
     """The changed language databases of one language (run in a worker process: top level, plain arguments).
     The base database gets every string (a new one with its hashid) and, for the texts it lacks, the "every
-    language" value of an original (fill); the _upd one only overrides its own strings."""
+    language" value of an original (fill); the _upd one only overrides its own strings. menu (menu_names): the
+    menus' names, in this language its own text, else the one of every language, else the game's text of the
+    stringid it replaces (the layout keeps another case than the database: found either way)."""
     out = {}
+    if menu:
+        found = {}
+        for raw in (upd, base):  # the _upd text wins
+            if raw is not None:
+                old = {o.lower() for _, o, _ in menu if o}
+                for sid, text in t3db.read_strings(raw, lambda k: k.lower() in old).items():
+                    if text:
+                        found.setdefault(sid.lower(), text)
+        wanted = dict(wanted)
+        for sid, old, names in menu:
+            texts = dict(names)
+            text = texts.get(lang) or texts.get(DEFAULT_LANG) or found.get(old.lower()) or old
+            if text:
+                wanted[sid] = text
     for name, raw in ((lang, base), (f'{lang}_upd', upd)):
         if raw is None:
             continue
@@ -1544,6 +1684,7 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
 
     # ---- the language texts first: they run in worker processes while the database is edited
     edits = language_edits(project)
+    menu = menu_names(files, project)  # the menus' names: every language gets its own text or the game's
     languages = sorted({os.path.basename(p)[:-3] for p in files.list('data/loc/') if p.endswith('.db')})
     base_languages = [n for n in languages if not n.endswith('_upd')]
     text_version = buildcache.code_version('dbedit') + buildcache.function_source(language_files)
@@ -1552,9 +1693,9 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
     for lang in base_languages:
         wanted = {**edits.get(DEFAULT_LANG, {}), **edits.get(lang, {})}
         fill = {k: v for k, v in edits.get(FILL_ONLY, {}).items() if k not in wanted}
-        if not wanted and not fill:
+        if not wanted and not fill and not menu:
             continue
-        args = (lang, files.read(f'data/loc/{lang}.db'), files.read(f'data/loc/{lang}_upd.db'), wanted, fill)
+        args = (lang, files.read(f'data/loc/{lang}.db'), files.read(f'data/loc/{lang}_upd.db'), wanted, fill, menu)
         k = buildcache.key('language', text_version, *args) if cache is not None else None
         found = cache.get(k) if k is not None else None
         texts.append([lang, k, found])
@@ -1575,6 +1716,7 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         part('equipment')
         gear = write_equipment(files, project, builder)
         generic = write_generic(project, builder)
+        menu = write_menus(files, project, builder)
         part('stadiums')
         stadiums = write_stadiums(files, project, builder)
         step('database', DATABASE_SCALE, DATABASE_SCALE)
@@ -1629,4 +1771,6 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         summary['generic_files'] = generic
     if stadiums:
         summary['stadiums'] = stadiums
+    if menu:
+        summary['menus'] = menu
     return summary

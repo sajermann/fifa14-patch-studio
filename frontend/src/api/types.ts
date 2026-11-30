@@ -553,6 +553,8 @@ export interface KitPrint {
 interface KitExtras {
   collar?: number
   print?: KitPrint
+  /** an imported kit: where its crest, name and numbers go (the position table of the kit its pictures came from) */
+  positions?: number[][]
 }
 
 export type KitConfig =
@@ -594,6 +596,8 @@ export interface TeamKit {
 
 export interface TeamDetail extends TeamRow, EditForm {
   db_name: string | null
+  /** The crowd's flags and banner (backend f14mod.crowd). */
+  crowd: TeamCrowd
   /** The team's stadium (the user's choice, else the game's) and the name the team gives its stadium. */
   stadium_ids: number[]
   /** The user chose the stadium (not the game's). */
@@ -936,4 +940,144 @@ export interface ShareInspect extends ShareTree {
   fillable?: number
   patch_name?: string | null
   credits?: { text?: string; url?: string } | null
+}
+
+/** The crowd of a team: the user's pictures ({slot: saved at}), whether the game files give it flags and a banner (its
+ * own, or its model's for a copy), and whether its flags are drawn from its crest and colors (made from scratch or
+ * imported without them). */
+export interface TeamCrowd {
+  own: Partial<Record<CrowdSlot, number>>
+  game_flags: boolean
+  game_banner: boolean
+  drawn: boolean
+}
+
+export const CROWD_FLAG_SLOTS = ['crowd_flag0', 'crowd_flag1', 'crowd_flag2', 'crowd_flag3'] as const
+export type CrowdSlot = (typeof CROWD_FLAG_SLOTS)[number] | 'crowd_banner'
+
+/** A change of the main menu's item (f14mod.menus): hidden, its place on the 4 x 3 grid, its name. */
+export interface MenuItemEdit {
+  hidden?: boolean
+  col?: number
+  row?: number
+  cols?: number
+  rows?: number
+  /** {language or '*': text} */
+  title?: Record<string, string>
+  /** {tileid: the page numbers shown, in order} (only the tiles that differ from the game) */
+  pages?: Record<string, number[]>
+  /** {page key: {language or '*': text}} */
+  page_titles?: Record<string, Record<string, string>>
+  /** {page number (50 on): the id of the item it does what does} of the pages the user added */
+  new_pages?: Record<string, string>
+}
+
+/** What the project changed in the main menu (empty = the game's). */
+export interface MenuEdits {
+  tab_order?: number[]
+  tabs_hidden?: number[]
+  /** {panel: {language or '*': text}} */
+  tab_names?: Record<string, Record<string, string>>
+  items?: Record<string, MenuItemEdit>
+  /** {copy item id '<panel>:<tileid>': the original item's id} */
+  copies?: Record<string, string>
+}
+
+export interface MenuCell {
+  col: number
+  row: number
+  cols: number
+  rows: number
+}
+
+/** A picture of a menu item: the game's file (name) or, for an item the game animates, a picture of its own. */
+export interface MenuPicture {
+  slot: string
+  name: string | null
+  size: [number, number]
+  /** the columns the game shows clearly */
+  visible: [number, number]
+  /** when the user's picture was saved; null = the game's */
+  version: number | null
+  animated?: boolean
+  /** a page's own picture where the page has none in the game */
+  empty?: boolean
+  /** a copy's picture of its own */
+  copy?: boolean
+  /** what shows without a picture of its own (a copy: its original's picture) */
+  fallback?: MenuPicture | null
+}
+
+/** A page of an item (the dots under it in the game, turned with RS). */
+export interface MenuPage {
+  /** '<tileid>.<n>' */
+  key: string
+  tile: string
+  /** its number in the game */
+  n: number
+  title_key: string | null
+  text: string
+  destination: string
+  /** the game picture it shares with other pages (null = none) */
+  file: string | null
+  file_slot: string | null
+  shown_in_game: boolean
+  /** its own picture (null = cannot have one) */
+  picture: MenuPicture | null
+}
+
+export interface MenuItem {
+  /** '<panel>:<first tileid>' */
+  id: string
+  tiles: string[]
+  /** its place in the game; null = off the grid */
+  cell: MenuCell | null
+  hidden_in_game: boolean
+  title_key: string | null
+  text: string
+  renamable: boolean
+  destination: string
+  subpanel: string | null
+  pictures: MenuPicture[]
+  pages: MenuPage[]
+  /** a copy: the original item's id */
+  copy_of?: string | null
+  /** an item of Home at the place the game's continue tile takes (the last mode played): it never shows there */
+  continue_place?: boolean
+}
+
+export interface MenuTab {
+  panel: number
+  key: string
+  text: string
+  is_tab: boolean
+  /** a sub menu opened from an item (not in the tab bar) */
+  sub: boolean
+}
+
+export interface MenuDetail {
+  id: number
+  tabs: MenuTab[]
+  panels: Record<string, MenuItem[]>
+  edits: MenuEdits
+  edited: boolean
+  updated_at: string | null
+  grid: { columns: number; rows: number }
+  tab_panels: number[]
+  home: number
+  /** the game's languages */
+  languages: string[]
+  /** the first tileid of the copies */
+  copy_first: number
+  /** the tileids of the game's file (a copy takes another) */
+  game_tileids: number[]
+}
+
+/** {game stringid: {language: text}} of the names of the main menu's tabs and items (GET /api/menus/main/names) */
+export type MenuNames = Record<string, Record<string, string>>
+
+export interface MenuBody {
+  edits: MenuEdits
+  /** slot -> a new picture (base64), or null to give the item the game's again */
+  pictures: Record<string, string | null>
 }

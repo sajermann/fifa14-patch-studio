@@ -24,7 +24,8 @@ def _package(path) -> str:
         'teams': [{'source_id': 1043, 'names': {'full': 'T01', 'abbr3': 'T01'}, 'league_ids': [7],
                    'crest': {'image': 'teams/1043/crest.png'}, 'stadium_ids': [1], 'formation': {'base': 5},
                    'kits': [{'type': 0, 'jersey': 'teams/1043/kits/0/jersey.png', 'collar': 3,
-                             'number_font': {'id': 77, 'color': 4}, 'front_number_placement': 1}],
+                             'number_font': {'id': 77, 'color': 4}, 'front_number_placement': 1,
+                             'print_positions': [[0.5, 0.5, 0.6, 0.6]] * 8}],
                    'roster': [{'player_id': 9001, 'jersey_number': 10, 'position': 25},
                               {'player_id': 9002, 'jersey_number': 1, 'position': 0}],
                    'raw': {'teams': [{'teamid': 1043, 'teamcolor1r': 1, 'teamcolor1g': 2, 'teamcolor1b': 3,
@@ -78,7 +79,8 @@ def test_package_comes_in_as_new_entities_linked_together(tmp_path):
     assert dst.members(ids['league:7']['id']) == [131001]  # team 1044 is not in the package
     assert dst.fields('league', 400)['countryid'] == 54 and not dst.is_created('country', 54)
     kit = dst.kits(131001)[0]
-    assert kit == {'source': 'upload', 'collar': 3, 'print': {'front_number': True, 'number_color': 4}}
+    assert kit == {'source': 'upload', 'collar': 3, 'print': {'front_number': True, 'number_color': 4},
+                   'positions': [[0.5, 0.5, 0.6, 0.6]] * 8}  # where the source kit puts its print
     assert dst.picture('team', 131001, 'kit0_jersey')[0] == b'teams/1043/kits/0/jersey.png'
     player = dst.fields('player', p1)
     assert player['nationality'] == 54 and player['name.common'] == 'A01' and player['finishing'] == 90

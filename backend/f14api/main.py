@@ -15,8 +15,8 @@ from pydantic import BaseModel
 
 from . import settings  # noqa: I001 - first: it puts the core folder on the path
 
-from f14mod import (buildcache, builder, fields, fifa14, flags, genericparts, images, install_check, installer, kitprint,  # noqa: E402
-                    preview, stadium3d, stadium_files, teamkits, workers)
+from f14mod import (buildcache, builder, crowd, fields, fifa14, flags, genericparts, images, install_check, installer, kitnumberfonts, kitprint,  # noqa: E402
+                    preview, rx3, stadium3d, stadium_files, teamkits, workers)
 
 from . import diagnostics, dialogs, patch_info, queries, validation  # noqa: E402
 from .state import GameState, Jobs, project  # noqa: E402
@@ -338,6 +338,7 @@ def team_detail(tid: int):
             out['stadiums'] = [s for s in (queries.stadium(con, lang(), sid, files, project()) for sid in out['stadium_ids']) if s]
     if out is None:
         raise ApiError(404, 'not_found')
+    out['crowd'] = _crowd_info(tid, out)
     return out
 
 
@@ -407,7 +408,15 @@ def _stadium_detail(con, lang_code: str, sid: int) -> dict | None:
     return out
 
 
-DETAILS = {'team': queries.team, 'league': queries.league, 'player': queries.player, 'country': queries.country,
+def _team_detail(con, language: str, tid: int) -> dict | None:
+    """queries.team with the team's crowd (every screen answer of a team carries it)."""
+    out = queries.team(con, language, tid)
+    if out is not None:
+        out['crowd'] = _crowd_info(tid, out)
+    return out
+
+
+DETAILS = {'team': _team_detail, 'league': queries.league, 'player': queries.player, 'country': queries.country,
            'stadium': _stadium_detail}
 
 
@@ -790,7 +799,7 @@ def save_team_leagues(tid: int, body: TeamLeaguesBody):
         follows_game = not hidden and not project().is_created('league', lid) and sorted(team_ids) == sorted(game[lid])
         project().set_members(lid, None if follows_game else team_ids, hidden)
     with db() as con:
-        return queries.team(con, lang(), tid)
+        return _team(con, tid)
 
 
 @app.get('/api/limits')
@@ -1065,7 +1074,88 @@ def _team(con, tid: int) -> dict:
     out = queries.team(con, lang(), tid)
     if out is None:
         raise ApiError(404, 'not_found')
+    out['crowd'] = _crowd_info(tid, out)
     return out
+
+
+def _crowd_game_id(tid: int, team: dict) -> int | None:
+    """The team whose crowd files of the game this one shows: its own (a game team), its model's (a copy), else
+    None (made from scratch or imported: drawn flags, the game's generic banner)."""
+    if not team.get('is_new'):
+        return tid
+    source = project().team_source(tid)
+    return source[0] if source and source[1] else None
+
+
+def _crowd_info(tid: int, team: dict) -> dict:
+    """The team's crowd (f14mod.crowd): the user's pictures {slot: saved at}, whether the game files give it flags
+    and a banner, and whether its flags are drawn from its crest and colors."""
+    files = game.files() if game.state == 'ready' else None
+    game_id = _crowd_game_id(tid, team)
+    has = lambda path: bool(files is not None and game_id is not None and files.exists(path.format(game_id)))  # noqa: E731
+    return {'own': project().picture_dates('team', tid, crowd.SLOTS), 'game_flags': has(crowd.FLAG),
+            'game_banner': has(crowd.BANNER), 'drawn': game_id is None}
+
+
+class CrowdPictureBody(BaseModel):
+    data: Optional[str] = None  # base64 picture; null = remove the user's
+
+
+@app.put('/api/teams/{tid}/crowd/{slot}')
+def set_team_crowd_picture(tid: int, slot: str, body: CrowdPictureBody):
+    """One of the crowd's pictures of the team (f14mod.crowd.SLOTS): the user's, or (null) back to the game's / the
+    drawn one."""
+    if slot not in crowd.SLOTS:
+        raise ApiError(404, 'not_found')
+    with db() as con:
+        _team(con, tid)
+    project().set_picture('team', tid, slot, _png_of(body.data) if body.data else None)
+    with db() as con:
+        return _team(con, tid)
+
+
+@app.get('/api/image/crowd/{tid}/{slot}')
+def crowd_image(tid: int, slot: str, size: Optional[int] = None, game_only: bool = False,
+                c1: Optional[str] = None, c2: Optional[str] = None):
+    """A crowd picture of the team (f14mod.crowd.SLOTS): the user's, else the game's file (its own or its model's),
+    else a drawn flag (c1 / c2 = colors not saved yet, hex RRGGBB). `game_only` skips the user's picture."""
+    if slot not in crowd.SLOTS:
+        raise ApiError(404, 'not_found')
+    if game.state != 'ready':
+        raise ApiError(409, 'game_not_ready')
+    own = None if game_only else project().picture('team', tid, slot)
+    if own:
+        return _png_response(images.decode_png(own[0]), size)
+    with db() as con:
+        team = _team(con, tid)
+    game_id = _crowd_game_id(tid, team)
+    files = game.files()
+    if slot == crowd.BANNER_SLOT:
+        found = crowd.textures(files.read(crowd.BANNER.format(game_id))) if game_id is not None else []
+        if not found:
+            raise ApiError(404, 'not_found')
+        return _png_response(found[0], size)
+    index = crowd.FLAG_SLOTS.index(slot)
+    if game_id is not None:
+        found = crowd.textures(files.read(crowd.FLAG.format(game_id)))
+        if index >= len(found):
+            raise ApiError(404, 'not_found')
+        return _png_response(found[index], size)
+    saved = team['saved']
+    color1 = _hex(c1, saved.get('teamcolor1') or team['values'].get('teamcolor1') or [128, 128, 128])
+    color2 = _hex(c2, saved.get('teamcolor2') or team['values'].get('teamcolor2') or [255, 255, 255])
+    return _png_response(crowd.draw_flag(index, _crest_picture(tid, team), color1, color2), size)
+
+
+def _crest_picture(tid: int, team: dict):
+    """The crest a drawn flag of a team made from scratch or imported shows: the user's, else its plain crest."""
+    own = project().picture('team', tid, 'crest')
+    if own:
+        return images.decode_png(own[0])
+    names = builder.with_derived_names('team', team['saved_names'])
+    c1 = team['saved'].get('teamcolor1') or team['values'].get('teamcolor1') or [128, 128, 128]
+    c2 = team['saved'].get('teamcolor2') or team['values'].get('teamcolor2') or [255, 255, 255]
+    return teamkits.plain_crest(builder._shown_name(names, 'abbr3'), c1, c2)  # noqa: SLF001
 
 
 @app.post('/api/teams')
@@ -1225,12 +1315,17 @@ def _check_kit(con, config: dict) -> dict:
         out['collar'] = collar
     if config.get('print'):
         out['print'] = _check_print(con, config['print'])
+    if source == 'upload' and config.get('positions') is not None:  # an imported kit: where its print goes
+        positions = teamkits.positions_of(config['positions'])
+        if positions is None:
+            raise ApiError(400, 'field_bad_value', 'positions')
+        out['positions'] = positions
     return out
 
 
 def _check_print(con, values: dict) -> dict:
     """Name and numbers of a kit (f14mod.teamkits.PRINT), checked against what the game has."""
-    fonts = queries.kit_fonts(con)
+    fonts = _kit_fonts(con)
     name_fonts = {f['id'] for f in fonts['name']}
     out: dict = {}
     for key, value in values.items():
@@ -1279,7 +1374,15 @@ def save_team_kit(tid: int, kind: int, body: KitBody):
 @app.get('/api/kit-fonts')
 def kit_fonts():
     with db() as con:
-        return queries.kit_fonts(con)
+        return _kit_fonts(con)
+
+
+def _kit_fonts(con) -> dict:
+    """The game's kit fonts (queries.kit_fonts) and the number fonts the project keeps (f14mod.kitnumberfonts)."""
+    out = queries.kit_fonts(con)
+    for font, colors in project().kit_number_fonts().items():
+        out['number'][font] = sorted(set(out['number'].get(font, [])) | set(colors))
+    return out
 
 
 @app.get('/api/kit-models')
@@ -1448,17 +1551,20 @@ def _kit_print(tid: int, kind: int, part: str, cfg, shown, number, name, crest):
         cfg = _saved_kit_config(team, tid, kind)
     if not isinstance(shown, dict):
         shown = {}
-    files, template = game.files(), team['template'] or tid
+    files, template = kitnumberfonts.Overlay(game.files(), project()), team['template'] or tid  # + the project's fonts
     crest_picture = None  # the kit file's own crest_cm
     if cfg['source'] == 'game':
         data = files.read(teamkits.KIT_FILE.format(cfg.get('team'), cfg.get('kind', kind)))
     elif cfg['source'] == 'generic':
         data = files.read(teamkits.KIT_FILE.format(cfg.get('model'), 0))
         crest_picture = _team_crest(team, tid, crest) or teamkits.EMPTY
-    else:  # upload: the model kit's table; the pictures already carry the crest
+    else:  # upload: the model kit's table (or the imported kit's own); the pictures already carry the crest
         data = next((d for t, k in ((template, kind), (template, 0), (teamkits.MODEL_TEAM, kind),
                                     (teamkits.MODEL_TEAM, 0)) if (d := files.read(teamkits.KIT_FILE.format(t, k)))),
                     None)
+        if data is not None and (positions := teamkits.positions_of(cfg.get('positions'))):
+            d = bytearray(rx3.unpack(data))
+            data = bytes(d) if rx3.set_positions(d, positions) else data
         crest_picture = teamkits.EMPTY
     size = (1024, 1024) if part == 'jersey' else (1024, 512)
     try:
@@ -1709,6 +1815,7 @@ from . import equipment_routes  # noqa: E402,F401 - boots, gloves and balls (bef
 from . import stadium_routes  # noqa: E402 - the stadiums the user creates (before the interface's catch-all)
 from . import share_routes  # noqa: E402,F401 - import and export (before the interface's catch-all)
 from . import cache_routes  # noqa: E402,F401 - the cache folder of the settings screen (before the catch-all)
+from . import menu_routes  # noqa: E402,F401 - the game's menus (before the interface's catch-all)
 
 
 # ---- bulk delete (the lists' checkboxes) ----------------------------------------------------------------------------

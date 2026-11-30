@@ -40,7 +40,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from . import facefill, fields as fieldspecs, genericparts
+from . import facefill, fields as fieldspecs, genericparts, kitfonts, kitnumberfonts
 from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, FACES, PICTURES, STADIUMS, FileStore
 from .project import EQUIPMENT_KINDS, KINDS, NAME_TABLES, OWN_TABLES, Project
 
@@ -297,6 +297,7 @@ def _record_files(rec: dict) -> list[str]:
             out += [r[col] for r in rows if isinstance(r.get(col), str)]
     for part in (rec.get('generic') or {}).values():  # generic eyes / hair of the package (_generic)
         out += [n for n in (part.get('files') or {}).values() if isinstance(n, str)]
+    out += [f['file'] for f in rec.get('kit_fonts') or [] if isinstance(f.get('file'), str)]  # (_kit_fonts)
     return out
 
 
@@ -781,6 +782,56 @@ def _generic(con: sqlite3.Connection, project: Project, rec: dict, read, game_fi
             notes.append({'part': part, 'from': code, 'to': new, 'how': how, 'player': oid, 'name': label(rec)})
 
 
+class _GameFonts:
+    """The game's number fonts, read once per import (_kit_fonts)."""
+
+    def __init__(self, files):
+        self.files = files
+        self.pairs = kitnumberfonts.game_fonts(files)
+        self._inks: dict[int, list[int]] | None = None
+
+    def inks(self) -> dict[int, list[int]]:
+        """{color: [r, g, b]} of the fallback font's digits."""
+        if self._inks is None:
+            self._inks = {}
+            for color in kitnumberfonts.COLORS:
+                if (kitnumberfonts.FALLBACK_FONT, color) in self.pairs:
+                    ink = kitfonts.ink_color(self.files.read(kitnumberfonts.path(kitnumberfonts.FALLBACK_FONT, color))
+                                             or b'')
+                    if ink:
+                        self._inks[color] = ink
+        return self._inks
+
+
+def _kit_fonts(con: sqlite3.Connection, project: Project, rec: dict, read, fonts: _GameFonts | None,
+               source: str) -> None:
+    """The number fonts of a team's kits that the package brings (rec['kit_fonts'], package._Converter.kit_fonts):
+    the game's when it has the (font, color), else kept in the project under a font id of its own
+    (f14mod.kitnumberfonts.resolve), else the game's closest; written into each kit's print (font and color)."""
+    given = rec.pop('kit_fonts', None)
+    if not given or rec.get('kind') != 'team' or fonts is None:
+        return
+    rows = {r.get('kind'): r for r in (rec.get('tables') or {}).get('team_kits') or [] if isinstance(r, dict)}
+    for item in given:
+        row = rows.get(item.get('kind'))
+        key, font, color = item.get('key'), item.get('font'), item.get('color')
+        if row is None or key not in ('number_font', 'shorts_number_font') or not isinstance(font, int) \
+                or not isinstance(color, int):
+            continue
+        data = read(item['file']) if isinstance(item.get('file'), str) else None
+        mark = f'{source}#{font}'
+        how, new = kitnumberfonts.resolve(font, color, data, mark, fonts.pairs, kitnumberfonts.kept(con))
+        if how in ('add', 'new'):
+            project.keep_kit_number(con, new, color, data, mark)
+        elif how == 'missing':
+            new, color = kitnumberfonts.FALLBACK_FONT, kitnumberfonts.nearest(item.get('ink'), color, fonts.inks())
+        config = json.loads(row['config'])
+        shown = config.setdefault('print', {})
+        shown[key] = new
+        shown['number_color' if key == 'number_font' else 'shorts_number_color'] = color
+        row['config'] = json.dumps(config, ensure_ascii=False)
+
+
 def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[str], dest: Destination,
           progress=None, cancel: threading.Event | None = None, workers: int = 1,
           memory_budget: int = 512 * 2 ** 20, fill_missing: bool = False,
@@ -802,6 +853,8 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
 
     fix = resolver(bundle, ids, chosen, dest)
     own_codes = {p: genericparts.game_codes(game_files, p) for p in genericparts.FIELD} if game_files else {}
+    game_fonts = _GameFonts(game_files) if game_files else None
+    font_source = str((bundle.meta or {}).get('patch_name') or bundle.origin or 'package')
     picked = [r for r in bundle.records
               if bundle.key(r) in chosen and ids.get(bundle.key(r), {}).get('id') is not None]
     records = []
@@ -826,8 +879,9 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
             for i, ((new, rec), data) in enumerate(_prefetched(bundle, records, workers, memory_budget)):
                 check()
                 report('write', i, len(records), {'kind': rec['kind'], 'name': label(rec), 'id': new})
-                _generic(con, project, rec, lambda n, d=data: d[n] if d is not None and n in d else bundle.read_file(n),
-                         game_files, own_codes, notes, new)
+                read = (lambda n, d=data: d[n] if d is not None and n in d else bundle.read_file(n))
+                _generic(con, project, rec, read, game_files, own_codes, notes, new)
+                _kit_fonts(con, project, rec, read, game_fonts, font_source)
                 _write(con, bundle, rec, new, data, columns, project.files)
                 done.setdefault(rec['kind'], []).append(new)
             report('write', len(records), len(records))

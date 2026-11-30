@@ -86,6 +86,12 @@ Schema 18 (28/11/2026) adds `generic_files`: generic eyes and hair a package bro
 (f14mod.genericparts: `part` 'eyes' or 'hair', the `code` they got in the project, `name` = the kind of file,
 `digest` of the part's files together in `part_digest`, so the same part from another package is found). The patch
 writes them at the game's generic paths. Older files open as they are (the table starts empty).
+Since 29/11/2026 `generic_files` also keeps the kit number fonts a package brought (f14mod.kitnumberfonts: part
+'kitnumbers', code = the font id, name = the color, part_digest = the font's source); no table changes.
+Since 30/11/2026 the game's menus (f14mod.menus) are kept as kind MENU_KIND (id = the menu, menus.MAIN): what the user
+changed in `fields` (field 'edits', as menus.clean_edits gives it) and the pictures of its items in `pictures` (slot
+MENU_PICTURE + the picture's name, MENU_ANIMATED + the item id, or MENU_PAGE + a page of an item, menus.page_ref). It is not an entity of KINDS (no names, dates,
+hide or export); no table changes.
 """
 import json
 import os
@@ -154,6 +160,10 @@ CREATE INDEX IF NOT EXISTS stadium_scene_file ON stadium_scene (file);
 CREATE INDEX IF NOT EXISTS generic_files_file ON generic_files (file);
 """
 ADBOARD_PICTURE = 'board'  # picture slot of an advertising board
+MENU_KIND = 'menu'  # the game's menus (f14mod.menus): not an entity of KINDS
+MENU_PICTURE = 'tile/'  # + the picture's name: the user's picture of a menu item (f14mod.menus.TILE_FILE)
+MENU_ANIMATED = 'anim/'  # + the item id: the picture of an item the game draws with an animation
+MENU_PAGE = 'page/'  # + menus.page_ref: the picture of one page of an item (menus.PAGE_FILE)
 EQUIPMENT_PICTURE = 'thumbnail'  # picture slot of a boot, glove or ball (the user's; none = drawn from its files)
 GAME_ADBOARD_MAX = 999  # the game's boards are numbered below this (teams.adboardid: 8 bits in the game)
 FIRST_OWN_ADBOARD = 1001  # the boards the user creates
@@ -496,6 +506,17 @@ class Project:
             con.close()
         data = self.file_bytes(r[0]) if r else None
         return (data, r[1]) if data is not None else None
+
+    def picture_dates(self, kind: str, oid: int, slots) -> dict[str, int]:
+        """{slot: saved at} of the entity's pictures among `slots`."""
+        slots = list(slots)
+        con = self.connect()
+        try:
+            return {slot: at for slot, at in con.execute(
+                f'SELECT slot, updated_at FROM pictures WHERE kind = ? AND id = ? AND slot IN ({", ".join("?" * len(slots))})',
+                (kind, oid, *slots))}
+        finally:
+            con.close()
 
     def with_picture(self, kind: str, slot: str) -> list[int]:
         con = self.connect()
@@ -1358,11 +1379,50 @@ class Project:
                         'VALUES (?, ?, ?, ?, ?, ?, ?)', (part, code, name, rel, size, dig, mark))
         self.files.release(con, old)
 
-    def generic_files(self) -> dict[str, dict[int, dict[str, bytes]]]:
-        """{part: {code: {kind: bytes}}} of the generic parts the project keeps."""
+    def keep_kit_number(self, con: sqlite3.Connection, font: int, color: int, data: bytes, mark: str) -> None:
+        """Keeps one number font file (font, color) a package brought (f14mod.kitnumberfonts; inside the caller's
+        transaction: share.apply). mark = the font's source, so its other colors join the same font id."""
+        from .kitnumberfonts import KIT_NUMBERS
+        old = [r[0] for r in con.execute('SELECT file FROM generic_files WHERE part = ? AND code = ? AND name = ?',
+                                         (KIT_NUMBERS, font, str(color)))]
+        con.execute('DELETE FROM generic_files WHERE part = ? AND code = ? AND name = ?', (KIT_NUMBERS, font, str(color)))
+        rel, size, dig = self.files.put(GENERIC, data, '.rx3')
+        con.execute('INSERT INTO generic_files (part, code, name, file, size, digest, part_digest) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?)', (KIT_NUMBERS, font, str(color), rel, size, dig, mark))
+        self.files.release(con, old)
+
+    def kit_number_fonts(self) -> dict[int, list[int]]:
+        """{font: [colors]} of the number fonts the project keeps."""
+        from .kitnumberfonts import KIT_NUMBERS
         con = self.connect()
         try:
-            rows = con.execute('SELECT part, code, name, file FROM generic_files').fetchall()
+            rows = con.execute('SELECT code, name FROM generic_files WHERE part = ? ORDER BY code, name',
+                               (KIT_NUMBERS,)).fetchall()
+        finally:
+            con.close()
+        out: dict[int, list[int]] = {}
+        for code, name in rows:
+            out.setdefault(code, []).append(int(name))
+        return {k: sorted(v) for k, v in out.items()}
+
+    def kit_number_file(self, font: int, color: int) -> bytes | None:
+        """One number font file the project keeps (f14mod.kitnumberfonts), or None."""
+        from .kitnumberfonts import KIT_NUMBERS
+        con = self.connect()
+        try:
+            row = con.execute('SELECT file FROM generic_files WHERE part = ? AND code = ? AND name = ?',
+                              (KIT_NUMBERS, font, str(color))).fetchone()
+        finally:
+            con.close()
+        return self.file_bytes(row[0]) if row else None
+
+    def generic_files(self, parts: tuple[str, ...] | None = None) -> dict[str, dict[int, dict[str, bytes]]]:
+        """{part: {code: {kind: bytes}}} of the generic parts the project keeps (only `parts`, when given)."""
+        con = self.connect()
+        try:
+            rows = con.execute('SELECT part, code, name, file FROM generic_files' +
+                               (f' WHERE part IN ({", ".join("?" * len(parts))})' if parts else ''),
+                               tuple(parts or ())).fetchall()
         finally:
             con.close()
         out: dict[str, dict[int, dict[str, bytes]]] = {}
@@ -1399,6 +1459,45 @@ class Project:
                 'ORDER BY id', (kind, kind))]
         finally:
             con.close()
+
+    # ---- the game's menus (f14mod.menus) ----------------------------------------------------------------------
+
+    def menu_edits(self, menu: int) -> dict:
+        """What the user changed in a menu (menus.clean_edits), {} = the game's."""
+        return self.fields(MENU_KIND, menu).get('edits') or {}
+
+    def menu_pictures(self, menu: int) -> dict[str, int]:
+        """{slot: saved at} of the pictures the user gave the menu's items."""
+        con = self.connect()
+        try:
+            return {r[0]: r[1] for r in con.execute(
+                'SELECT slot, updated_at FROM pictures WHERE kind = ? AND id = ? ORDER BY slot', (MENU_KIND, menu))}
+        finally:
+            con.close()
+
+    def save_menu(self, menu: int, edits: dict | None, pictures: dict[str, bytes | None] | None = None) -> None:
+        """Keeps the menu's changes (None or {} = the game's) and sets (bytes) or removes (None) item pictures."""
+        for slot, data in (pictures or {}).items():
+            if not slot.startswith((MENU_PICTURE, MENU_ANIMATED, MENU_PAGE)):
+                raise ProjectError(f'bad menu picture slot {slot}')
+            self.set_picture(MENU_KIND, menu, slot, data)
+        con = self.connect()
+        try:
+            con.execute('DELETE FROM fields WHERE kind = ? AND id = ?', (MENU_KIND, menu))
+            if edits:
+                con.execute('INSERT INTO fields VALUES (?,?,?,?)',
+                            (MENU_KIND, menu, 'edits', json.dumps(edits, ensure_ascii=False, sort_keys=True)))
+            if edits or con.execute('SELECT 1 FROM pictures WHERE kind = ? AND id = ?', (MENU_KIND, menu)).fetchone():
+                con.execute('INSERT OR REPLACE INTO edited VALUES (?, ?, ?)', (MENU_KIND, menu, int(time.time())))
+            else:
+                con.execute('DELETE FROM edited WHERE kind = ? AND id = ?', (MENU_KIND, menu))
+            con.commit()
+        finally:
+            con.close()
+
+    def reset_menu(self, menu: int) -> None:
+        """The menu as in the game again (its changes and pictures go)."""
+        self.save_menu(menu, None, {slot: None for slot in self.menu_pictures(menu)})
 
     # ---- teams (names only; kept for the callers of schema 1) --------------------------------------------------
 

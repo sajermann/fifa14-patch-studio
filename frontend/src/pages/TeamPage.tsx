@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { api } from '@/api/client'
 import { EntryDates } from '@/components/common/dates'
-import type { KitPart, SquadRow, TeamDetail } from '@/api/types'
+import type { CrowdSlot, KitPart, SquadRow, TeamDetail } from '@/api/types'
 import { Facts, OriginalBadge, OverallBadge, RawTable, Section } from '@/components/common/detail'
 import { EditActions, FieldsEditor, NamesGrid, useEntityForm } from '@/components/common/edit'
 import { HideButton, OutOfPatchBadge, usePendingHide } from '@/components/common/HideButton'
@@ -26,6 +26,7 @@ import { Crest } from '@/components/common/pictures'
 import { AdboardChoice, type PendingAdboard } from '@/components/adboard/AdboardChoice'
 import { EquipmentChoice } from '@/components/equipment/EquipmentChoice'
 import { TeamCrest } from '@/components/team/TeamCrest'
+import { TeamCrowd, type PendingCrowd } from '@/components/team/TeamCrowd'
 import { TeamKits } from '@/components/team/TeamKits'
 import { TeamLeagues } from '@/components/team/TeamLeagues'
 import { TeamSquad } from '@/components/team/TeamSquad'
@@ -38,7 +39,7 @@ import { toast } from '@/lib/notify'
 import { useToken } from '@/state/queries'
 import { ExportButton } from '@/components/common/ShareExport'
 
-const TABS = ['data', 'crest', 'kits', 'leagues', 'roster', 'stadium', 'other', 'raw'] as const
+const TABS = ['data', 'crest', 'kits', 'crowd', 'leagues', 'roster', 'stadium', 'other', 'raw'] as const
 
 const sameIds = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => v === b[i])
 const sameSet = (a: number[], b: number[]) => a.length === b.length && a.every((v) => b.includes(v))
@@ -66,6 +67,7 @@ export function TeamPage() {
   // not saved yet: Save sends them with the names and fields
   const [pendingCrest, setPendingCrest] = useState<PendingPicture>(null)
   const [pendingKits, setPendingKits] = useState<Record<number, PendingKit>>({})
+  const [pendingCrowd, setPendingCrowd] = useState<PendingCrowd>({})
   const [pendingSquad, setPendingSquad] = useState<SquadRow[] | null>(null)
   // the leagues the team plays in, being edited (null = the saved ones); Save sends them with the rest
   const [pendingLeagues, setPendingLeagues] = useState<PendingLeagues>(null)
@@ -76,6 +78,7 @@ export function TeamPage() {
   const clearPending = () => {
     setPendingCrest(null)
     setPendingKits({})
+    setPendingCrowd({})
     setPendingSquad(null)
     setPendingLeagues(null)
     setPendingStadium(null)
@@ -95,6 +98,9 @@ export function TeamPage() {
         for (const [part, p] of Object.entries(kit.pictures)) if (p) pictures[part as KitPart] = p === 'remove' ? null : p.data
         saved = await api.saveTeamKit(id, Number(kind), kit.config, pictures)
       }
+      for (const [slot, p] of Object.entries(pendingCrowd)) {
+        if (p) saved = await api.setTeamCrowdPicture(id, slot as CrowdSlot, p === 'remove' ? null : p.data)
+      }
       if (pendingSquad) saved = await api.saveTeamRoster(id, pendingSquad)
       if (pendingLeagues) saved = await api.saveTeamLeagues(id, pendingLeagues.ids, pendingLeagues.hidden)
       if (pendingStadium !== null) saved = await api.setTeamStadium(id, pendingStadium === 'game' ? null : pendingStadium)
@@ -107,7 +113,7 @@ export function TeamPage() {
       clearPending()
       return api.resetTeam(id)
     },
-    extraDirty: pendingCrest !== null || Object.keys(pendingKits).length > 0 || pendingSquad !== null || pendingLeagues !== null || pendingStadium !== null || pendingAdboard !== null || hide.pending !== null,
+    extraDirty: pendingCrest !== null || Object.keys(pendingKits).length > 0 || Object.keys(pendingCrowd).length > 0 || pendingSquad !== null || pendingLeagues !== null || pendingStadium !== null || pendingAdboard !== null || hide.pending !== null,
     onDiscard: clearPending,
     // a created team has no name of the game: its "All" name is required
     invalid: (f) => !!team?.is_new && !f.names.full?.['*']?.trim(),
@@ -202,6 +208,7 @@ export function TeamPage() {
           <TabsTrigger value="kits">
             {t('team.tab.kits')} ({team.kits.filter((k) => k.config || k.default).length})
           </TabsTrigger>
+          <TabsTrigger value="crowd">{t('tab.crowd')}</TabsTrigger>
           <TabsTrigger value="leagues">
             {t('col.leagues')} ({leagueIds.length})
           </TabsTrigger>
@@ -262,6 +269,21 @@ export function TeamPage() {
                 const next = { ...all }
                 if (p) next[kind] = p
                 else delete next[kind]
+                return next
+              })
+            }
+          />
+        </TabsContent>
+        <TabsContent value="crowd">
+          <TeamCrowd
+            team={team}
+            fields={entity.form.fields}
+            pending={pendingCrowd}
+            setPending={(slot, p) =>
+              setPendingCrowd((all) => {
+                const next = { ...all }
+                if (p) next[slot] = p
+                else delete next[slot]
                 return next
               })
             }

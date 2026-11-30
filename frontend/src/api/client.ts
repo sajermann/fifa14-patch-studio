@@ -1,5 +1,5 @@
 import { hasMessage, translate } from '@/i18n'
-import type { ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, FormationList, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue } from './types'
+import type { ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, FormationList, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, CrowdSlot, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue, MenuBody, MenuDetail, MenuEdits, MenuNames } from './types'
 
 /** Error of the backend; `message` is in the interface language when the app knows its code. */
 export class ApiError extends Error {
@@ -101,6 +101,13 @@ export const api = {
   removeStadiumPicture: (id: number, variant: number) => request<StadiumDetail>('DELETE', `/api/stadiums/${id}/picture/${variant}`),
   /** The stadium the team plays in; null = the game's again. */
   setTeamStadium: (id: number, stadium: number | null) => request<TeamDetail>('PUT', `/api/teams/${id}/stadium`, { stadium }),
+  menu: () => get<MenuDetail>('/api/menus/main'),
+  menuNames: () => get<MenuNames>('/api/menus/main/names'),
+  saveMenu: (body: MenuBody) => request<MenuDetail>('PUT', '/api/menus/main', body),
+  resetMenu: () => request<MenuDetail>('DELETE', '/api/menus/main'),
+  /** a picture not saved yet as the game will draw it in that item (PNG) */
+  menuPreview: async (slot: string, picture: string, edits: MenuEdits = {}) =>
+    (await send('POST', '/api/menus/main/preview', { slot, picture, edits })).blob(),
   adboards: () => get<AdboardList>('/api/adboards'),
   adboard: (id: number) => get<Adboard>(`/api/adboards/${id}`),
   createAdboard: (body: AdboardBody) => post<Adboard>('/api/adboards', body),
@@ -136,6 +143,8 @@ export const api = {
   saveTeamRoster: (id: number, rows: SquadRow[] | null) => request<TeamDetail>('PUT', `/api/teams/${id}/roster`, { rows }),
   uploadTeamCrest: (id: number, data: string) => request<TeamDetail>('PUT', `/api/teams/${id}/crest`, { data }),
   removeTeamCrest: (id: number) => request<TeamDetail>('DELETE', `/api/teams/${id}/crest`),
+  /** One crowd picture of the team (data null = back to the game's or the drawn one). */
+  setTeamCrowdPicture: (id: number, slot: CrowdSlot, data: string | null) => request<TeamDetail>('PUT', `/api/teams/${id}/crowd/${slot}`, { data }),
   saveTeamKit: (id: number, kind: number, config: KitConfig | null, pictures: Partial<Record<KitPart, string | null>>) =>
     request<TeamDetail>('PUT', `/api/teams/${id}/kits/${kind}`, { config, pictures }),
   kitModels: () => get<{ models: number[] }>('/api/kit-models'),

@@ -143,6 +143,18 @@ def test_game_team_squad_crest_and_uploaded_kit(installed, tmp_path):
     assert summary['database']['rosters'] == 1 and summary['database']['formations'] == 1
 
 
+def test_an_imported_kit_takes_the_position_table_of_its_source(installed):
+    files = catalog.open_game(installed)
+    table = [[0.9, 0.1, 0.8, 0.2]] + [[0.25, 0.5, 0.75, 0.125]] * 7
+    picture = {'jersey': Image.new('RGB', (64, 64), (10, 20, 30))}
+    data = teamkits.kit_file(files, {'source': 'upload', 'positions': table}, 0, fakegame.TEAM, None, picture)
+    assert rx3.positions(data) == table
+    model = teamkits.kit_file(files, {'source': 'upload'}, 0, fakegame.TEAM, None, picture)
+    assert rx3.positions(model) == fakegame.KIT_POSITIONS  # no table of its own: the model's
+    bad = teamkits.kit_file(files, {'source': 'upload', 'positions': [[0.1, 0.1]]}, 0, fakegame.TEAM, None, picture)
+    assert rx3.positions(bad) == fakegame.KIT_POSITIONS and len(data) == len(model)
+
+
 def test_paint_mask_keeps_what_is_not_red_or_green():
     img = Image.new('RGB', (3, 1))
     img.putdata([(255, 0, 0), (0, 255, 0), (40, 40, 200)])
@@ -236,10 +248,15 @@ def _crowd_files(installed):
                  f'data/sceneassets/warmup/warmup_{fakegame.TEAM}_0.rx3'):
         full = os.path.join(installed, *path.split('/'))
         os.makedirs(os.path.dirname(full), exist_ok=True)
-        with open(full, 'wb') as f:
-            f.write(path.encode())
+        with open(full, 'wb') as f:  # the flags and the banner: real RX3 files (a created team's are drawn on them)
+            f.write(_crowd_rx3(path) if '/warmup/' not in path else path.encode())
         out[path.rsplit('/', 1)[0]] = path
     return out
+
+
+def _crowd_rx3(path: str) -> bytes:
+    """A flag file (4 textures) or a banner (1) of the model team: RX3 files the builder can draw on."""
+    return fakegame.number_font_rx3((10, 120, 60), count=4 if '/flag/' in path else 1)
 
 
 def _made_from(installed, tmp_path, copy):
@@ -258,8 +275,11 @@ def test_created_team_does_not_take_the_models_crowd_flags_or_board(installed, t
     _crowd_files(installed)
     summary, tables, patch_dir = _build(installed, tmp_path, _made_from(installed, tmp_path, copy=False))
     exists = lambda folder, name: os.path.exists(os.path.join(patch_dir, *folder.split('/'), name))
-    assert not exists('data/sceneassets/flag', f'flag_{NEW}.rx3')  # the model's flags show the model's crest
-    assert not exists('data/sceneassets/banner', f'banner_{NEW}.rx3')
+    # its own flags, drawn from its crest and colors on the model's file (the game shows missing flags checkered)
+    model = _crowd_rx3(f'data/sceneassets/flag/flag_{fakegame.TEAM}.rx3')
+    own = _file(patch_dir, f'data/sceneassets/flag/flag_{NEW}.rx3')
+    assert len(own) == len(model) and own != model
+    assert not exists('data/sceneassets/banner', f'banner_{NEW}.rx3')  # none: the game shows its generic banner
     assert exists('data/sceneassets/warmup', f'warmup_{NEW}_0.rx3')  # the warm-up kit still comes from the model
     team = next(r for r in tables['teams'] if r['teamid'] == NEW)
     assert team['adboardid'] == builder.adboards.DEFAULT_BOARD  # not the model's 7: its league is not in the game's table
@@ -268,7 +288,7 @@ def test_created_team_does_not_take_the_models_crowd_flags_or_board(installed, t
 def test_copied_team_keeps_the_models_crowd_flags_and_board(installed, tmp_path):
     _crowd_files(installed)
     summary, tables, patch_dir = _build(installed, tmp_path, _made_from(installed, tmp_path, copy=True))
-    assert _file(patch_dir, f'data/sceneassets/flag/flag_{NEW}.rx3') ==         f'data/sceneassets/flag/flag_{fakegame.TEAM}.rx3'.encode()
+    assert _file(patch_dir, f'data/sceneassets/flag/flag_{NEW}.rx3') == _crowd_rx3(f'data/sceneassets/flag/flag_{fakegame.TEAM}.rx3')
     assert os.path.exists(os.path.join(patch_dir, 'data', 'sceneassets', 'banner', f'banner_{NEW}.rx3'))
     assert next(r for r in tables['teams'] if r['teamid'] == NEW)['adboardid'] == 7
 
