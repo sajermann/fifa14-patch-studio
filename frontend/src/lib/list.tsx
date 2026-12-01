@@ -51,8 +51,9 @@ export function useListState<K extends string>(filters: readonly K[]) {
   return { values, page, size, sort, dir, update, active, clear, request }
 }
 
-/** Search box that writes to the URL a moment after typing stops. */
-export function SearchInput({ value, onChange, placeholder, className = 'w-64' }: { value: string; onChange: (v: string) => void; placeholder: string; className?: string }) {
+/** Search box that writes to the URL a moment after typing stops. A spinner shows from the first key until the results
+ * are in (`loading` = they are still on the way). */
+export function SearchInput({ value, onChange, placeholder, loading, className = 'w-64' }: { value: string; onChange: (v: string) => void; placeholder: string; loading?: boolean; className?: string }) {
   const [text, setText] = useState(value)
   useEffect(() => setText(value), [value])
   useEffect(() => {
@@ -60,10 +61,12 @@ export function SearchInput({ value, onChange, placeholder, className = 'w-64' }
     const id = setTimeout(() => onChange(text), 300)
     return () => clearTimeout(id)
   }, [text]) // eslint-disable-line react-hooks/exhaustive-deps
+  const busy = loading || text !== value
   return (
     <div className={cn('relative', className)}>
       <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-      <Input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} className="w-full pl-8" />
+      <Input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} className="w-full pr-14 pl-8" />
+      {busy && <Loader2 className="pointer-events-none absolute top-1/2 right-8 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
     </div>
   )
 }

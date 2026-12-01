@@ -112,3 +112,22 @@ def test_hide_created_stadium(client):
     assert not any(i['id'] == sid and i['kind'] == 'stadium' for i in client.get('/api/issues').json()['issues'])
     assert not client.put(f'/api/stadiums/{sid}/hidden', json={'hidden': False}).json()['hidden']
     client.delete(f'/api/stadiums/{sid}')
+
+
+def test_copy_of_a_created_stadium(client, tmp_path):
+    """A copy of a stadium of the project takes its scene, pictures and fields, and keeps them when it is deleted."""
+    made = client.post('/api/stadiums', json={'names': {'full': {'*': 'A01 Model'}},
+                                              'folder': _folder(str(tmp_path))}).json()
+    sid = made['id']
+    client.put(f'/api/stadiums/{sid}', json={'names': {'full': {'*': 'A01 Model'}}, 'fields': {'capacity': 1000}})
+    client.put(f'/api/stadiums/{sid}/picture/1', json={'data': _png((0, 0, 200))})
+    r = client.post('/api/stadiums', json={'names': {'full': {'*': 'A02 Copy'}}, 'template': sid})
+    assert r.status_code == 200, r.text
+    copy = r.json()
+    assert copy['id'] != sid and copy['name'] == 'A02 Copy' and copy['capacity'] == 1000
+    assert copy['own_scene'] and copy['own_pictures'] == [1] and copy['template'] == made['template']
+    assert copy['folder_stadium'] == made['folder_stadium'] and len(copy['files']) == len(made['files'])
+    assert client.delete(f'/api/stadiums/{sid}').status_code == 200
+    after = client.get(f"/api/stadiums/{copy['id']}").json()
+    assert after['files'] == copy['files'] and after['own_pictures'] == [1]
+    assert client.get(f"/api/image/stadium/{copy['id']}/1").status_code == 200

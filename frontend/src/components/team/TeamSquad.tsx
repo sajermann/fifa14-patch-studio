@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, CornerUpLeft, CornerUpRight, Crown, Dices, Goal, Loader2, type LucideIcon, MoveUpRight, Plus, ScanFace, Target, UserMinus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { usePickerList } from '@/lib/pickerList'
 import { ApiError, api } from '@/api/client'
 import type { FieldValue, Formation, PlayerRow, SquadRow, TeamDetail } from '@/api/types'
 import { FillScroll, OriginalBadge, OverallBadge, Section } from '@/components/common/detail'
@@ -28,7 +28,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useI18n, type MessageKey } from '@/i18n'
 import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
-import { useOptions, useToken } from '@/state/queries'
+import { useOptions } from '@/state/queries'
 import { GENERATED_SQUAD, generatePlan } from './generatePlan'
 import { BENCH, RESERVE } from './pending'
 
@@ -71,15 +71,15 @@ const ROLES: { column: string; label: MessageKey; icon: LucideIcon }[] = [
 /** Dialog: search every player of the game and add one to the squad (a player can be in several teams). */
 function AddPlayerDialog({ open, onOpenChange, chosen, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; chosen: number[]; onPick: (p: PlayerRow) => void }) {
   const { t } = useI18n()
-  const token = useToken()
   const [q, setQ] = useState('')
-  const { data } = useQuery({
-    queryKey: ['players', token, 'picker', q],
-    queryFn: () => api.players({ q, size: 50, sort: 'overall' }),
-    enabled: open && !!token,
-    placeholderData: (previous) => previous,
+  const { created, game, loading } = usePickerList({
+    kind: 'players',
+    q,
+    fetcher: api.players,
+    params: { sort: 'overall' },
+    open,
+    keep: (p) => !chosen.includes(p.id),
   })
-  const items = (data?.items ?? []).filter((p) => !chosen.includes(p.id))
   const toItem = (p: PlayerRow): PickerItem<number> => ({
     key: p.id,
     icon: <Photo id={p.id} size={64} available={p.has_photo} className="size-8 rounded-full bg-muted object-cover" />,
@@ -95,10 +95,14 @@ function AddPlayerDialog({ open, onOpenChange, chosen, onPick }: { open: boolean
       placeholder={t('players.search')}
       query={q}
       onQuery={setQ}
-      groups={[{ items: items.map(toItem) }]}
+      loading={loading}
+      groups={[
+        { label: t('players.newPlayers'), items: created.map(toItem) },
+        { label: t('players.originalPlayers'), items: game.map(toItem) },
+      ]}
       empty={t('field.pick.empty')}
       onPick={(id) => {
-        const p = items.find((x) => x.id === id)
+        const p = [...created, ...game].find((x) => x.id === id)
         if (p) onPick(p)
       }}
     />
@@ -188,8 +192,8 @@ export function TeamSquad({
     disabled: f.id === current?.id,
   })
   const formationGroups = [
-    { label: t('squad.importedFormations'), items: projectFormations },
-    { label: t('squad.gameFormations'), items: gameFormations },
+    { label: t('formations.groupNew'), items: projectFormations },
+    { label: t('formations.groupOriginal'), items: gameFormations },
   ].map((g) => ({
     label: g.label,
     items: g.items

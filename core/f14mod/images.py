@@ -20,8 +20,8 @@ class PictureError(ValueError):
     pass
 
 
-def normalize_picture(data: bytes) -> bytes:
-    """A picture the user sent as a PNG (RGBA, at most MAX_PICTURE pixels a side); raises PictureError."""
+def normalize_picture(data: bytes, max_side: int = MAX_PICTURE) -> bytes:
+    """A picture the user sent as a PNG (RGBA, at most max_side pixels a side); raises PictureError."""
     try:
         with Image.open(io.BytesIO(data)) as img:
             img = img.convert('RGBA')
@@ -29,7 +29,7 @@ def normalize_picture(data: bytes) -> bytes:
         raise PictureError(f'not a picture: {e}') from e
     if min(img.size) < 8:
         raise PictureError('picture too small')
-    img.thumbnail((MAX_PICTURE, MAX_PICTURE))
+    img.thumbnail((max_side, max_side))
     return png(img)
 
 

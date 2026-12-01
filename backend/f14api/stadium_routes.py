@@ -16,7 +16,7 @@ from .main import ApiError, _clean_names, _png_response, _required_name, _stadiu
 
 class NewStadiumBody(BaseModel):
     names: dict[str, dict[str, str]] = {}
-    template: Optional[int] = None  # the game stadium it copies (row, scene, pictures)
+    template: Optional[int] = None  # the stadium it copies (the game's or a created one: row, scene, pictures)
     folder: Optional[str] = None  # the folder of a downloaded stadium (its scene)
 
 
@@ -54,7 +54,8 @@ def _game_stadium(con, sid: Optional[int]) -> bool:
 
 @app.post('/api/stadiums')
 def create_stadium(body: NewStadiumBody):
-    """A new stadium with the first free id: a copy of a game stadium (its row, scene and pictures), the scene of a
+    """A new stadium with the first free id: a copy of a game stadium (its row, scene and pictures) or of a created
+    one (everything it has but the names and home team), the scene of a
     downloaded stadium's folder over the row of the stadium it replaced (or the generic stadium), or, with neither,
     from scratch (blank: it stays out of the patch until it gets a folder)."""
     _required_name('stadium', body.names)
@@ -66,14 +67,18 @@ def create_stadium(body: NewStadiumBody):
         if sid is None:
             raise ApiError(409, 'limit_stadiums', str(MAX_STADIUM_ID))
         names = _clean_names('stadium', body.names, {}, set(queries.languages(con)))
-        if body.template is not None and not _game_stadium(con, body.template):
+        copied = body.template if body.template is not None and project().is_created('stadium', body.template) else None
+        if body.template is not None and copied is None and not _game_stadium(con, body.template):
             raise ApiError(400, 'field_out_of_range', 'template')
-        template = body.template
-        if template is None and scene is not None:  # the folder's stadium replaced one of the game's: its row fits
+        template = None if copied is not None else body.template
+        if template is None and copied is None and scene is not None:  # the folder's stadium replaced one of the game's: its row fits
             template = replaced if _game_stadium(con, replaced) else fifa14.TEMPLATE_STADIUM
     p = project()
     p.create('stadium', sid, names)  # the database name comes from the full name (builder.add_created)
-    p.set_stadium_source(sid, template)
+    if copied is None:
+        p.set_stadium_source(sid, template)
+    else:
+        p.copy_stadium(copied, sid)
     if scene:
         p.set_stadium_scene(sid, scene)
         p.set_stadium_folder_source(sid, replaced)

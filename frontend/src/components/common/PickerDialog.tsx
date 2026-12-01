@@ -1,9 +1,14 @@
 import { LoaderCircle } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useI18n } from '@/i18n'
 import { SearchInput } from '@/lib/list'
+
+/** Items shown in each group: a few at first, more for a search (the rest only comes by searching). */
+const FIRST = 10
+const FOUND = 50
 
 export interface PickerItem<K> {
   key: K
@@ -34,8 +39,10 @@ export function PickerDialog<K extends string | number>({
   notice,
   empty,
   disabled,
+  loading,
   actionLabel,
   onPick,
+  everyItem,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -49,8 +56,10 @@ export function PickerDialog<K extends string | number>({
   notice?: ReactNode // a line above the list (e.g. why nothing can be added)
   empty: string
   disabled?: boolean // every Add button (e.g. the target is full)
+  loading?: boolean // the items (of this search) are still on the way
   actionLabel?: string // text of the item buttons (default: Add)
   onPick: (key: K) => unknown
+  everyItem?: boolean // no limit per group (groups that are not new / original items)
 }) {
   const { t } = useI18n()
   const [busy, setBusy] = useState<K>()
@@ -62,7 +71,8 @@ export function PickerDialog<K extends string | number>({
       setBusy(undefined)
     }
   }
-  const shown = groups.filter((g) => g.items.length > 0)
+  const limit = everyItem ? undefined : query.trim() ? FOUND : FIRST
+  const shown = groups.filter((g) => g.items.length > 0).map((g) => ({ ...g, items: g.items.slice(0, limit) }))
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent width="md">
@@ -71,11 +81,15 @@ export function PickerDialog<K extends string | number>({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {header}
-        <SearchInput value={query} onChange={onQuery} placeholder={placeholder} className="w-full" />
+        <SearchInput value={query} onChange={onQuery} placeholder={placeholder} loading={loading} className="w-full" />
         {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
         {/* fixed height: searching does not shrink the dialog (no flicker); many results scroll */}
-        <div className="h-96 overflow-y-auto pr-3">
-          {shown.length === 0 ? (
+        <div className={cn('h-96 overflow-y-auto pr-3', loading && shown.length > 0 && 'opacity-60')} aria-busy={loading}>
+          {loading && shown.length === 0 ? (
+            <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+              <LoaderCircle className="size-4 animate-spin" /> {t(query.trim() ? 'common.searching' : 'common.loading')}
+            </div>
+          ) : shown.length === 0 ? (
             <p className="py-2 text-sm text-muted-foreground">{empty}</p>
           ) : (
             shown.map((g, k) => (

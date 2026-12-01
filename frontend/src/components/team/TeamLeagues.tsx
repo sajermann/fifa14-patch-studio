@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Plus, UserMinus } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { usePickerList } from '@/lib/pickerList'
 import { api } from '@/api/client'
 import type { LeagueRow } from '@/api/types'
 import { FillScroll, OriginalBadge, Section } from '@/components/common/detail'
@@ -19,17 +20,16 @@ import { useStatus, useToken } from '@/state/queries'
 /** Dialog: every league the team is not in yet, with a search; the team stays in its other leagues. */
 function AddLeagueDialog({ open, onOpenChange, chosen, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; chosen: number[]; onPick: (id: number) => void }) {
   const { t } = useI18n()
-  const token = useToken()
   const [q, setQ] = useState('')
-  const { data } = useQuery({
-    queryKey: ['leagues', token, 'picker', q],
-    queryFn: () => api.leagues({ q, size: 100, sort: 'name' }),
-    enabled: open && !!token,
-    placeholderData: (previous) => previous,
+  const { created, game, loading } = usePickerList({
+    kind: 'leagues',
+    q,
+    fetcher: api.leagues,
+    params: { sort: 'name' },
+    open,
+    keep: (l) => !chosen.includes(l.id),
   })
-  const items = (data?.items ?? [])
-    .filter((l) => !chosen.includes(l.id))
-    .map((l) => ({ key: l.id, icon: <LeagueImage id={l.id} size={64} available={!!l.has_logo} className="size-8" />, title: l.name, subtitle: l.country ?? '—' }))
+  const toItem = (l: LeagueRow) => ({ key: l.id, icon: <LeagueImage id={l.id} size={64} available={!!l.has_logo} className="size-8" />, title: l.name, subtitle: l.country ?? '—' })
   return (
     <PickerDialog
       open={open}
@@ -39,7 +39,11 @@ function AddLeagueDialog({ open, onOpenChange, chosen, onPick }: { open: boolean
       placeholder={t('leagues.search')}
       query={q}
       onQuery={setQ}
-      groups={[{ items }]}
+      loading={loading}
+      groups={[
+        { label: t('leagues.newLeagues'), items: created.map(toItem) },
+        { label: t('leagues.originalLeagues'), items: game.map(toItem) },
+      ]}
       empty={t('team.noLeaguesFound')}
       onPick={onPick}
     />

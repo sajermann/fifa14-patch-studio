@@ -53,7 +53,8 @@ export function EquipmentChoice({
   const tx = (key: string, vars?: Record<string, string | number>) =>
     t(`${TEXTS[kind]}.${key}` as MessageKey, vars);
   const nameOf = useEquipmentName();
-  const items = useEquipmentList(kind).data?.items ?? [];
+  const list = useEquipmentList(kind);
+  const items = list.data?.items ?? [];
   const from = useFrom(owner);
   const [picking, setPicking] = useState(false);
   const [query, setQuery] = useState("");
@@ -85,11 +86,11 @@ export function EquipmentChoice({
   });
   const groups: PickerGroup<number>[] = [
     {
-      label: t("playerBoots.groupProject"),
+      label: t(`${kind}s.groupNew` as MessageKey),
       items: items.filter((e) => e.is_new && !e.hidden && match(e)).map(entry),
     },
     {
-      label: t("playerBoots.groupGame"),
+      label: t(`${kind}s.groupOriginal` as MessageKey),
       items: items.filter((e) => !e.is_new && match(e)).map(entry),
     },
   ];
@@ -193,6 +194,7 @@ export function EquipmentChoice({
         query={query}
         onQuery={setQuery}
         groups={groups}
+        loading={list.isLoading}
         empty={t(
           `${kind === "boot" ? "boots" : kind === "glove" ? "gloves" : "balls"}.noneFiltered` as MessageKey,
         )}

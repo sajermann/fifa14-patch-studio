@@ -86,7 +86,8 @@ export function GameBoardWarning({ board, className }: { board: Adboard; classNa
 export function AdboardChoice({ kind, saved, pending, onPending }: { kind: 'team' | 'league'; saved: number | null; pending: PendingAdboard; onPending: (p: PendingAdboard) => void }) {
   const { t } = useI18n()
   const nameOf = useAdboardName()
-  const boards = useAdboards().data?.items ?? []
+  const list = useAdboards()
+  const boards = list.data?.items ?? []
   const [picking, setPicking] = useState(false)
   const [q, setQ] = useState('')
   const currentId = pending === 'none' ? null : typeof pending === 'number' ? pending : saved
@@ -159,9 +160,10 @@ export function AdboardChoice({ kind, saved, pending, onPending }: { kind: 'team
         query={q}
         onQuery={setQ}
         groups={[
-          { label: t('adboards.groupProject'), items: boards.filter((b) => b.is_new && matches(b)).map(item) },
-          { label: t('adboards.groupGame'), items: boards.filter((b) => !b.is_new && matches(b)).map(item) },
+          { label: t('adboards.groupNew'), items: boards.filter((b) => b.is_new && matches(b)).map(item) },
+          { label: t('adboards.groupOriginal'), items: boards.filter((b) => !b.is_new && matches(b)).map(item) },
         ]}
+        loading={list.isLoading}
         empty={t('adboard.pickEmpty')}
         actionLabel={t('field.pick.choose')}
         onPick={(id) => {

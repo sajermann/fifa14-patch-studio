@@ -29,7 +29,7 @@ export function StadiumsPage() {
   const qc = useQueryClient()
   const from = useFrom({ key: 'nav.stadiums' })
   const list = useListState(FILTERS)
-  const { data, isFetching } = useList('stadiums', list.request, api.stadiums)
+  const { data, isFetching, isLoading, isPlaceholderData } = useList('stadiums', list.request, api.stadiums)
   const options = useOptions().data
   // the project's ones can be picked: a created one is deleted, an edited one goes back to the game's
   const selection = useListSelection((data?.items ?? []).filter((r) => r.edited || r.is_new).map((r) => r.id), data?.own_ids ?? [])
@@ -65,7 +65,7 @@ export function StadiumsPage() {
       </div>
       <NewStadiumDialog open={creating} onOpenChange={setCreating} pending={create.isPending} onCreate={(s) => create.mutate(s)} />
       <FilterBar active={list.active} onClear={list.clear}>
-        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('stadiums.search')} />
+        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('stadiums.search')} loading={isLoading || isPlaceholderData} />
         <FilterSelect
           value={list.values.country}
           onChange={(v) => list.update({ country: v })}

@@ -330,10 +330,11 @@ def leagues(con, lang: str, q='', sort=None, direction=None, page=1, size=DEFAUL
         where.append('NOT (hidden OR game_hidden)')
     elif status == 'hidden':
         where.append('(hidden OR game_hidden)')
+    group = _origin_group(origin, where)
     sorts = {'name': 'fold(name)', 'id': 'id', 'level': 'level', 'country': 'fold(country)',
              'team_count': 'team_count', 'created_at': 'created_at',
              'updated_at': 'updated_at'}
-    out = _page(con, select, where, params, sorts, sort, direction, ('name', 'asc'), page, size, new_first=True)
+    out = _page(con, select, where, params, sorts, sort, direction, ('name', 'asc'), page, size, new_first=not group)
     countries_hidden = {r[0] for r in con.execute("SELECT id FROM p.hidden WHERE kind = 'country'")}
     for r in out['items']:
         r.pop('search', None)
@@ -352,6 +353,15 @@ def leagues(con, lang: str, q='', sort=None, direction=None, page=1, size=DEFAUL
     return out
 
 
+def _origin_group(origin: str | None, where: list[str]) -> bool:
+    """One group of an "add" dialog: `new` = the created items, `game` = the game's (edited or not). True = it is one,
+    so the list has no created items to put first nor own ids to give."""
+    if origin not in ('new', 'game'):
+        return False
+    where.append('is_new = 1' if origin == 'new' else 'is_new = 0')
+    return True
+
+
 def _kit_count_sql(alias: str = 't') -> str:
     """How many kits the team has, by the rule of team_kits(): the kits the user set, the game's kit files of the
     team (or of the team a created copy starts from), and the three generic kits of a team made from scratch."""
@@ -364,7 +374,8 @@ def _kit_count_sql(alias: str = 't') -> str:
 
 
 def teams(con, lang: str, q='', league: int | None = None, edited: bool | None = None, sort=None, direction=None,
-          page=1, size=DEFAULT_PAGE_SIZE, only: int | None = None, ids: list[int] | None = None) -> dict:
+          page=1, size=DEFAULT_PAGE_SIZE, only: int | None = None, ids: list[int] | None = None,
+          origin: str | None = None) -> dict:
     params: dict = {'lang': lang}
     select = f"""SELECT t.id, {_team_name('full')} AS name, {_team_name('abbr15')} AS abbr15,
                  {_team_name('abbr3')} AS abbr3, t.overall, t.attack, t.midfield, t.defense, t.color, t.has_crest,
@@ -392,10 +403,11 @@ def teams(con, lang: str, q='', league: int | None = None, edited: bool | None =
         where.append('edited = 1' if edited else 'edited = 0')
     if q.strip():
         where.append(_search("fold(name) || ' ' || fold(abbr15) || ' ' || search", q, params))
+    group = _origin_group(origin, where)
     sorts = {'name': 'fold(name)', 'id': 'id', 'overall': 'overall', 'league': 'fold(league)',
              'player_count': 'player_count', 'kit_count': 'kit_count', 'created_at': 'created_at',
              'updated_at': 'updated_at'}
-    out = _page(con, select, where, params, sorts, sort, direction, ('name', 'asc'), page, size, new_first=True)
+    out = _page(con, select, where, params, sorts, sort, direction, ('name', 'asc'), page, size, new_first=not group)
     for r in out['items']:
         r.pop('search', None)
         r['color'] = json.loads(r['color']) if r['color'] else None
@@ -438,10 +450,11 @@ def players(con, lang: str, q='', team: int | None = None, position: int | None 
         where.append(f"has_face = {1 if face == 'yes' else 0}")
     if q.strip():
         where.append(_search('search_all', q, params))
+    group = _origin_group(origin, where)
     sorts = {'name': 'fold(name)', 'id': 'id', 'overall': 'overall', 'potential': 'potential',
              'position': 'position', 'team': 'fold(team)', 'height': 'height', 'birthdate': 'birthdate',
              'created_at': 'created_at', 'updated_at': 'updated_at'}
-    out = _page(con, select, where, params, sorts, sort, direction, ('overall', 'desc'), page, size, new_first=True)
+    out = _page(con, select, where, params, sorts, sort, direction, ('overall', 'desc'), page, size, new_first=not group)
     for r in out['items']:
         r.pop('search', None)
         r.pop('search_all', None)
@@ -831,10 +844,11 @@ def stadiums(con, lang: str, q='', sort=None, direction=None, page=1, size=DEFAU
         where.append('(edited OR is_new)')
     elif origin == 'original':
         where.append('NOT edited AND NOT is_new')
+    group = _origin_group(origin, where)
     sorts = {'name': 'fold(name)', 'id': 'id', 'country': 'fold(country)', 'capacity': 'capacity',
              'team_count': 'team_count', 'created_at': 'created_at',
              'updated_at': 'updated_at'}
-    out = _page(con, select, where, params, sorts, sort, direction, ('name', 'asc'), page, size, new_first=True)
+    out = _page(con, select, where, params, sorts, sort, direction, ('name', 'asc'), page, size, new_first=not group)
     for r in out['items']:
         r.pop('search', None)
         r['is_new'] = bool(r['is_new'])

@@ -29,6 +29,7 @@ const ITEM_LABELS: Record<Exclude<BuildItemKind, 'part'>, MessageKey> = {
   boot: 'build.itemBoot',
   glove: 'build.itemGlove',
   ball: 'build.itemBall',
+  interface: 'build.itemInterface',
 }
 const PART_LABELS: Record<BuildPart, MessageKey> = {
   check: 'build.partCheck',
@@ -42,6 +43,7 @@ const PART_LABELS: Record<BuildPart, MessageKey> = {
   save: 'build.partSave',
   adboards: 'build.partAdboards',
   equipment: 'build.partEquipment',
+  interface: 'build.partInterface',
   stadiums: 'build.partStadiums',
 }
 const POLL_MS = 500

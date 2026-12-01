@@ -24,6 +24,7 @@ export function NewItemDialog({
   placeholder,
   groups,
   chosen,
+  loading,
   onCreate,
   copyOnly = false,
 }: {
@@ -41,6 +42,8 @@ export function NewItemDialog({
   placeholder: string
   groups: (query: string) => PickerGroup<number>[]
   chosen: (id: number) => ReactNode
+  /** the list to copy from is still on the way */
+  loading?: boolean
   onCreate: (item: { name: string; copyOf: number | null }) => void
   /** an item is always a copy of another (no "from scratch") */
   copyOnly?: boolean
@@ -106,6 +109,7 @@ export function NewItemDialog({
         query={q}
         onQuery={setQ}
         groups={groups(q.trim().toLowerCase())}
+        loading={loading}
         empty={t('field.pick.empty')}
         actionLabel={t('field.pick.choose')}
         onPick={(id) => {

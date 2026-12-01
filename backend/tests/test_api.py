@@ -221,6 +221,12 @@ def test_free_country_and_league_crud(client):
     # origin filters: 'project' (created + edited) and 'original'
     assert [x['id'] for x in client.get('/api/countries', params={'origin': 'project'}).json()['items']] == [cid]
     assert cid not in [x['id'] for x in client.get('/api/countries', params={'origin': 'original'}).json()['items']]
+    # one group of an "add" dialog: the created items or the game's, each on its own page
+    for kind in ('leagues', 'teams', 'players', 'stadiums'):
+        for origin, is_new in (('new', True), ('game', False)):
+            page = client.get(f'/api/{kind}', params={'origin': origin}).json()
+            assert all(x['is_new'] == is_new for x in page['items']) and 'own_ids' not in page, (kind, origin)
+        assert client.get(f'/api/{kind}', params={'origin': 'game'}).json()['total'], kind
     # status filters: 'visible' and 'hidden'
     assert cid in [x['id'] for x in client.get('/api/countries', params={'status': 'visible'}).json()['items']]
     assert cid not in [x['id'] for x in client.get('/api/countries', params={'status': 'hidden'}).json()['items']]

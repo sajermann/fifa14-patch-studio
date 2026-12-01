@@ -30,12 +30,12 @@ import re
 from PIL import Image
 
 from . import (adboards, bh, buildcache, crowd, equipment, facefill, faceconv, fields, fifa14, flags, genericparts, images,
-               menus, rx3, stadium_files, t3db, teamkits, workers)
+               interface, menus, rx3, stadium_files, t3db, teamkits, workers)
 from .big import BigArchive, normalize, rebuild
 from .dbedit import Database, LanguageStrings, Table
 from .gamefs import DATABASE, GameFiles
 from .project import (ADBOARD_PICTURE, DEFAULT_LANG, EQUIPMENT_KINDS, EQUIPMENT_PICTURE, MENU_ANIMATED, MENU_KIND,
-                      MENU_PAGE, MENU_PICTURE, Project)
+                      MENU_PAGE, MENU_PICTURE, UI_ID, UI_KIND, Project)
 
 LOCALE = 'data/loc/locale.big'
 
@@ -44,7 +44,8 @@ BUILD_STEPS = ('database', 'images', 'texts', 'files')
 # what the 'database' step is doing, in order (progress kind 'part'; the dialog names each one), with its share of
 # the step (from a project of thousands of players: going through their faces is most of it)
 DATABASE_PARTS = {'check': 1, 'read': 1, 'created': 1, 'fields': 2, 'rosters': 2, 'kits': 4, 'faces': 50, 'links': 3,
-                  'save': 2, 'adboards': 1, 'equipment': 1, 'stadiums': 2}
+                  'save': 2, 'adboards': 1, 'equipment': 1, 'interface': 1,
+                  'stadiums': 2}
 DATABASE_SCALE = 1000  # the step's done / total (the bar): parts before the current one + its own share
 
 
@@ -1444,6 +1445,32 @@ def _menu_picture(template: bytes, path: str, png: bytes) -> dict[str, bytes]:
     return {path: menus.tile_file(template, png)}
 
 
+def write_interface(files: GameFiles, project: Project, builder: 'PatchBuilder') -> dict | None:
+    """The interface's pictures the user replaced (f14mod.interface). What was written, or None."""
+    slots = project.interface_pictures()
+    if not slots:
+        return None
+    known = {p.slot for p in interface.catalog(files)}  # a picture this game folder does not have is left out
+    done = 0
+    for slot in slots:
+        png = project.picture(UI_KIND, UI_ID, slot) if slot in known else None
+        if png is None:
+            continue
+        raw = files.read(interface.source(slot))
+        builder.later('interface', slot.rsplit('/', 1)[1],
+                      builder.key('interface', ('interface', 'menus', 'images', 'big'), slot, png[0], raw),
+                      functools.partial(_interface_picture, raw, slot, png[0]))
+        done += 1
+    return {'pictures': done} if done else None
+
+
+def _interface_picture(raw: bytes, slot: str, png: bytes) -> dict[str, bytes]:
+    try:
+        return {slot: interface.patch_file(raw, slot, png)}
+    except (KeyError, *images.UNREADABLE) as e:
+        raise BuildError('interface_picture', slot) from e
+
+
 def _adboard_files(model: bytes, path: str, png: bytes) -> dict[str, bytes]:
     return {path: adboards.board_file(model, png)}
 
@@ -1717,6 +1744,8 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         gear = write_equipment(files, project, builder)
         generic = write_generic(project, builder)
         menu = write_menus(files, project, builder)
+        part('interface')
+        screens = write_interface(files, project, builder)
         part('stadiums')
         stadiums = write_stadiums(files, project, builder)
         step('database', DATABASE_SCALE, DATABASE_SCALE)
@@ -1773,4 +1802,6 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         summary['stadiums'] = stadiums
     if menu:
         summary['menus'] = menu
+    if screens:
+        summary['interface'] = screens
     return summary

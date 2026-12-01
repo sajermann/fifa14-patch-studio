@@ -12,6 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { usePickerList } from '@/lib/pickerList'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { EntityIssues } from '@/components/common/form'
@@ -47,16 +48,16 @@ const sameSet = (a: number[], b: number[]) => a.length === b.length && a.every((
  * and also shows in this one (the same dialog as the Street Studio's Add team). */
 function AddLeagueDialog({ open, onOpenChange, chosen, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; chosen: number[]; onPick: (id: number) => void }) {
   const { t } = useI18n()
-  const token = useToken()
   const [q, setQ] = useState('')
-  const { data } = useQuery({
-    queryKey: ['leagues', token, 'picker', q],
-    queryFn: () => api.leagues({ q, size: 100, sort: 'name' }),
-    enabled: open && !!token,
-    placeholderData: (previous) => previous,
+  const { created, game, loading } = usePickerList({
+    kind: 'leagues',
+    q,
+    fetcher: api.leagues,
+    params: { sort: 'name' },
+    open,
+    keep: (l) => !chosen.includes(l.id) && !l.game_hidden,
   })
-  const items = (data?.items ?? []).filter((l) => !chosen.includes(l.id) && !l.game_hidden)
-  const toItem = (l: (typeof items)[number]): PickerItem<number> => ({
+  const toItem = (l: (typeof game)[number]): PickerItem<number> => ({
     key: l.id,
     icon: <LeagueImage id={l.id} size={64} version={l.own_logo} available={!!l.has_logo} className="size-8" />,
     title: l.name,
@@ -71,9 +72,10 @@ function AddLeagueDialog({ open, onOpenChange, chosen, onPick }: { open: boolean
       placeholder={t('leagues.search')}
       query={q}
       onQuery={setQ}
+      loading={loading}
       groups={[
-        { label: t('leagues.newLeagues'), items: items.filter((l) => l.is_new).map(toItem) },
-        { label: t('leagues.originalLeagues'), items: items.filter((l) => !l.is_new).map(toItem) },
+        { label: t('leagues.newLeagues'), items: created.map(toItem) },
+        { label: t('leagues.originalLeagues'), items: game.map(toItem) },
       ]}
       empty={t('country.noLeaguesFound')}
       onPick={onPick}

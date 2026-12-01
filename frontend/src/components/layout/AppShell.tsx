@@ -1,4 +1,4 @@
-import { AlertTriangle, FileDown, Flag, Footprints, Hammer, Hand, Heart, Landmark, LayoutGrid, LayoutPanelTop, Loader2, Megaphone, Settings, Shield, Trophy, Users, Volleyball } from 'lucide-react'
+import { AlertTriangle, FileDown, Flag, Footprints, Hammer, Hand, Heart, Images, Landmark, LayoutGrid, LayoutPanelTop, Loader2, Megaphone, Settings, Shield, Trophy, Users, Volleyball } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { useI18n, type MessageKey } from '@/i18n'
@@ -22,6 +22,7 @@ const NAV: { to: string; label: MessageKey; icon: typeof Trophy; kind: string }[
   { to: '/gloves', label: 'nav.gloves', icon: Hand, kind: 'glove' },
   { to: '/balls', label: 'nav.balls', icon: Volleyball, kind: 'ball' },
   { to: '/menus', label: 'nav.menus', icon: LayoutPanelTop, kind: 'menu' },
+  { to: '/interface', label: 'nav.interface', icon: Images, kind: 'ui' },
 ]
 
 function NavItem({ to, label, icon: Icon, extra }: { to: string; label: MessageKey; icon: typeof Trophy; extra?: React.ReactNode }) {

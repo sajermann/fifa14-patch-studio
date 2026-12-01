@@ -79,7 +79,6 @@ export function NewStadiumDialog({ open, onOpenChange, pending, onCreate }: { op
         open={picking}
         onOpenChange={setPicking}
         current={null}
-        gameOnly
         title={t('stadium.chooseStadium')}
         description={t('stadium.copyOfHint')}
         onPick={(sid) => setCopyOf(sid)}

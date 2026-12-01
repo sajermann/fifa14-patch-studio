@@ -75,6 +75,7 @@ export function FormationsPage() {
           {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />} {t('formations.new')}
         </Button>
         <NewItemDialog
+          loading={isLoading}
           copyOnly
           open={creating}
           onOpenChange={setCreating}
@@ -92,8 +93,8 @@ export function FormationsPage() {
             const all = (data?.items ?? []).filter((f) => !query || f.name.toLowerCase().includes(query) || String(f.id).includes(query))
             const item = (f: Formation) => ({ key: f.id, icon: <LayoutGrid className="size-5 text-muted-foreground" />, title: f.name, subtitle: text(f.positions) })
             return [
-              { label: t('formations.originProject'), items: all.filter((f) => f.is_new).map(item) },
-              { label: t('list.originOriginal'), items: all.filter((f) => !f.is_new).map(item) },
+              { label: t('formations.groupNew'), items: all.filter((f) => f.is_new).map(item) },
+              { label: t('formations.groupOriginal'), items: all.filter((f) => !f.is_new).map(item) },
             ]
           }}
           chosen={(id) => data?.items.find((x) => x.id === id)?.name ?? `#${id}`}

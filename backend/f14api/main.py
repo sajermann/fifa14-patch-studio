@@ -259,14 +259,15 @@ def _id_list(ids: Optional[str]) -> Optional[list[int]]:
 @app.get('/api/teams')
 def list_teams(q: str = '', league: Optional[int] = None, edited: Optional[str] = None, sort: Optional[str] = None,
                dir: Optional[str] = None, page: int = 1, size: int = queries.DEFAULT_PAGE_SIZE,
-               ids: Optional[str] = None):
+               ids: Optional[str] = None, origin: Optional[str] = None):
     """`ids` (comma separated) = only these teams (the list a page is editing)."""
     try:
         only_ids = [int(x) for x in ids.split(',') if x.strip()] if ids is not None else None
     except ValueError:
         raise ApiError(400, 'bad_request', 'ids')
     with db() as con:
-        return queries.teams(con, lang(), q, league, _yes_no(edited), sort, dir, page, size, ids=only_ids)
+        return queries.teams(con, lang(), q, league, _yes_no(edited), sort, dir, page, size, ids=only_ids,
+                             origin=origin)
 
 
 @app.get('/api/players')
@@ -1816,6 +1817,7 @@ from . import stadium_routes  # noqa: E402 - the stadiums the user creates (befo
 from . import share_routes  # noqa: E402,F401 - import and export (before the interface's catch-all)
 from . import cache_routes  # noqa: E402,F401 - the cache folder of the settings screen (before the catch-all)
 from . import menu_routes  # noqa: E402,F401 - the game's menus (before the interface's catch-all)
+from . import interface_routes  # noqa: E402,F401 - the interface's pictures (before the catch-all)
 
 
 # ---- bulk delete (the lists' checkboxes) ----------------------------------------------------------------------------

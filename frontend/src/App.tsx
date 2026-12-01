@@ -10,6 +10,7 @@ import { I18nProvider, onLanguageChange, useI18n } from '@/i18n'
 import { ThemeProvider } from '@/lib/theme'
 import { AdboardPage } from '@/pages/AdboardPage'
 import { AdboardsPage } from '@/pages/AdboardsPage'
+import { InterfacePage } from '@/pages/InterfacePage'
 import { MenusPage } from '@/pages/MenusPage'
 import { FormationPage } from '@/pages/FormationPage'
 import { FormationsPage } from '@/pages/FormationsPage'
@@ -117,6 +118,7 @@ const router = createBrowserRouter([
           { path: 'players', element: <PlayersPage /> },
           { path: 'players/:id', element: <PlayerPage /> },
           { path: 'menus', element: <MenusPage /> },
+          { path: 'interface', element: <InterfacePage /> },
           { path: 'import', element: <ImportPage /> },
           { path: 'patch', element: <PatchPage /> },
             ],

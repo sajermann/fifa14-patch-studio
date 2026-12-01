@@ -27,7 +27,7 @@ export function LeaguesPage() {
   const navigate = useNavigate()
   const from = useFrom({ key: 'nav.leagues' })
   const list = useListState(FILTERS)
-  const { data, isFetching } = useList('leagues', list.request, api.leagues)
+  const { data, isFetching, isLoading, isPlaceholderData } = useList('leagues', list.request, api.leagues)
   const options = useOptions().data
   const withLeagues = new Set(options?.league_countries ?? [])
   // the project's items (created, or edited ones of the game) can be picked and deleted in bulk, like in the Street Studio
@@ -65,7 +65,7 @@ export function LeaguesPage() {
         </Button>
       </div>
       <FilterBar active={list.active} onClear={list.clear}>
-        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('leagues.search')} />
+        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('leagues.search')} loading={isLoading || isPlaceholderData} />
         <FilterSelect
           value={list.values.country}
           onChange={(v) => list.update({ country: v })}

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeftRight, Landmark, LoaderCircle, Repeat } from 'lucide-react'
 import { useState } from 'react'
+import { usePickerList } from '@/lib/pickerList'
 import { api } from '@/api/client'
 import type { StadiumInfo } from '@/api/types'
 import { Button } from '@/components/ui/button'
@@ -14,8 +15,8 @@ import { useOptions, useStatus, useToken } from '@/state/queries'
 /** The stadium chosen on the team's screen but not saved yet: a stadium id, or 'game' = the game's again. */
 export type PendingStadium = number | 'game' | null
 
-/** Dialog: the stadiums (the user's first, then the game's), with a search, to pick the one the team plays in;
- * `gameOnly` = only the game's (the model of a new stadium). */
+/** Dialog: the stadiums (the user's first, then the game's), with a search, to pick one (the one the team plays in,
+ * or the model of a new stadium). */
 export function StadiumPickerDialog({
   open,
   onOpenChange,
@@ -23,7 +24,6 @@ export function StadiumPickerDialog({
   onPick,
   title,
   description,
-  gameOnly,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
@@ -31,19 +31,18 @@ export function StadiumPickerDialog({
   onPick: (id: number) => void
   title?: string
   description?: string
-  gameOnly?: boolean
 }) {
   const { t } = useI18n()
-  const token = useToken()
   const [q, setQ] = useState('')
-  const { data } = useQuery({
-    queryKey: ['stadiums', token, 'picker', q],
-    queryFn: () => api.stadiums({ q, size: 100, sort: 'name' }),
-    enabled: open && !!token,
-    placeholderData: (previous) => previous,
+  const { created, game, loading } = usePickerList({
+    kind: 'stadiums',
+    q,
+    fetcher: api.stadiums,
+    params: { sort: 'name' },
+    open,
+    keep: (s) => s.id !== current,
   })
-  const rows = (data?.items ?? []).filter((s) => s.id !== current && !(gameOnly && s.is_new))
-  const toItem = (s: (typeof rows)[number]) => ({
+  const toItem = (s: (typeof game)[number]) => ({
     key: s.id,
     icon:
       s.picture !== null ? (
@@ -68,9 +67,10 @@ export function StadiumPickerDialog({
       placeholder={t('stadiums.search')}
       query={q}
       onQuery={setQ}
+      loading={loading}
       groups={[
-        { label: t('stadiums.newStadiums'), items: rows.filter((s) => s.is_new).map(toItem) },
-        { label: t('stadiums.gameStadiums'), items: rows.filter((s) => !s.is_new).map(toItem) },
+        { label: t('stadiums.newStadiums'), items: created.map(toItem) },
+        { label: t('stadiums.originalStadiums'), items: game.map(toItem) },
       ]}
       empty={t('list.empty')}
       actionLabel={t('field.pick.choose')}

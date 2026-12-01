@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, Eye, Loader2, LoaderCircle, Plus, Shirt, Trash2, Upload, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { LoadingBlock } from '@/components/layout/LoadingBlock'
 import { api } from '@/api/client'
 import type { KitConfig, KitFonts, KitPart, KitPrint, KitPrintBody, TeamDetail, TeamKit } from '@/api/types'
 import { Section } from '@/components/common/detail'
@@ -187,6 +188,11 @@ function ModelGallery({ open, onOpenChange, colors, onPick }: { open: boolean; o
           <DialogDescription>{t('kit.modelsHint')}</DialogDescription>
         </DialogHeader>
         <div className="grid max-h-[60vh] grid-cols-4 gap-2 overflow-y-auto pr-2 sm:grid-cols-6">
+          {!data && (
+            <div className="col-span-full">
+              <LoadingBlock />
+            </div>
+          )}
           {(data?.models ?? []).map((m) => (
             <button key={m} type="button" className="rounded-md border p-1 hover:border-primary" onClick={() => onPick(m)} title={`#${m}`}>
               <KitPicture src={url(`/api/image/kitmodel/${m}?c1=${hex(colors[0])}&c2=${hex(colors[1])}&size=128`)} className="aspect-square w-full" />

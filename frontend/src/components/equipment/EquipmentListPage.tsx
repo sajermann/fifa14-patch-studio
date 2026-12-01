@@ -133,6 +133,7 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
             {k("new")}
           </Button>
           <NewItemDialog
+            loading={isLoading}
             open={creating}
             onOpenChange={setCreating}
             title={k("new")}
@@ -156,8 +157,8 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
                 subtitle: t("equipment.code", { code: e.code }),
               });
               return [
-                { label: t("list.originProject"), items: all.filter((e) => e.is_new).map(item) },
-                { label: t("list.originOriginal"), items: all.filter((e) => !e.is_new).map(item) },
+                { label: k("groupNew"), items: all.filter((e) => e.is_new).map(item) },
+                { label: k("groupOriginal"), items: all.filter((e) => !e.is_new).map(item) },
               ];
             }}
             chosen={(code) => {

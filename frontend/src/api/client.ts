@@ -1,5 +1,5 @@
 import { hasMessage, translate } from '@/i18n'
-import type { ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, FormationList, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, CrowdSlot, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue, MenuBody, MenuDetail, MenuEdits, MenuNames } from './types'
+import type { ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, FormationList, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, CrowdSlot, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue, MenuBody, MenuDetail, MenuEdits, MenuNames, InterfaceDetail } from './types'
 
 /** Error of the backend; `message` is in the interface language when the app knows its code. */
 export class ApiError extends Error {
@@ -101,6 +101,11 @@ export const api = {
   removeStadiumPicture: (id: number, variant: number) => request<StadiumDetail>('DELETE', `/api/stadiums/${id}/picture/${variant}`),
   /** The stadium the team plays in; null = the game's again. */
   setTeamStadium: (id: number, stadium: number | null) => request<TeamDetail>('PUT', `/api/teams/${id}/stadium`, { stadium }),
+  interfacePictures: () => get<InterfaceDetail>('/api/interface'),
+  saveInterface: (pictures: Record<string, string | null>) => request<InterfaceDetail>('PUT', '/api/interface', { pictures }),
+  resetInterface: () => request<InterfaceDetail>('DELETE', '/api/interface'),
+  /** a picture not saved yet, as the game will draw it */
+  interfacePreview: async (slot: string, picture: string) => (await send('POST', '/api/interface/preview', { slot, picture })).blob(),
   menu: () => get<MenuDetail>('/api/menus/main'),
   menuNames: () => get<MenuNames>('/api/menus/main/names'),
   saveMenu: (body: MenuBody) => request<MenuDetail>('PUT', '/api/menus/main', body),

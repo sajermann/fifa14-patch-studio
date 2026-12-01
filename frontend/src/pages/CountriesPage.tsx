@@ -38,7 +38,7 @@ export function CountriesPage() {
   const qc = useQueryClient()
   const from = useFrom({ key: 'nav.countries' })
   const list = useListState(FILTERS)
-  const { data, isFetching } = useList('countries', list.request, api.countries)
+  const { data, isFetching, isLoading, isPlaceholderData } = useList('countries', list.request, api.countries)
   // the project's items (created, or edited ones of the game) can be picked and deleted in bulk, like in the Street Studio
   const own = (r: { is_new: boolean; edited?: boolean }) => r.is_new || !!r.edited
   const selection = useListSelection((data?.items ?? []).filter(own).map((r) => r.id), data?.own_ids ?? [])
@@ -67,7 +67,7 @@ export function CountriesPage() {
         </Button>
       </div>
       <FilterBar active={list.active} onClear={list.clear}>
-        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('countries.search')} />
+        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('countries.search')} loading={isLoading || isPlaceholderData} />
         <FilterSelect
           value={list.values.confederation}
           onChange={(v) => list.update({ confederation: v })}

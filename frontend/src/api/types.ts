@@ -34,9 +34,9 @@ export interface PatchStatus {
 
 /** Steps of "Gerar patch" in order (f14mod.builder.BUILD_STEPS). */
 export type BuildStep = 'database' | 'images' | 'texts' | 'files'
-export type BuildItemKind = 'face' | 'kit' | 'crest' | 'photo' | 'league' | 'flag' | 'language' | 'adboard' | 'stadium' | 'boot' | 'glove' | 'ball' | 'part'
+export type BuildItemKind = 'face' | 'kit' | 'crest' | 'photo' | 'league' | 'flag' | 'language' | 'adboard' | 'stadium' | 'boot' | 'glove' | 'ball' | 'interface' | 'part'
 /** What the 'database' step is doing (item kind 'part'; builder.DATABASE_PARTS). */
-export type BuildPart = 'check' | 'read' | 'created' | 'fields' | 'rosters' | 'kits' | 'faces' | 'links' | 'save' | 'adboards' | 'equipment' | 'stadiums'
+export type BuildPart = 'check' | 'read' | 'created' | 'fields' | 'rosters' | 'kits' | 'faces' | 'links' | 'save' | 'adboards' | 'equipment' | 'interface' | 'stadiums'
 
 /** Steps of installing / uninstalling the patch (GET /api/patch/install/progress). */
 export type InstallPhase = 'checking' | 'restoring' | 'copying' | 'verifying'
@@ -1080,4 +1080,28 @@ export interface MenuBody {
   edits: MenuEdits
   /** slot -> a new picture (base64), or null to give the item the game's again */
   pictures: Record<string, string | null>
+}
+
+/** A picture of the game's interface (f14mod.interface), named by its game path. */
+export interface InterfacePicture {
+  slot: string
+  name: string
+  /** the size the screen shows it at */
+  size: [number, number]
+  /** whether the game's own picture can be shown (an encrypted one cannot) */
+  preview: boolean
+  /** when the user's picture was saved; null = the game's */
+  version: number | null
+}
+
+export interface InterfaceGroup {
+  id: 'backgrounds' | 'career' | 'countries' | 'pause' | 'clubs' | 'seasons'
+  pictures: InterfacePicture[]
+}
+
+/** GET /api/interface */
+export interface InterfaceDetail {
+  groups: InterfaceGroup[]
+  edited: boolean
+  updated_at: string | null
 }

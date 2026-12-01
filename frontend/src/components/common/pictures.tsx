@@ -43,17 +43,24 @@ function GameImage({ url, alt, className, fallback, available = true, zoom = fal
         // React events of the dialog (a portal) still bubble up the component tree: a row around the picture must
         // not get the clicks of the dialog or of its backdrop
         <span className="contents" onClick={(e) => e.stopPropagation()}>
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogContent width="picture">
-              <DialogTitle className="sr-only">{alt || 'picture'}</DialogTitle>
-              <div className="flex max-h-[80vh] items-center justify-center overflow-auto rounded bg-[repeating-conic-gradient(#8881_0_25%,transparent_0_50%)] bg-[length:16px_16px]">
-                {open && <img src={big} alt={alt} className="h-[70vh] w-full object-contain" />}
-              </div>
-            </DialogContent>
-          </Dialog>
+          <ZoomDialog open={open} onOpenChange={setOpen} src={big} alt={alt} />
         </span>
       )}
     </>
+  )
+}
+
+/** A picture big in a dialog (the extractor's zoom). */
+export function ZoomDialog({ open, onOpenChange, src, alt }: { open: boolean; onOpenChange: (open: boolean) => void; src: string; alt: string }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent width="picture">
+        <DialogTitle className="sr-only">{alt || 'picture'}</DialogTitle>
+        <div className="flex max-h-[80vh] items-center justify-center overflow-auto rounded bg-[repeating-conic-gradient(#8881_0_25%,transparent_0_50%)] bg-[length:16px_16px]">
+          {open && <img src={src} alt={alt} className="h-[70vh] w-full object-contain" />}
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 

@@ -92,6 +92,8 @@ Since 30/11/2026 the game's menus (f14mod.menus) are kept as kind MENU_KIND (id 
 changed in `fields` (field 'edits', as menus.clean_edits gives it) and the pictures of its items in `pictures` (slot
 MENU_PICTURE + the picture's name, MENU_ANIMATED + the item id, or MENU_PAGE + a page of an item, menus.page_ref). It is not an entity of KINDS (no names, dates,
 hide or export); no table changes.
+The other pictures of the interface (f14mod.interface: backgrounds, menu items of the other screens) are kept the same
+way, as kind UI_KIND (id UI_ID), pictures only, slot = the game path; no table changes.
 """
 import json
 import os
@@ -164,6 +166,8 @@ MENU_KIND = 'menu'  # the game's menus (f14mod.menus): not an entity of KINDS
 MENU_PICTURE = 'tile/'  # + the picture's name: the user's picture of a menu item (f14mod.menus.TILE_FILE)
 MENU_ANIMATED = 'anim/'  # + the item id: the picture of an item the game draws with an animation
 MENU_PAGE = 'page/'  # + menus.page_ref: the picture of one page of an item (menus.PAGE_FILE)
+UI_KIND = 'ui'  # pictures of the interface (f14mod.interface), slot = the game path: not an entity of KINDS
+UI_ID = 0
 EQUIPMENT_PICTURE = 'thumbnail'  # picture slot of a boot, glove or ball (the user's; none = drawn from its files)
 GAME_ADBOARD_MAX = 999  # the game's boards are numbered below this (teams.adboardid: 8 bits in the game)
 FIRST_OWN_ADBOARD = 1001  # the boards the user creates
@@ -1257,6 +1261,26 @@ class Project:
         finally:
             con.close()
 
+    def copy_stadium(self, source: int, target: int) -> None:
+        """Gives a new stadium everything of another one the user created: the game stadium it starts from, its scene
+        files and menu pictures (the same files on disk, shared) and its saved fields. Not its names, home team (the
+        copy has none) nor the Hide."""
+        con = self.connect()
+        try:
+            con.execute('INSERT OR REPLACE INTO stadium_sources (stadium_id, template, folder_stadium) '
+                        'SELECT ?, template, folder_stadium FROM stadium_sources WHERE stadium_id = ?', (target, source))
+            con.execute('INSERT OR REPLACE INTO stadium_scene (stadium_id, name, file, size, digest) '
+                        'SELECT ?, name, file, size, digest FROM stadium_scene WHERE stadium_id = ?', (target, source))
+            con.execute('INSERT OR REPLACE INTO pictures (kind, id, slot, file, size, digest, updated_at) '
+                        "SELECT kind, ?, slot, file, size, digest, ? FROM pictures WHERE kind = 'stadium' AND id = ?",
+                        (target, int(time.time()), source))
+            con.execute('INSERT OR REPLACE INTO fields (kind, id, field, value) '
+                        "SELECT kind, ?, field, value FROM fields WHERE kind = 'stadium' AND id = ? "
+                        "AND field NOT IN ('name', 'hometeamid')", (target, source))
+            con.commit()
+        finally:
+            con.close()
+
     def stadium_source(self, stadium_id: int) -> int | None:
         con = self.connect()
         try:
@@ -1498,6 +1522,26 @@ class Project:
     def reset_menu(self, menu: int) -> None:
         """The menu as in the game again (its changes and pictures go)."""
         self.save_menu(menu, None, {slot: None for slot in self.menu_pictures(menu)})
+
+    # ---- the interface's pictures (f14mod.interface) ------------------------------------------------------------
+
+    def interface_pictures(self) -> dict[str, int]:
+        """{slot: saved at} of the pictures the user gave the interface."""
+        con = self.connect()
+        try:
+            return {r[0]: r[1] for r in con.execute(
+                'SELECT slot, updated_at FROM pictures WHERE kind = ? AND id = ? ORDER BY slot', (UI_KIND, UI_ID))}
+        finally:
+            con.close()
+
+    def save_interface(self, pictures: dict[str, bytes | None]) -> None:
+        """Sets (bytes) or removes (None: the game's again) pictures of the interface."""
+        for slot, data in pictures.items():
+            self.set_picture(UI_KIND, UI_ID, slot, data)
+
+    def reset_interface(self) -> None:
+        """Every picture of the interface is the game's again."""
+        self.save_interface({slot: None for slot in self.interface_pictures()})
 
     # ---- teams (names only; kept for the callers of schema 1) --------------------------------------------------
 

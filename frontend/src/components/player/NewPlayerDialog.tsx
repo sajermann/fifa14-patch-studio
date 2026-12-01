@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
 import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
+import { usePickerList } from '@/lib/pickerList'
 import { api } from '@/api/client'
 import type { PlayerRow } from '@/api/types'
 import { CreateDialog } from '@/components/common/create'
@@ -33,13 +33,14 @@ export function PlayerPickerDialog({
   const { t } = useI18n()
   const token = useToken()
   const [q, setQ] = useState('')
-  const { data } = useQuery({
-    queryKey: ['players', token, 'picker', q, withFace],
-    queryFn: () => api.players({ q, size: 50, sort: 'overall', face: withFace ? 'yes' : undefined }),
-    enabled: open && !!token,
-    placeholderData: (previous) => previous,
+  const { created, game, loading } = usePickerList({
+    kind: 'players',
+    q,
+    fetcher: api.players,
+    params: { sort: 'overall', face: withFace ? 'yes' : undefined },
+    open,
+    keep: (p) => !exclude.includes(p.id),
   })
-  const items = (data?.items ?? []).filter((p) => !exclude.includes(p.id))
   const toItem = (p: PlayerRow): PickerItem<number> => ({
     key: p.id,
     icon: withFace ? (
@@ -59,14 +60,15 @@ export function PlayerPickerDialog({
       placeholder={t('players.search')}
       query={q}
       onQuery={setQ}
+      loading={loading}
       groups={[
-        { label: t('players.newPlayers'), items: items.filter((p) => p.is_new).map(toItem) },
-        { label: t('players.originalPlayers'), items: items.filter((p) => !p.is_new).map(toItem) },
+        { label: t('players.newPlayers'), items: created.map(toItem) },
+        { label: t('players.originalPlayers'), items: game.map(toItem) },
       ]}
       empty={t('field.pick.empty')}
       actionLabel={t('field.pick.choose')}
       onPick={(id) => {
-        const p = items.find((x) => x.id === id)
+        const p = [...created, ...game].find((x) => x.id === id)
         if (p) onPick(p)
       }}
     />

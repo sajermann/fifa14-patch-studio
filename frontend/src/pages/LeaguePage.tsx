@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ImageOff, Loader2, Plus, RotateCcw, Trash2, Upload, UserMinus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { usePickerList } from '@/lib/pickerList'
 import { AdboardChoice, type PendingAdboard } from '@/components/adboard/AdboardChoice'
 import { EntityIssues } from '@/components/common/form'
 import {
@@ -45,17 +46,16 @@ type PendingLogo = { data: string; url: string } | 'remove' | null
  * this one (the Street Studio's Add team). */
 function AddTeamDialog({ open, onOpenChange, chosen, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; chosen: number[]; onPick: (id: number) => void }) {
   const { t } = useI18n()
-  const token = useToken()
   const [q, setQ] = useState('')
-  const { data } = useQuery({
-    queryKey: ['teams', token, 'picker', q],
-    queryFn: () => api.teams({ q, size: 100, sort: 'name' }),
-    enabled: open && !!token,
-    placeholderData: (previous) => previous,
+  const { created, game, loading } = usePickerList({
+    kind: 'teams',
+    q,
+    fetcher: api.teams,
+    params: { sort: 'name' },
+    open,
+    keep: (tm) => !chosen.includes(tm.id),
   })
-  const items = (data?.items ?? [])
-    .filter((tm) => !chosen.includes(tm.id))
-    .map((tm) => ({ key: tm.id, icon: <Crest id={tm.id} size={64} available={tm.has_crest} className="size-8" />, title: tm.name, subtitle: tm.league ?? '—' }))
+  const toItem = (tm: (typeof game)[number]) => ({ key: tm.id, icon: <Crest id={tm.id} size={64} available={tm.has_crest} className="size-8" />, title: tm.name, subtitle: tm.league ?? '—' })
   return (
     <PickerDialog
       open={open}
@@ -65,7 +65,11 @@ function AddTeamDialog({ open, onOpenChange, chosen, onPick }: { open: boolean; 
       placeholder={t('teams.search')}
       query={q}
       onQuery={setQ}
-      groups={[{ label: t('teams.originalTeams'), items }]}
+      loading={loading}
+      groups={[
+        { label: t('teams.newTeams'), items: created.map(toItem) },
+        { label: t('teams.originalTeams'), items: game.map(toItem) },
+      ]}
       empty={t('league.noTeamsFound')}
       onPick={onPick}
     />

@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
 import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
+import { usePickerList } from '@/lib/pickerList'
 import { api } from '@/api/client'
 import type { TeamRow } from '@/api/types'
 import { CreateDialog } from '@/components/common/create'
@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
-import { useToken } from '@/state/queries'
 
 export interface NewTeam {
   name: string
@@ -21,15 +20,15 @@ export interface NewTeam {
 /** Dialog: search the teams of the game and the project (the Add dialog), picking one. */
 export function TeamPickerDialog({ open, onOpenChange, title, description, onPick, exclude = [] }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; description: string; onPick: (team: TeamRow) => void; exclude?: number[] }) {
   const { t } = useI18n()
-  const token = useToken()
   const [q, setQ] = useState('')
-  const { data } = useQuery({
-    queryKey: ['teams', token, 'picker', q],
-    queryFn: () => api.teams({ q, size: 50, sort: 'name' }),
-    enabled: open && !!token,
-    placeholderData: (previous) => previous,
+  const { created, game, loading } = usePickerList({
+    kind: 'teams',
+    q,
+    fetcher: api.teams,
+    params: { sort: 'name' },
+    open,
+    keep: (r) => !exclude.includes(r.id),
   })
-  const items = (data?.items ?? []).filter((r) => !exclude.includes(r.id))
   const toItem = (r: TeamRow): PickerItem<number> => ({
     key: r.id,
     icon: <Crest id={r.id} size={64} available={r.has_crest} version={r.own_crest} className="size-8" />,
@@ -45,14 +44,15 @@ export function TeamPickerDialog({ open, onOpenChange, title, description, onPic
       placeholder={t('teams.search')}
       query={q}
       onQuery={setQ}
+      loading={loading}
       groups={[
-        { label: t('teams.newTeams'), items: items.filter((r) => r.is_new).map(toItem) },
-        { label: t('teams.originalTeams'), items: items.filter((r) => !r.is_new).map(toItem) },
+        { label: t('teams.newTeams'), items: created.map(toItem) },
+        { label: t('teams.originalTeams'), items: game.map(toItem) },
       ]}
       empty={t('field.pick.empty')}
       actionLabel={t('field.pick.choose')}
       onPick={(id) => {
-        const team = items.find((r) => r.id === id)
+        const team = [...created, ...game].find((r) => r.id === id)
         if (team) onPick(team)
       }}
     />

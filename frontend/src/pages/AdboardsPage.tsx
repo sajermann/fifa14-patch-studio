@@ -74,6 +74,7 @@ export function AdboardsPage() {
           {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />} {t('adboards.new')}
         </Button>
         <NewItemDialog
+          loading={isLoading}
           open={creating}
           onOpenChange={setCreating}
           title={t('adboards.new')}
@@ -90,8 +91,8 @@ export function AdboardsPage() {
             const all = (data?.items ?? []).filter((b) => !query || nameOf(b).toLowerCase().includes(query) || String(b.id).includes(query))
             const item = (b: Adboard) => ({ key: b.id, icon: <AdboardThumb board={b} width={20} />, title: nameOf(b), subtitle: `ID ${b.id}` })
             return [
-              { label: t('adboards.originProject'), items: all.filter((b) => b.is_new).map(item) },
-              { label: t('list.originOriginal'), items: all.filter((b) => !b.is_new).map(item) },
+              { label: t('adboards.groupNew'), items: all.filter((b) => b.is_new).map(item) },
+              { label: t('adboards.groupOriginal'), items: all.filter((b) => !b.is_new).map(item) },
             ]
           }}
           chosen={(id) => {

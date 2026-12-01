@@ -507,7 +507,10 @@ export function RefPickerDialog({
             { label: t('field.pick.newLeagues'), items: items.filter((r) => r.is_new).map(toItem) },
             { label: t('field.pick.originalLeagues'), items: items.filter((r) => !r.is_new).map(toItem) },
           ]
-        : [{ items: items.map(toItem) }]
+        : [
+            { label: t('teams.newTeams'), items: items.filter((r) => r.is_new).map(toItem) },
+            { label: t('teams.originalTeams'), items: items.filter((r) => !r.is_new).map(toItem) },
+          ]
   return (
     <PickerDialog
       open={open}
@@ -521,6 +524,7 @@ export function RefPickerDialog({
       query={q}
       onQuery={setQ}
       groups={groups}
+      loading={!options}
       empty={t('field.pick.empty')}
       actionLabel={actionLabel}
       onPick={onPick}
