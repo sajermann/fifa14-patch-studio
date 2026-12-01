@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from f14mod import (appearance_thumbs, buildcache, builder, chunk, faceconv, facefill, facepack, fields, fifa14,
-                   genericparts, images, preview)
+                   genericparts, images, patchlimits, preview)
 from f14mod.project import BENCH, RESERVE
 
 from . import queries, settings
@@ -649,8 +649,10 @@ def player_options():
             codes[field] = ready
     if heads:
         codes['headtypecode'] = heads
-    if hairs:
-        codes['hairtypecode'] = [0, *hairs]  # 0 = bald
+    if hairs:  # 0 = bald; the game's own only where its database field holds them (not hair_213), the project's all
+        game_field = patchlimits.LIMITS['hair'].patch_codes()
+        own = set(project().created('hair'))
+        codes['hairtypecode'] = [0, *(c for c in hairs if c in game_field or c in own)]
     for field, values in fifa14.KIT_CODE_VALUES.items():
         codes[field] = list(values)
     for spec in fields.PLAYER:  # what the database can store (the game has hair files it cannot point to)

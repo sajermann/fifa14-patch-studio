@@ -199,7 +199,10 @@ function Head({ look }: { look: PreviewLook }) {
 function Hair({ look }: { look: PreviewLook }) {
   const url = useAssetUrl()
   const { hair, real } = look
-  const urls = [meshUrl('hair', hair, 0, real), textureUrl('hair', hair, real), textureUrl('hair-cap', hair, real), textureUrl('hair-strands', hair, real)].map((p) => url(withFace(p, look)))
+  const version = look.hair_version ? `hv=${look.hair_version}` : '' // the screen Hair: its files changed
+  const urls = [meshUrl('hair', hair, 0, real), textureUrl('hair', hair, real), textureUrl('hair-cap', hair, real), textureUrl('hair-strands', hair, real)]
+    .map((p) => url(withFace(p, look)))
+    .map((p) => (version ? `${p}&${version}` : p))
   // hair_cm uses the first UV set; the opacity (hair_coeff) the second one
   const loaded = useLoaded(hair ? urls.join('|') : null, () =>
     Promise.all([loadMeshes(urls[0]), loadTexture(urls[1]), loadTexture(urls[2], false, 1), loadTexture(urls[3], false, 1)]),

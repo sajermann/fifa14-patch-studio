@@ -370,13 +370,18 @@ def test_generic_parts_a_patch_added_are_known_by_their_files_not_by_their_codes
     assert ('eyes', 8, 9, 'new') in {(n['part'], n['from'], n['to'], n['how']) for n in notes}
 
 
-def _game_codes_change(eyes: bytes):
-    """Player 9002 with the game's eyes 3 and hair 20, the package bringing `eyes` as eyes 3."""
+def _game_codes_change(eyes: bytes, hair: bytes | None = None):
+    """Player 9002 with the game's eyes 3 and hair 20, the package bringing `eyes` as eyes 3 and `hair` as hair 20's
+    model (None = the game's hair 20, model and texture)."""
+    game = _GameGenerics()
+
     def change(manifest, files):
         _patch_codes(eyes, b'HAIR P01')(manifest, files)
         manifest['players'][1]['raw']['players'][0].update(eyecolorcode=3, hairtypecode=20)
         manifest['generic_parts'] = {'eyes': {'3': {'file': 'game/e8'}},
-                                     'hair': {'20': {'files': {'hair': 'game/h123', 'hair_textures': 'game/t123'}}}}
+                                     'hair': {'20': {'files': {'hair': 'game/h20', 'hair_textures': 'game/t20'}}}}
+        files.update({'game/h20': hair or game.read('data/sceneassets/hair/hair_20_1_0.rx3'),
+                      'game/t20': game.read('data/sceneassets/hair/hair_20_1_textures.rx3')})
     return change
 
 
@@ -397,6 +402,17 @@ def test_eyes_a_patch_redrew_under_a_game_code_get_a_code_of_their_own(tmp_path)
     assert (player['eyecolorcode'], player['hairtypecode']) == (8, 20)
     assert dst.generic_files() == {'eyes': {8: {'eyes': b'EYES P01'}}}
     assert dst.created('eyes') == [8]  # an item of the screen Eyes
+
+
+def test_hair_a_patch_redrew_under_a_game_code_gets_a_code_of_its_own(tmp_path):
+    dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
+    path = _package(tmp_path)
+    game_eyes = _GameGenerics().read('data/sceneassets/heads/eyes_3_1_textures.rx3')
+    _rewrite(path, _game_codes_change(game_eyes, b'HAIR P20'))  # not the game's hair 20
+    player = _import_into(dst, path)
+    assert (player['eyecolorcode'], player['hairtypecode']) == (3, 123)
+    assert dst.created('hair') == [123]  # an item of the screen Hair
+    assert dst.equipment_files('hair', 123)['mesh'] == b'HAIR P20'
 
 
 def test_the_import_tree_says_what_happens_to_the_eyes(tmp_path):

@@ -17,7 +17,7 @@ import uuid
 PICTURES = 'images'
 FACES = 'faces'
 STADIUMS = 'stadiums'
-EQUIPMENT = {'boot': 'boots', 'glove': 'gloves', 'ball': 'balls', 'eyes': 'eyes'}
+EQUIPMENT = {'boot': 'boots', 'glove': 'gloves', 'ball': 'balls', 'eyes': 'eyes', 'hair': 'hair'}
 GENERIC = 'generic'  # generic eyes and hair a package brought (f14mod.genericparts)
 FOLDERS = (PICTURES, FACES, STADIUMS, *EQUIPMENT.values(), GENERIC)
 # the tables whose rows point to files (column `file`)

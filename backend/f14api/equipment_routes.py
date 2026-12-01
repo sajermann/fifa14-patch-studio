@@ -1,6 +1,7 @@
-"""Boots, goalkeeper gloves, balls and generic eyes (f14mod.equipment): the game's own (edit name, files, picture; restore) and the
-user's (create, save, files, picture, hide, delete), and who wears or plays with each. A player wears one through his
-fields shoetypecode / gkglovetypecode / eyecolorcode (eyes: only a player with a generic head), a team plays with one through balltype (saved with the player or the team).
+"""Boots, goalkeeper gloves, balls, generic eyes and generic hair (f14mod.equipment): the game's own (edit name, files,
+picture; restore) and the user's (create, save, files, picture, hide, delete), and who wears or plays with each. A player
+wears one through his fields shoetypecode / gkglovetypecode / eyecolorcode / hairtypecode (eyes and hair: only a player
+with a generic head), a team plays with one through balltype (saved with the player or the team).
 Registered by main (imported before the interface's catch-all route)."""
 import base64
 import binascii
@@ -12,8 +13,8 @@ from typing import Optional
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from f14mod import equipment, gltf, images, patchlimits, rx3, rx3mesh, t3db
-from f14mod.project import EQUIPMENT_KINDS, EQUIPMENT_PICTURE
+from f14mod import appearance_thumbs, equipment, gltf, images, patchlimits, rx3, rx3mesh, t3db
+from f14mod.project import EQUIPMENT_KINDS, EQUIPMENT_NEEDS, EQUIPMENT_PICTURE
 
 from . import limits, queries
 from .main import ApiError, app, db, game, lang, project
@@ -52,7 +53,7 @@ _names_cache: dict[tuple, dict[int, str]] = {}
 def _game_names(kind: str) -> dict[int, str]:
     """{code: the game's own name} in the shown language (else English): the boots' and gloves' names of the game's
     edit player screen, the balls' of the match settings."""
-    if kind not in equipment.NAME_STRING:  # the generic eyes have no name in the game
+    if kind not in equipment.NAME_STRING:  # the generic eyes and hair have no name in the game
         return {}
     files, code_lang = game.files(), lang()
     key = (id(files), kind, code_lang)
@@ -81,7 +82,7 @@ def _exists(kind: str, code: int) -> bool:
 def _wearers(con, kind: str, codes: Optional[list[int]] = None) -> dict[int, list[dict]]:
     """{code: [{id, name, is_new}]} of the players (boot, glove) or teams (ball) wearing it, as saved or the game's."""
     table, field = equipment.FIELDS[kind]
-    if kind in patchlimits.LIMITS:  # a generic head's code, or the one a real face's fill points at (eyes)
+    if kind in patchlimits.LIMITS:  # a generic head's code, or the one a real face's fill points at (eyes, hair)
         sql = limits.wearers_sql(patchlimits.LIMITS[kind])
     elif table == 'players':
         sql = (f"SELECT pl.id, {queries._player_name('pl')} AS name, pl.is_new, "  # noqa: SLF001
@@ -112,13 +113,16 @@ def _detail(kind: str, code: int, wearers: Optional[list[dict]] = None,
         with db() as con:
             wearers = _wearers(con, kind, [code]).get(code, [])
     created_at, updated_at = p.dates(kind, code)
-    needs = ('mesh', 'texture') if kind in ('boot', 'ball') else ('texture',)
+    needs = EQUIPMENT_NEEDS[kind]
     return {
         'kind': kind, 'code': code, 'is_new': created,
         'name': saved.get('name') or '', 'game_name': None if created else _game_names(kind).get(code), 'credits': saved.get('credits') or '', 'credits_url': saved.get('credits_url'),
         'hidden': created and code in p.hidden(kind),
         'edited': not created and bool(saved or files or own_picture),
         'files': sorted(files), 'needs': list(needs), 'complete': (not created) or all(n in files for n in needs),
+        # a hair without its hair seen from afar (sent, or the game's of its code): the player is bald from afar
+        'lod_missing': kind == 'hair' and 'lod' not in files and (created or not game.files().exists(
+            equipment.lod_path(code))),
         # the user's picture (its version), else a picture drawn from the files
         'picture': own_picture[1] if own_picture else None,
         'version': updated_at or 0,
@@ -126,9 +130,11 @@ def _detail(kind: str, code: int, wearers: Optional[list[dict]] = None,
         'listed': kind != 'glove' or code in _game_codes('glove'),
         'wearers': wearers, 'wearer_count': len(wearers),
         # a limited kind (f14mod.patchlimits): 'in' = goes in the patch (under `patch_code`), 'over' = left out by
-        # the patch's limit (the build asks what to do); None = not limited, hidden or without its files
+        # the patch's limit (the build asks what to do; `substitute` = the game's closest item its wearers would get, a
+        # `nearest` limit: the hair); None = not limited, hidden or without its files
         'patch': _patch_state(fit, code) if created else None,
         'patch_code': fit.codes.get(code) if fit and created else None,
+        'substitute': fit.substitute_of(code) if fit and fit.nearest and created and code in fit.over else None,
         'created_at': _iso(created_at), 'updated_at': _iso(updated_at),
         # the edit screen's form, as the other screens (texts: the name, the credits and their page)
         'id': code, 'fields': [], 'values': {'name': '', 'credits': '', 'credits_url': ''},
@@ -215,6 +221,8 @@ def create_equipment(kind: str, body: EquipmentBody):
             wanted = [('texture', equipment.texture_path(kind, source), equipment.check_texture)]
             if kind not in equipment.NO_MESH:
                 wanted.insert(0, ('mesh', equipment.mesh_path(kind, source), equipment.check_mesh))
+            if kind == 'hair':
+                wanted.append(('lod', equipment.lod_path(source), equipment.check_mesh))
             for name, path, check in wanted:
                 data = game_files.read(path)
                 if data is None:
@@ -246,6 +254,7 @@ def save_equipment(kind: str, code: int, body: EquipmentBody):
 class FilesBody(BaseModel):
     mesh: Optional[str] = None  # base64 of the pack's mesh file (boots, balls)
     texture: Optional[str] = None  # base64 of the pack's texture file
+    lod: Optional[str] = None  # base64 of the hair seen from afar (hair only)
     remove: list[str] = []  # names of files to drop (back to the game's, or none yet)
 
 
@@ -262,7 +271,7 @@ def set_equipment_files(kind: str, code: int, body: FilesBody):
     _kind(kind)
     if not _exists(kind, code):
         raise ApiError(404, 'not_found')
-    out: dict[str, Optional[bytes]] = {n: None for n in body.remove if n in ('mesh', 'texture')}
+    out: dict[str, Optional[bytes]] = {n: None for n in body.remove if n in equipment.HAIR_FILES}
     try:
         if body.mesh is not None:
             if kind in equipment.NO_MESH:
@@ -270,6 +279,10 @@ def set_equipment_files(kind: str, code: int, body: FilesBody):
             out['mesh'] = equipment.check_mesh(kind, _decoded(body.mesh))
         if body.texture is not None:
             out['texture'] = equipment.check_texture(kind, _decoded(body.texture))
+        if body.lod is not None:
+            if kind != 'hair':
+                raise ApiError(400, 'bad_request', 'lod')
+            out['lod'] = equipment.check_mesh(kind, _decoded(body.lod))
     except equipment.EquipmentError as e:
         raise ApiError(400, e.code, e.detail)
     project().set_equipment_files(kind, code, out)
@@ -308,6 +321,17 @@ def _drawn(kind: str, code: int) -> bytes:
         texture = own.get('texture') or files.read(equipment.texture_path(kind, code))
         try:
             img = equipment.eyes_thumbnail(texture, THUMB_WIDTH) if texture else equipment.placeholder(THUMB_WIDTH)
+        except Exception:  # noqa: BLE001 (a file the drawing cannot read: the plain picture)
+            img = equipment.placeholder(THUMB_WIDTH)
+        buf = io.BytesIO()
+        img.save(buf, 'PNG')
+        return buf.getvalue()
+    if kind == 'hair':  # the model head wearing it (as the player's Look tab draws the game's hair)
+        mesh = own.get('mesh') or files.read(equipment.mesh_path(kind, code))
+        texture = own.get('texture') or files.read(equipment.texture_path(kind, code))
+        try:
+            img = appearance_thumbs.hair(files, mesh, texture) if mesh and texture else \
+                equipment.placeholder(THUMB_WIDTH)
         except Exception:  # noqa: BLE001 (a file the drawing cannot read: the plain picture)
             img = equipment.placeholder(THUMB_WIDTH)
         buf = io.BytesIO()
@@ -357,14 +381,14 @@ def _clear_wearers(kind: str, code: int) -> None:
     p = project()
     table, field = equipment.FIELDS[kind]
     owner = 'player' if table == 'players' else 'team'
-    fill_key = patchlimits.LIMITS[kind].fill_key if kind in patchlimits.LIMITS else None
+    fill_keys = patchlimits.LIMITS[kind].fill_keys if kind in patchlimits.LIMITS else ()
     for oid, values in p.all_fields(owner).items():
         rest = values
         if values.get(field) == code:
             rest = {k: v for k, v in rest.items() if k != field}
         face = rest.get('face')
-        if fill_key and isinstance(face, dict) and (face.get('fill') or {}).get(fill_key) == code:
-            fill = {k: v for k, v in face['fill'].items() if k != fill_key}
+        if isinstance(face, dict) and any((face.get('fill') or {}).get(k) == code for k in fill_keys):
+            fill = {k: v for k, v in face['fill'].items() if k not in fill_keys or v != code}
             rest = {**rest, 'face': {**{k: v for k, v in face.items() if k != 'fill'}, **({'fill': fill} if fill else {})}}
         if rest is not values:
             p.save(owner, oid, names=p.names(owner, oid), fields=rest)

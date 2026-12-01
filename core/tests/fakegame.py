@@ -345,13 +345,18 @@ def hair_textures_rx3():
     return b'RX3l' + b'\0' * 8 + struct.pack('<I', len(sections)) + table + body
 
 
-def mesh_rx3(name):
-    """RX3l with one triangle (positions in cm and UVs), named like the game's '<name>_.FxRenderableSimple'."""
+def mesh_rx3(name, normals=False):
+    """RX3l with one triangle (positions in cm and UVs; normals too when asked), named like the game's
+    '<name>_.FxRenderableSimple'."""
     from f14mod.rx3mesh import DECL, INDICES, NAMES, VERTICES
-    decl = b'\0' * 16 + b'p0:00:00:0001:3f32 t0:0C:00:0001:2f32\0'
-    verts = [(0, 100, 0, 0, 0), (10, 100, 0, 1, 0), (0, 110, 0, 0, 1)]
-    raw = b''.join(struct.pack('<5f', *v) for v in verts)
-    vertices = struct.pack('<IIII', len(raw), len(verts), 20, 0) + raw
+    if normals:
+        decl = b'\0' * 16 + b'p0:00:00:0001:3f32 n0:0C:00:0001:3f32 t0:18:00:0001:2f32\0'
+        verts = [(0, 100, 0, 0, 0, 1, 0, 0), (10, 100, 0, 0, 0, 1, 1, 0), (0, 110, 0, 0, 0, 1, 0, 1)]
+    else:
+        decl = b'\0' * 16 + b'p0:00:00:0001:3f32 t0:0C:00:0001:2f32\0'
+        verts = [(0, 100, 0, 0, 0), (10, 100, 0, 1, 0), (0, 110, 0, 0, 1)]
+    raw = b''.join(struct.pack(f'<{len(v)}f', *v) for v in verts)
+    vertices = struct.pack('<IIII', len(raw), len(verts), 4 * len(verts[0]), 0) + raw
     indices = struct.pack('<II', 6, 3) + bytes([2]) + bytes(7) + struct.pack('<3H', 0, 1, 2)
     label = f'{name}_.FxRenderableSimple'.encode() + b'\0'
     names = struct.pack('<IIII', 0, 1, 0, 0) + struct.pack('<II', 0, len(label)) + label

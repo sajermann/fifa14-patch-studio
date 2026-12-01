@@ -1,4 +1,4 @@
-import { Building2, Check, ChevronDown, ChevronRight, CircleDot, Eye, Footprints, Hand, Megaphone, Minus, Volleyball } from 'lucide-react'
+import { Building2, Check, ChevronDown, ChevronRight, CircleDot, Eye, Footprints, Hand, Megaphone, Minus, Scissors, Volleyball } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { sharePictureUrl } from '@/api/client'
 import type { GenericOutcome, ShareKind, ShareNode, ShareTree } from '@/api/types'
@@ -211,27 +211,36 @@ function GenericRow({ g, depth }: { g: GenericOutcome; depth: number }) {
   const { t } = useI18n()
   const known = g.how !== 'new' // the game's or the project's: its picture is there already
   const [failed, setFailed] = useState(false)
+  const hair = g.part === 'hair'
+  const text = (key: string) => (hair ? `share.generic.hair.${key}` : `share.generic.${key}`) as MessageKey
   const note =
     g.how === 'game'
-      ? t('share.generic.game', { code: g.code })
+      ? t(text('game'), { code: g.code })
       : g.how === 'same'
-        ? t('share.generic.same', { to: g.to })
+        ? t(text('same'), { to: g.to })
         : g.how === 'new'
-          ? t(g.to === g.code ? 'share.generic.new' : 'share.generic.newCode', { code: g.code, to: g.to })
-          : t('share.generic.full', { code: g.code, to: g.to })
+          ? t(text(g.to === g.code ? 'new' : 'newCode'), { code: g.code, to: g.to })
+          : t(text('full'), { code: g.code, to: g.to })
+  const Icon = hair ? Scissors : Eye
   return (
     <div className="flex min-h-9 items-center gap-2 border-b py-1 pr-3 hover:bg-muted/50" style={{ paddingLeft: 8 + depth * 22 }}>
       <span className="w-5 shrink-0" />
       <span className="w-4 shrink-0" />
       <span className="inline-flex w-16 shrink-0 justify-center rounded bg-teal-500/15 px-1.5 py-0.5 text-[11px] font-medium text-teal-700 dark:text-teal-300">
-        {t('tree.kind.eyes')}
+        {t(hair ? 'tree.kind.hair' : 'tree.kind.eyes')}
       </span>
       {known && !failed ? (
-        <img src={`/api/appearance/eyecolorcode/${g.to}.png`} alt="" className="size-6 shrink-0 rounded-full object-cover" loading="lazy" onError={() => setFailed(true)} />
+        <img
+          src={`/api/appearance/${hair ? 'hairtypecode' : 'eyecolorcode'}/${g.to}.png`}
+          alt=""
+          className={cn('size-6 shrink-0 object-cover', hair ? 'rounded' : 'rounded-full')}
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
       ) : (
-        <Eye className="size-4 shrink-0 text-muted-foreground" />
+        <Icon className="size-4 shrink-0 text-muted-foreground" />
       )}
-      <span className="min-w-0 truncate text-sm">{t('share.generic.eyesName', { code: g.code })}</span>
+      <span className="min-w-0 truncate text-sm">{t(hair ? 'share.generic.hair.name' : 'share.generic.eyesName', { code: g.code })}</span>
       {g.how === 'new' ? <Badge tone="warn">{note}</Badge> : <span className="shrink-0 text-xs text-muted-foreground">{note}</span>}
       <span className="ml-auto shrink-0 text-xs text-muted-foreground">{t('share.generic.withPlayer')}</span>
     </div>
@@ -242,7 +251,7 @@ function TreeRow({ tree, choice, nodeKey, depth, ids, open: startOpen, path }: {
   const { t } = useI18n()
   const n = tree.nodes[nodeKey]
   const kids = n.children.filter((c) => !path.includes(c))
-  const extras = ids ? (n.generic ?? []).filter((g) => g.part === 'eyes') : [] // shown under the player
+  const extras = ids ? (n.generic ?? []) : [] // the generic eyes and hair, shown under the player
   const expandable = kids.length > 0 || extras.length > 0
   const [open, setOpen] = useState(startOpen)
   const state = choice.state(n.key)

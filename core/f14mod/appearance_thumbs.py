@@ -66,7 +66,7 @@ def _face_texture(files, codes: dict) -> bytes:
     raise ThumbError('no generic face')
 
 
-def _drawn(files, field: str, code: int, variant: int) -> Image.Image:
+def _drawn(files, field: str, code: int, variant: int, hair_files: dict | None = None) -> Image.Image:
     a, look = preview.ASSETS, dict(preview.MODEL_LOOK)
     head, hair, color = look['headtypecode'], None, look['haircolorcode']
     codes = {}
@@ -81,7 +81,9 @@ def _drawn(files, field: str, code: int, variant: int) -> Image.Image:
     data = {'head': files.read(a + preview.MESHES['head'].format(code=head, cls=1)),
             'face': _face_texture(files, codes),
             'eyes': files.read(a + preview.TEXTURES['eyes'][0].format(code=1, cls=1))}
-    if hair:
+    if hair_files is not None:  # a hair of its own files (the screen Hair: the project's, else the game's)
+        data.update(hair_files)
+    elif hair:
         data['hair'] = files.read(a + preview.MESHES['hair'].format(code=hair, cls=1))
         data['hair_textures'] = files.read(a + preview.TEXTURES['hair'][0].format(code=hair, cls=1))
     if data['head'] is None:
@@ -101,6 +103,14 @@ def _eyes(files, code: int) -> Image.Image:
         return eyes_thumbnail(data, SIZE)
     except images.UNREADABLE as e:
         raise ThumbError(f'eyecolorcode {code}: {e}') from e
+
+
+def hair(files, mesh: bytes, textures: bytes, color: int = preview.MODEL_LOOK['haircolorcode']) -> Image.Image:
+    """The model head wearing a hair of these files (mesh, textures), in the hair color `color` (RGBA, SIZE)."""
+    try:
+        return _drawn(files, 'hairtypecode', 1, color, {'hair': mesh, 'hair_textures': textures})
+    except images.UNREADABLE as e:
+        raise ThumbError(f'hair: {e}') from e
 
 
 def thumbnail(files, field: str, code: int, variant: int = 0) -> Image.Image:

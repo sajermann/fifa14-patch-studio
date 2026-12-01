@@ -162,6 +162,8 @@ def test_eyes_over_the_patch_limit(client):
     client.delete(f'/api/equipment/eyes/{codes[-1]}')
     assert 'fill' not in main.project().fields('player', fakegame.STAR)['face']
     client.delete(f'/api/players/{fakegame.STAR}/edits')  # the game's player as he was (other tests use him)
+    for code in codes[:-1]:  # the project as it was (the look screen's tests list the generic eyes)
+        client.delete(f'/api/equipment/eyes/{code}')
 
 
 def test_issues_with_a_generic_code_nobody_has(client):
@@ -174,3 +176,40 @@ def test_issues_with_a_generic_code_nobody_has(client):
     found = [i for i in r.json()['issues'] if i['code'] == 'generic_eyes_missing']
     assert found and found[0]['params']['code'] == 500
     client.delete(f'/api/players/{fakegame.KEEPER}/edits')
+
+
+def test_generic_hair(client):
+    """The screen Hair: the game's generic hair and the project's (model, texture and the optional hair seen from
+    afar); its picture is the generic head wearing it; codes 1-127 of the patch, any of the project's."""
+    listing = client.get('/api/equipment/hair').json()
+    assert [(e['code'], e['is_new']) for e in listing['items']] == [(fakegame.GENERIC_HAIR, False)]
+    assert listing['free'] > 1000 and listing['limit']['capacity'] == 126 and listing['limit']['rule'] == 'nearest'
+    game_hair = client.get(f'/api/equipment/hair/{fakegame.GENERIC_HAIR}').json()
+    assert game_hair['needs'] == ['mesh', 'texture'] and not game_hair['lod_missing']
+
+    hair = client.post('/api/equipment/hair', json={'name': 'H01'}).json()
+    code = hair['code']
+    assert hair['is_new'] and not hair['complete'] and code != fakegame.GENERIC_HAIR
+    mesh = fakegame.mesh_rx3('player_hair_kk_alphaA', normals=True)
+    assert client.post(f'/api/equipment/hair/{code}/files', json={
+        'mesh': _b64(fakegame.mesh_rx3('shoe', normals=True))}).json()['detail']['code'] == 'hair_mesh_not_hair'
+    r = client.post(f'/api/equipment/hair/{code}/files', json={'mesh': _b64(mesh),
+                                                              'texture': _b64(fakegame.hair_textures_rx3())})
+    assert r.status_code == 200, r.text
+    assert r.json()['complete'] and r.json()['lod_missing']  # no hair seen from afar: a warning only
+    assert any(i['code'] == 'hair_without_lod' and i['id'] == code for i in client.get('/api/issues').json()['issues'])
+    lod = fakegame.mesh_rx3('player_hair_kk_alphaA_lod', normals=True)
+    done = client.post(f'/api/equipment/hair/{code}/files', json={'lod': _b64(lod)}).json()
+    assert done['files'] == ['lod', 'mesh', 'texture'] and not done['lod_missing']
+    assert client.get(f'/api/equipment/hair/{code}/picture.png').headers['content-type'] == 'image/png'
+    assert client.post(f'/api/equipment/eyes/{fakegame.GENERIC_EYES}/files',
+                       json={'lod': _b64(lod)}).status_code == 400  # only the hair has one
+
+    # the look screen offers it, a generic head wears it
+    assert code in client.get('/api/player-options').json()['codes']['hairtypecode']
+    r = client.put(f'/api/players/{fakegame.KEEPER}', json={'fields': {'hairtypecode': code}})
+    assert r.status_code == 200, r.text
+    assert [w['id'] for w in client.get(f'/api/equipment/hair/{code}').json()['wearers']] == [fakegame.KEEPER]
+    assert client.delete(f'/api/equipment/hair/{code}').json() == {'deleted': True}
+    assert 'hairtypecode' not in client.get(f'/api/players/{fakegame.KEEPER}').json()['saved']
+    client.delete(f'/api/players/{fakegame.KEEPER}/edits')  # the game's player as he was (other tests use him)

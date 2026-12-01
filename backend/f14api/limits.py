@@ -15,10 +15,11 @@ def wearer_code_sql(limit: patchlimits.Limit, alias: str = 'pl') -> str:
     else the game's), a real face the code its fill points at (a face that lacked the part, facefill), else NULL."""
     column = (f"COALESCE({queries._saved(limit.owner, alias, limit.column)}, "  # noqa: SLF001
               f"json_extract({alias}.raw, '$.{limit.column}'))")
-    if not limit.fill_key:
+    if not limit.fill_keys:
         return column
-    fill = (f"(SELECT json_extract(value, '$.fill.{limit.fill_key}') FROM p.fields WHERE kind = '{limit.owner}' "
-            f"AND id = {alias}.id AND field = 'face')")
+    picked = ', '.join(f"json_extract(value, '$.fill.{key}')" for key in limit.fill_keys)
+    fill = (f"(SELECT {'COALESCE(' + picked + ')' if len(limit.fill_keys) > 1 else picked} FROM p.fields "
+            f"WHERE kind = '{limit.owner}' AND id = {alias}.id AND field = 'face')")
     return f"(CASE WHEN {queries._real_face(alias)} = 1 THEN {fill} ELSE {column} END)"  # noqa: SLF001
 
 

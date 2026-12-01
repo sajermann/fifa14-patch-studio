@@ -863,6 +863,8 @@ def _generic(con: sqlite3.Connection, project: Project, rec: dict, read, state: 
         if how == 'new':
             project.keep_generic(con, part, new, got['data'], got['mark'])
             state.taken(part, new, got['mark'])
+        elif how == 'same':  # the project's same part: what it lacked and the package brings (the hair seen from afar)
+            project.complete_generic(con, part, new, got['data'])
         values[genericparts.FIELD[part]] = new
         if notes is not None and (new != code or how == 'full'):
             notes.append({'part': part, 'from': code, 'to': new, 'how': how, 'player': oid, 'name': label(rec)})

@@ -20,6 +20,11 @@ How the game uses them (validated in game):
          data/sceneassets/heads/eyes_<code>_1_textures.rx3 (one 128x128 texture, eyes_<code>_cm). The project's own
          codes come from packages (f14mod.genericparts) or from the user; the game's are edited by giving them a new
          file (it is written at the game's path). No name in the game's texts, no mesh.
+  hair   players.hairtypecode (the database holds 0-127, 0 = bald: f14mod.patchlimits) of a player with a generic head ->
+         data/sceneassets/hair/hair_<code>_1_0.rx3 (mesh: submeshes alphaA = cap, alphaB = strands) +
+         hair_<code>_1_textures.rx3 (hair_cm grey, tinted with the hair color; hair_coeff = the opacities) +
+         data/sceneassets/hairlod/hairlod_<code>_1_0.rx3 (the hair seen from afar: without it the player is bald
+         from afar). Like the eyes: the project's codes come from packages or from the user, no name in the game.
 New files go loose under Game/data/... (new codes work there).
 
 Pack files of the newer games:
@@ -38,21 +43,24 @@ import struct
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import chunk, facefill, images, patchlimits, rx3, rx3mesh
+from . import chunk, facefill, genericparts, images, patchlimits, rx3, rx3mesh
 
 SHOE_DIR, GLOVE_DIR, BALL_DIR = 'data/sceneassets/shoe/', 'data/sceneassets/gkglove/', 'data/sceneassets/ball/'
 MENU_DIR = 'data/ui/artassets/settingsimg/'
-KINDS = ('boot', 'glove', 'ball', 'eyes')
+KINDS = ('boot', 'glove', 'ball', 'eyes', 'hair')
 FIELDS = {'boot': ('players', 'shoetypecode'), 'glove': ('players', 'gkglovetypecode'), 'ball': ('teams', 'balltype'),
-          'eyes': ('players', 'eyecolorcode')}
+          'eyes': ('players', 'eyecolorcode'), 'hair': ('players', 'hairtypecode')}
 CODES = {'boot': range(1, 256), 'glove': range(1, 128), 'ball': range(1, 256),  # what the database fields hold
-         'eyes': range(1, patchlimits.PROJECT_MAX + 1)}  # eyes: the project's codes (the patch: patchlimits)
+         'eyes': range(1, patchlimits.PROJECT_MAX + 1),  # eyes, hair: the project's codes (the patch: patchlimits)
+         'hair': range(1, patchlimits.PROJECT_MAX + 1)}
 NO_MESH = ('glove', 'eyes')  # kinds the user gives only a texture (every glove wears the game's one glove mesh)
 FILE_NAME = {'boot': re.compile(r'shoe_(\d+)\.rx3$'), 'glove': re.compile(r'gkglove_(\d+)\.rx3$'),
              'ball': re.compile(r'ball_(\d+)\.rx3$')}
 DIRS = {'boot': SHOE_DIR, 'glove': GLOVE_DIR, 'ball': BALL_DIR}
 TEXTURES = {'boot': ('shoe_cm', 'shoe_nm', 'shoe_coeff'), 'glove': ('gkglove_cm', 'gkglove_nm', 'gkglove_coeff'),
-            'ball': ('ball_cm', 'ball_nm'), 'eyes': ()}  # eyes: one texture named after its code (eyes_<code>_cm)
+            'ball': ('ball_cm', 'ball_nm'), 'eyes': (),  # eyes: one texture named after its code (eyes_<code>_cm)
+            'hair': ('hair_cm', 'hair_coeff')}
+HAIR_FILES = ('mesh', 'texture', 'lod')  # a hair's files (the lod is optional: bald from afar without it)
 NAME_STRING = {'boot': 'CreatePlayerBoot_{}', 'glove': 'GkGlovePattern_{}', 'ball': 'BallName_{}'}
 # the other spellings of a glove's name in the game's texts (the same list, written by other tools)
 GLOVE_NAME_SPELLINGS = ('GKGlovePattern_{}', 'gkglovepattern_{}')
@@ -87,14 +95,23 @@ class EquipmentError(ValueError):
 
 # ---------------------------------------------------------------- the game's items
 def mesh_path(kind: str, code: int) -> str:
+    if kind == 'hair':
+        return facefill.HAIR_PATHS['hair'].format(code)
     return DIRS[kind] + {'boot': 'shoe_{}.rx3', 'glove': 'gkglove_{}.rx3', 'ball': 'ball_{}.rx3'}[kind].format(code)
 
 
 def texture_path(kind: str, code: int) -> str:
     if kind == 'eyes':
         return facefill.EYES_PATH.format(code)
+    if kind == 'hair':
+        return facefill.HAIR_PATHS['hair_textures'].format(code)
     return DIRS[kind] + {'boot': 'shoe_{}_0_textures.rx3', 'glove': 'gkglove_{}_textures.rx3',
                          'ball': 'ball_{}_textures.rx3'}[kind].format(code)
+
+
+def lod_path(code: int) -> str:
+    """The hair seen from afar."""
+    return facefill.HAIR_PATHS['hairlod'].format(code)
 
 
 def menu_path(ball: int) -> str:
@@ -105,6 +122,8 @@ def game_codes(files, kind: str) -> list[int]:
     """The codes the game has a mesh for (boots: also a texture file of design 0; eyes: their texture)."""
     if kind == 'eyes':  # the game's own: only codes its database field holds (a patch keeps faces' eyes there too)
         return [c for c in facefill.eyes_codes(files) if c in patchlimits.LIMITS['eyes'].patch_codes()]
+    if kind == 'hair':  # model and texture (the lod may be missing); only codes its database field holds
+        return sorted(c for c in genericparts.game_codes(files, 'hair') if c in patchlimits.LIMITS['hair'].patch_codes())
     found = set()
     for path in files.list(DIRS[kind]):
         m = FILE_NAME[kind].search(path)
@@ -115,8 +134,18 @@ def game_codes(files, kind: str) -> list[int]:
     return sorted(found)
 
 
+def file_codes(files, kind: str) -> set[int]:
+    """Every code the game has files of (eyes and hair: also the ones its database field cannot hold, e.g. hair 213:
+    a new item never takes them, its files would replace the game's)."""
+    if kind == 'eyes':
+        return set(facefill.eyes_codes(files))
+    if kind == 'hair':
+        return set(genericparts.game_codes(files, 'hair')) | set(facefill.hairlod_codes(files))
+    return set(game_codes(files, kind))
+
+
 def free_codes(files, kind: str, taken=()) -> list[int]:
-    used = set(game_codes(files, kind)) | set(taken)
+    used = file_codes(files, kind) | set(taken)
     return [c for c in CODES[kind] if c not in used]
 
 
@@ -143,6 +172,8 @@ def check_texture(kind: str, data: bytes) -> bytes:
         raise EquipmentError('equipment_texture_invalid', f'{type(e).__name__}: {e}') from e
     if kind == 'eyes' and not found:
         raise EquipmentError('equipment_texture_missing', 'eyes_cm')
+    if kind == 'hair' and 'hair_cm' in found and 'hair_coeff' not in found:  # the opacity: without it, no strands
+        raise EquipmentError('equipment_texture_missing', 'hair_coeff')
     missing = [n for n in TEXTURES[kind] if n not in found]
     if missing:
         raise EquipmentError('equipment_texture_missing', ', '.join(missing))
@@ -165,6 +196,8 @@ def check_mesh(kind: str, data: bytes) -> bytes:
     if not meshes or not {'p0', 'n0', 't0'} <= set(meshes[0]['attrs']):
         raise EquipmentError('equipment_mesh_invalid', 'no mesh')
     p = np.array(meshes[0]['attrs']['p0'])[:, :3]
+    if kind == 'hair' and not any('alpha' in (m.get('name') or '') for m in meshes):
+        raise EquipmentError('hair_mesh_not_hair', 'no alphaA / alphaB')
     if kind == 'ball':
         radius = float(np.abs(p).max())
         if not BALL_RADIUS[0] <= radius <= BALL_RADIUS[1]:

@@ -209,7 +209,7 @@ export interface CacheClearProgress {
 }
 
 /** what the lists' bulk delete takes */
-export type BulkKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | 'boot' | 'glove' | 'ball' | 'eyes'
+export type BulkKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | 'boot' | 'glove' | 'ball' | 'eyes' | 'hair'
 
 /** Where the running (or last) bulk delete is: items gone through and how each ended. */
 export interface BulkDeleteProgress {
@@ -827,6 +827,8 @@ export interface PreviewLook {
   scale: number
   /** with a face of a pack (or kept in the project): what the face URLs carry */
   query?: string
+  /** the version of the hair's files (the screen Hair: a hair whose files changed is loaded again) */
+  hair_version?: number
 }
 
 /** An advertising board: one the user created (is_new) or one of the game's (edited = its picture replaced). A
@@ -865,7 +867,7 @@ export interface AdboardBody {
 }
 
 /** Boots, goalkeeper gloves and balls (f14mod.equipment). */
-export type EquipmentKind = 'boot' | 'glove' | 'ball' | 'eyes'
+export type EquipmentKind = 'boot' | 'glove' | 'ball' | 'eyes' | 'hair'
 
 /** A boot, glove or ball: one the user created (is_new, its own code) or one of the game's (edited = a new name, files
  * or picture). Players wear one (their boot and glove), teams play with one (their ball). */
@@ -893,10 +895,14 @@ export interface Equipment extends EditForm, Dated {
   /** Players (boot, glove) or teams (ball) wearing it. */
   wearers: (Ref & { is_new: boolean })[]
   wearer_count: number
-  /** A limited kind (the eyes; backend f14mod.patchlimits): 'in' = goes in the patch (under patch_code), 'over' = left
-   * out by the patch's limit; null = not limited, hidden or without its files. */
+  /** A limited kind (the eyes, the hair; backend f14mod.patchlimits): 'in' = goes in the patch (under patch_code),
+   * 'over' = left out by the patch's limit; null = not limited, hidden or without its files. */
   patch: 'in' | 'over' | null
   patch_code: number | null
+  /** 'over' only: the game's item its wearers get if the build dialog says so */
+  substitute?: number | null
+  /** a hair without its hair seen from afar (the player is bald from afar) */
+  lod_missing?: boolean
 }
 
 /** How the items of a limited kind fit in the patch (backend f14mod.patchlimits.Fit). */
@@ -911,6 +917,10 @@ export interface PatchLimit {
   substitute: number | null
   /** Players wearing the items over the limit. */
   over_uses: number
+  /** What each item over the limit becomes ({code: the game's code}): the most used, or the closest one ('nearest',
+   * the hair) */
+  substitutes?: Record<string, number | null>
+  rule?: 'most_used' | 'nearest'
 }
 
 export interface EquipmentList {
@@ -932,6 +942,8 @@ export interface EquipmentBody {
 export interface EquipmentFiles {
   mesh?: string
   texture?: string
+  /** the hair seen from afar (hair only) */
+  lod?: string
   remove?: string[]
 }
 

@@ -3,7 +3,7 @@ import os
 import sqlite3
 
 from f14mod import genericparts
-from f14mod.project import Project
+from f14mod.project import SCHEMA_VERSION, Project
 
 
 def _schema_18_with_eyes(path: str) -> None:
@@ -31,7 +31,7 @@ def test_the_eyes_an_older_project_kept_become_items_of_their_own(tmp_path):
     con = sqlite3.connect(path)
     try:
         assert con.execute("SELECT COUNT(*) FROM generic_files WHERE part = 'eyes'").fetchone()[0] == 0
-        assert con.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()[0] == '19'
+        assert con.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()[0] == str(SCHEMA_VERSION)
     finally:
         con.close()
 

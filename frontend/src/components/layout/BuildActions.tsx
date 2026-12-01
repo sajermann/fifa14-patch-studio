@@ -12,11 +12,11 @@ import { issueLink, issueText } from '@/lib/issues'
 
 // The build dialog (new in this Studio: the Street Studio builds or refuses). Some errors can be got past for one
 // build: the backend gives them `params.action` (f14api.limits: '<kind>:substitute' = the items over the patch's
-// limit become the game's most used one). The user ticks the action; the build applies it and saves nothing. The
-// eyes are the first kind with one; a new kind only needs its texts (buildActions.<kind>.*) and its page here.
+// limit become the game's most used one, or each the game's closest one for the hair). The user ticks the action; the
+// build applies it and saves nothing. A new kind only needs its texts (buildActions.<kind>.*) and its page here.
 
 /** The page of each kind's items (the "see them" link of its action). */
-const KIND_PAGES: Record<string, string> = { eyes: '/eyes' }
+const KIND_PAGES: Record<string, string> = { eyes: '/eyes', hair: '/hair' }
 
 /** The build action an issue offers, or null (an error that must be fixed). */
 export function buildActionOf(issue: ProjectIssue): string | null {

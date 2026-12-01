@@ -8,7 +8,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import type { Equipment, EquipmentKind } from "@/api/types";
@@ -56,11 +56,33 @@ import { BackButton, useBack, useFrom } from "@/lib/back";
 import { toast } from "@/lib/notify";
 import { useToken } from "@/state/queries";
 import { ExportButton } from "@/components/common/ShareExport";
+import { MODEL_LOOK } from "@/components/team/KitPreview";
+
+// the hair is seen on the generic player of the kit preview (three.js only loads on that page)
+const KitPreview = lazy(() => import("@/components/team/KitPreview"));
+const NO_KIT = {
+  jersey: null,
+  shorts: null,
+  jerseyPrint: null,
+  shortsPrint: null,
+  collar: 0,
+  goalkeeper: false,
+};
+
+/** The files of each kind (the hair: its model, texture and the hair seen from afar, the last one optional). */
+const FILE_KINDS: Partial<Record<EquipmentKind, readonly ItemFile[]>> = {
+  glove: ["texture"],
+  eyes: ["texture"],
+  hair: ["mesh", "texture", "lod"],
+};
+type ItemFile = "mesh" | "texture" | "lod";
+const OPTIONAL: ItemFile[] = ["lod"];
 
 /** Files and picture chosen and not saved yet (base64), or a saved one to drop. */
 type Pending = {
   mesh?: string;
   texture?: string;
+  lod?: string;
   remove: string[];
   picture?: { data: string; url: string } | "remove";
 };
@@ -76,7 +98,7 @@ export function ListedNote({
   item: Pick<Equipment, "listed" | "is_new">;
 }) {
   const { t } = useI18n();
-  if (kind === "ball" || kind === "eyes") return null;
+  if (kind === "ball" || kind === "eyes" || kind === "hair") return null;
   if (!item.listed)
     return (
       <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
@@ -94,8 +116,8 @@ export function ListedNote({
   );
 }
 
-/** One boot, glove or ball (the Street Studio's BootEditPage / GloveEditPage / BallEditPage): its name and credits,
- * the pack's files, its picture and who wears it. A new item (its own code) or one of the game's (new files change it
+/** One boot, glove or ball (the Street Studio's BootEditPage / GloveEditPage / BallEditPage), or a generic eye or hair
+ * (new in this Studio: the same page): its name and credits, the pack's files, its picture and who wears it. A new item (its own code) or one of the game's (new files change it
  * for everyone using its code; restored by Restore). Saved as the other screens of this app (Save / Discard). */
 export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
   const { t } = useI18n();
@@ -155,6 +177,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
   const hasPending = !!(
     pending.mesh ||
     pending.texture ||
+    pending.lod ||
     pending.remove.length ||
     pending.picture
   );
@@ -168,10 +191,16 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
         credits: own(f.fields, "credits"),
         credits_url: text(f.fields, "credits_url") || null,
       });
-      if (pending.mesh || pending.texture || pending.remove.length)
+      if (
+        pending.mesh ||
+        pending.texture ||
+        pending.lod ||
+        pending.remove.length
+      )
         saved = await api.setEquipmentFiles(kind, code, {
           mesh: pending.mesh,
           texture: pending.texture,
+          lod: pending.lod,
           remove: pending.remove,
         });
       if (pending.picture === "remove")
@@ -220,7 +249,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
   const title = name.trim() || nameOf(data);
   const has = (file: string) =>
     !pending.remove.includes(file) && data.files.includes(file);
-  const pickFile = (file: "mesh" | "texture") => async (f: File) => {
+  const pickFile = (file: ItemFile) => async (f: File) => {
     try {
       const b64 = await readPicture(f);
       setPending((p) => ({
@@ -252,14 +281,20 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
     (pending.picture === "remove"
       ? null
       : equipmentPictureUrl(kind, code, data.picture ?? data.version));
-  const fileKinds =
-    TEXTURE_ONLY.includes(kind)
-      ? (["texture"] as const)
-      : (["mesh", "texture"] as const);
+  const fileKinds: readonly ItemFile[] =
+    FILE_KINDS[kind] ?? (["mesh", "texture"] as const);
   const sent =
     data.files.length > 0 &&
     data.files.some((f) => !pending.remove.includes(f));
-  const missing = isNew && fileKinds.some((f) => !has(f) && !pending[f]);
+  const missing =
+    isNew &&
+    fileKinds.some((f) => !OPTIONAL.includes(f) && !has(f) && !pending[f]);
+  // a hair without its hair seen from afar: the player is bald from afar (the game's own, when it has one, stays)
+  const lodMissing =
+    kind === "hair" &&
+    !has("lod") &&
+    !pending.lod &&
+    (isNew || !!data.lod_missing || pending.remove.includes("lod"));
 
   return (
     <div className="flex flex-col gap-4 xl:h-full">
@@ -277,7 +312,9 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
               </span>
               {!isNew && <OriginalBadge edited={data.edited} />}
               {hide.hidden && <OutOfPatchBadge alert />}
-              {data.patch === "over" && <OverLimitBadge />}
+              {data.patch === "over" && (
+                <OverLimitBadge substitute={data.substitute} />
+              )}
             </div>
             <EntryDates entry={data} />
           </div>
@@ -285,7 +322,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
         <div className="flex flex-col items-end justify-between">
           <div className="flex flex-wrap gap-2">
             <EditActions edited={!isNew && data.edited} entity={entity} />
-            {kind !== "eyes" && (
+            {kind !== "eyes" && kind !== "hair" && (
               <ExportButton kind={kind} id={code} dirty={entity.dirty} />
             )}
             {isNew && (
@@ -363,14 +400,16 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                 </p>
               </div>
               <ListedNote kind={kind} item={data} />
-              {(kind === "glove" || kind === "eyes") && (
+              {(kind === "glove" || kind === "eyes" || kind === "hair") && (
                 <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
                   <Info className="mt-0.5 size-3.5 shrink-0" />
                   <span>
                     {t(
                       kind === "glove"
                         ? "gloves.onlyGoalkeepersRule"
-                        : "eyes.onlyGenericHeadsRule",
+                        : kind === "eyes"
+                          ? "eyes.onlyGenericHeadsRule"
+                          : "hair.onlyGenericHeadsRule",
                     )}
                   </span>
                 </p>
@@ -407,6 +446,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                       ...p,
                       mesh: undefined,
                       texture: undefined,
+                      lod: undefined,
                       remove: [...data.files],
                     }))
                   }
@@ -422,7 +462,13 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                   {t("equipment.missingFilesWarning")}
                 </p>
               )}
-              {(pending.mesh || pending.texture) && (
+              {lodMissing && !missing && (
+                <p className="flex items-start gap-1.5 text-sm text-amber-600 dark:text-amber-400">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <span>{t("hair.lodMissingWarning")}</span>
+                </p>
+              )}
+              {(pending.mesh || pending.texture || pending.lod) && (
                 <p className="text-xs text-amber-600 dark:text-amber-400">
                   {t("equipment.filesPending")}
                 </p>
@@ -472,7 +518,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                               to={
                                 kind === "ball"
                                   ? `/teams/${w.id}`
-                                  : kind === "eyes"
+                                  : kind === "eyes" || kind === "hair"
                                     ? `/players/${w.id}?tab=look`
                                     : `/players/${w.id}?tab=accessories`
                               }
@@ -575,7 +621,25 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
           </Section>
           <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card xl:min-h-64 xl:flex-1">
             <div className="aspect-[4/3] max-h-[50vh] w-full bg-gradient-to-b from-muted to-background xl:aspect-auto xl:max-h-none xl:min-h-0 xl:flex-1">
-              {kind === "eyes" ? (
+              {kind === "hair" ? (
+                missing && !data.files.length ? (
+                  <div className="flex size-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
+                    {k("previewNeedsFiles")}
+                  </div>
+                ) : (
+                  <Suspense fallback={null}>
+                    <KitPreview
+                      kit={NO_KIT}
+                      look={{
+                        ...MODEL_LOOK,
+                        hair: code,
+                        hair_version: data.version,
+                      }}
+                      initialView="face"
+                    />
+                  </Suspense>
+                )
+              ) : kind === "eyes" ? (
                 <TexturePreview
                   kind={kind}
                   code={code}

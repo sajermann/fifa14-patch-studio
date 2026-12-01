@@ -277,7 +277,9 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
                   </Link>
                   {!e.is_new && <OriginalBadge edited={e.edited} />}
                   {e.hidden && <OutOfPatchBadge />}
-                  {e.patch === "over" && <OverLimitBadge />}
+                  {e.patch === "over" && (
+                    <OverLimitBadge substitute={e.substitute} />
+                  )}
                 </span>
               </TableCell>
               <TableCell className="max-w-48 truncate text-right text-muted-foreground">

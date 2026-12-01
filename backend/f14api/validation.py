@@ -247,6 +247,9 @@ def _boards_and_equipment(con, out, hidden, created):
             missing = [n for n in EQUIPMENT_NEEDS[kind] if n not in files.get((kind, oid), set())]
             if missing:
                 out.append(_issue('equipment_without_files', 'warning', kind, oid, 'files', count=len(missing)))
+            elif kind == 'hair' and 'lod' not in files.get((kind, oid), set()):
+                # the hair seen from afar is optional: without it the player is bald from afar
+                out.append(_issue('hair_without_lod', 'warning', kind, oid, 'files'))
 
 
 def _league_links(con, out):

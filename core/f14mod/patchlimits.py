@@ -1,15 +1,17 @@
 """What the patch can hold of the items the project may keep more of than the game's database stores.
 
-The project keeps as many items of a limited kind as the user wants (generic eyes today; boots next), each under a
-code of the project (any number up to PROJECT_MAX). The game's database field that points at them is small (the eyes'
-`eyecolorcode`: 1-8), so the patch can only hold the items that fit in the codes the game does not use itself.
+The project keeps as many items of a limited kind as the user wants (generic eyes and hair today; boots next), each
+under a code of the project (any number up to PROJECT_MAX). The game's database field that points at them is small (the
+eyes' `eyecolorcode`: 1-8; the hair's `hairtypecode`: 0-127, of which the game itself uses 122), so the patch can only
+hold the items that fit in the codes the game does not use itself.
 
 Each build fits the visible items into those codes (`fit`):
   - the most used items go in (who uses them: `uses`), each under a code the field holds (its own code when it is
     free there), and their wearers get that code in the patch;
   - the rest are over the limit: the build refuses them, unless the user picks the build action SUBSTITUTE for that
-    kind, which gives their wearers the game's own most used item for that build only (nothing is saved: the
-    player keeps his item in the project);
+    kind, which gives their wearers a game's own item for that build only (nothing is saved: the player keeps his
+    item in the project): the game's most used one, or, for a kind whose Limit says `nearest` (the hair), the game's
+    item that looks closest to each one left out (Fit.substitutes; the most used when it cannot tell);
   - wearers of an item of the project left out of the patch (hidden, or still without its files) get the substitute
     too; a code nobody keeps stays as it is (the build's own checks say so).
 `FittedProject` is the project as the builder reads it with a fit applied (codes rewritten in the saved fields, the
@@ -30,14 +32,17 @@ class Limit:
     column: str  # the field of `owner` holding the item's code
     low: int  # the codes the game's database field holds
     high: int
-    fill_key: str | None = None  # a real face's fill (facefill) may point at one too: rewritten the same way
+    fill_keys: tuple[str, ...] = ()  # the keys of a real face's fill (facefill) that may point at one too: rewritten
+    # the same way
+    nearest: bool = False  # SUBSTITUTE gives each item left out the game's closest one (fit's `nearest`)
 
     def patch_codes(self) -> range:
         return range(self.low, self.high + 1)
 
 
 LIMITS: dict[str, Limit] = {
-    'eyes': Limit('eyes', 'player', 'eyecolorcode', 1, 8, fill_key='eyes'),
+    'eyes': Limit('eyes', 'player', 'eyecolorcode', 1, 8, fill_keys=('eyes',)),
+    'hair': Limit('hair', 'player', 'hairtypecode', 1, 127, fill_keys=('hair', 'hairlod'), nearest=True),
 }
 
 
@@ -51,11 +56,19 @@ class Fit:
     substitute: int | None = None  # the game's most used code
     game: frozenset = frozenset()  # the game's own codes (never rewritten)
     known: frozenset = frozenset()  # every item code of the project (visible or not)
+    substitutes: dict[int, int] = field(default_factory=dict)  # item code -> the game's closest (a `nearest` limit)
+    nearest: bool = False  # the limit's rule (Limit.nearest)
+
+    def substitute_of(self, code: int) -> int | None:
+        """The game's item that takes the place of an item left out of the patch."""
+        return self.substitutes.get(code, self.substitute)
 
     def as_dict(self, uses: dict[int, int] | None = None) -> dict:
         uses = uses or {}
         return {'kind': self.kind, 'capacity': self.capacity, 'fits': sorted(self.codes), 'over': list(self.over),
-                'substitute': self.substitute, 'over_uses': sum(uses.get(c, 0) for c in self.over)}
+                'substitute': self.substitute, 'over_uses': sum(uses.get(c, 0) for c in self.over),
+                'substitutes': {str(c): self.substitute_of(c) for c in self.over},
+                'rule': 'nearest' if self.nearest else 'most_used'}
 
     def mapping(self, substitute: bool) -> dict[int, int] | None:
         """{project code: patch code} for one build; None when items are over the limit and the user did not pick
@@ -63,8 +76,7 @@ class Fit:
         if self.over and not substitute:
             return None
         out = dict(self.codes)
-        if self.substitute is not None:
-            out.update((c, self.substitute) for c in self.over)
+        out.update((c, self.substitute_of(c)) for c in self.over if self.substitute_of(c) is not None)
         return out
 
     def patch_code(self, code, mapping: dict[int, int]):
@@ -74,15 +86,16 @@ class Fit:
             return code
         if code in mapping:
             return mapping[code]
-        if code in self.known and self.substitute is not None:
-            return self.substitute
+        if code in self.known and self.substitute_of(code) is not None:
+            return self.substitute_of(code)
         return code
 
 
-def fit(limit: Limit, game_codes, items, uses: dict[int, int], known=()) -> Fit:
+def fit(limit: Limit, game_codes, items, uses: dict[int, int], known=(), nearest=None) -> Fit:
     """The fit of the visible items (their codes) of `limit`'s kind. game_codes: the codes the game has its own
     item of; uses: {code: how many wear it} (the game's codes too: the substitute is the most used of those);
-    known: every item code of the project (the hidden ones too)."""
+    known: every item code of the project (the hidden ones too); nearest(code) -> the game's code that looks
+    closest to that item, or None (a `nearest` limit: asked for every item left out)."""
     game = frozenset(game_codes)
     free = [c for c in limit.patch_codes() if c not in game]
     ranked = sorted(dict.fromkeys(items), key=lambda c: (-uses.get(c, 0), c))
@@ -93,7 +106,14 @@ def fit(limit: Limit, game_codes, items, uses: dict[int, int], known=()) -> Fit:
         if c not in codes:
             codes[c] = next(left)
     substitute = min(game, key=lambda c: (-uses.get(c, 0), c)) if game else None
-    return Fit(limit.kind, len(free), codes, over, substitute, game, frozenset(known) | frozenset(items))
+    known = frozenset(known) | frozenset(items)
+    substitutes = {}
+    if limit.nearest and nearest is not None:
+        for c in sorted(known - set(codes) - game):
+            found = nearest(c)
+            if found is not None and found in game:
+                substitutes[c] = found
+    return Fit(limit.kind, len(free), codes, over, substitute, game, known, substitutes, limit.nearest)
 
 
 class FittedProject:
@@ -118,12 +138,13 @@ class FittedProject:
                 code = f.patch_code(out[limit.column], mapping)
                 if code != out[limit.column]:
                     out = {**out, limit.column: code}
-            face = out.get('face')
-            if limit.fill_key and isinstance(face, dict) and limit.fill_key in (face.get('fill') or {}):
-                old = face['fill'][limit.fill_key]
-                code = f.patch_code(old, mapping)
-                if code != old:
-                    out = {**out, 'face': {**face, 'fill': {**face['fill'], limit.fill_key: code}}}
+            for key in limit.fill_keys:
+                face = out.get('face')
+                if isinstance(face, dict) and key in (face.get('fill') or {}):
+                    old = face['fill'][key]
+                    code = f.patch_code(old, mapping)
+                    if code != old:
+                        out = {**out, 'face': {**face, 'fill': {**face['fill'], key: code}}}
         return out
 
     def fields(self, kind: str, oid: int) -> dict:

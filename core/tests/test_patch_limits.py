@@ -26,7 +26,7 @@ def test_an_item_whose_code_the_field_holds_keeps_it():
 
 
 def test_raising_the_limit_is_enough_to_let_more_in():
-    wide = patchlimits.Limit('eyes', 'player', 'eyecolorcode', 1, 100, fill_key='eyes')
+    wide = patchlimits.Limit('eyes', 'player', 'eyecolorcode', 1, 100, fill_keys=('eyes',))
     f = patchlimits.fit(wide, range(1, 8), range(9, 50), {})
     assert not f.over and len(f.codes) == 41
 

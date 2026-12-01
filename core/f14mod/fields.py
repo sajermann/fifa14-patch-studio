@@ -81,8 +81,11 @@ PLAYER = [
     *_ratings(['jumping', 'stamina', 'strength', 'aggression'], 'physical'),
     *_ratings(['gkdiving', 'gkhandling', 'gkkicking', 'gkpositioning', 'gkreflexes'], 'goalkeeping'),
     # generic head (headclasscode 1): the game builds it from these codes
-    # (the ranges are the bits of the game's database: hair files above 127, e.g. hair_213, cannot be stored)
-    *_codes([('headtypecode', 0, 8191), ('hairtypecode', 0, 127), ('haircolorcode', 0, 15),
+    # (the ranges are the bits of the game's database: hair files above 127, e.g. hair_213, cannot be stored; the
+    # generic hair takes any code of the project's: f14mod.patchlimits fits it into the field's bits, 0 = bald)
+    *_codes([('headtypecode', 0, 8191)], 'look'),
+    FieldSpec('hairtypecode', 'look', 'code', 0, patchlimits.PROJECT_MAX),
+    *_codes([('haircolorcode', 0, 15),
              ('facialhairtypecode', 0, 31), ('facialhaircolorcode', 0, 15), ('eyebrowcode', 0, 3),
              ('sideburnscode', 0, 3)], 'look'),
     # the generic eyes: any code of the project's (f14mod.patchlimits: only the patch is limited to the field's bits)

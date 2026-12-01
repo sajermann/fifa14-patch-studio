@@ -208,7 +208,7 @@ def _picture_slot(r: dict) -> str | None:
 def _tree(con, bundle: share.Bundle, ids: dict | None, generic: dict[str, list[dict]] | None = None,
           progress=None) -> dict:
     """{nodes: {key: node}, roots: [keys]} as the screen draws it. generic: what the import does with each player's
-    generic eyes (share.generic_preview: node['generic'], shown under the player; it comes in with him).
+    generic eyes and hair (share.generic_preview: node['generic'], shown under the player; they come in with him).
     progress(done, total, name): the records gone through (the names of the game's items are looked up)."""
     children = share.children(bundle)
     nodes = {}
@@ -339,13 +339,14 @@ def _inspect_file(token: str, path: str, steps: _InspectSteps) -> dict:
 
 
 def _generic_preview(bundle: share.Bundle, progress=None) -> dict[str, list[dict]]:
-    """What the import will do with the generic eyes of the package's players (share.generic_preview); {} when the
-    game is not ready."""
+    """What the import will do with the generic eyes and hair of the package's players (share.generic_preview); {}
+    when the game is not ready."""
     if game.state != 'ready':
         return {}
     files = game.files()
     codes = {part: genericparts.game_codes(files, part) for part in genericparts.FIELD}
-    return share.generic_preview(bundle, project().generic_kept(), files, codes, progress=progress)
+    return share.generic_preview(bundle, project().generic_kept(), files, codes, parts=tuple(genericparts.FIELD),
+                                 progress=progress)
 
 
 class ApplyBody(BaseModel):

@@ -19,8 +19,8 @@ import { Button } from "@/components/ui/button";
 import { useI18n, type MessageKey } from "@/i18n";
 import { useFrom } from "@/lib/back";
 
-/** The kinds a player or team picks here (the generic eyes are picked on the player's Look tab). */
-type WornKind = Exclude<EquipmentKind, "eyes">;
+/** The kinds a player or team picks here (the generic eyes and hair are picked on the player's Look tab). */
+type WornKind = Exclude<EquipmentKind, "eyes" | "hair">;
 
 const FIELD: Record<WornKind, string> = {
   boot: "shoetypecode",

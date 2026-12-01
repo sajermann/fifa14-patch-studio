@@ -21,7 +21,7 @@ type Loaded = {
 
 /** The Street Studio's views: camera offset from what it looks at (meters), and the zoom limits. */
 const VIEWS: Record<
-  Exclude<EquipmentKind, "eyes">,
+  Exclude<EquipmentKind, "eyes" | "hair">,
   { offset: [number, number, number]; near: number; min: number; max: number }
 > = {
   boot: { offset: [0.62, 0.22, 0.58], near: 0.02, min: 0.2, max: 2.5 },
@@ -103,7 +103,7 @@ export function EquipmentPreview({
       </div>
     );
   const { target } = item.loaded;
-  const view = VIEWS[kind as Exclude<EquipmentKind, "eyes">];
+  const view = VIEWS[kind as Exclude<EquipmentKind, "eyes" | "hair">];
   return (
     <Canvas
       flat

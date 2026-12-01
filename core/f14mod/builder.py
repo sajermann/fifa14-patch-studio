@@ -34,7 +34,7 @@ from . import (adboards, bh, buildcache, crowd, equipment, facefill, faceconv, f
 from .big import BigArchive, normalize, rebuild
 from .dbedit import Database, LanguageStrings, Table
 from .gamefs import DATABASE, GameFiles
-from .project import (ADBOARD_PICTURE, DEFAULT_LANG, EQUIPMENT_KINDS, EQUIPMENT_PICTURE, EYES, MENU_ANIMATED,
+from .project import (ADBOARD_PICTURE, DEFAULT_LANG, EQUIPMENT_KINDS, EQUIPMENT_PICTURE, GENERIC_ITEMS, MENU_ANIMATED,
                       MENU_KIND, MENU_PAGE, MENU_PICTURE, UI_ID, UI_KIND, Project)
 
 LOCALE = 'data/loc/locale.big'
@@ -1584,9 +1584,9 @@ def write_equipment_rows(db: Database, project: Project) -> dict:
 
 
 def write_generic(project: Project, builder: 'PatchBuilder') -> int:
-    """The project's generic eyes (items of kind EYES: new codes and the game's given a new file) and the hair a
-    package brought that the game lacks (f14mod.genericparts), at the game's generic paths (a patch of the source game
-    adds them the same way); how many files."""
+    """The project's generic eyes and hair (items of their kinds, project.GENERIC_ITEMS: new codes and the game's given
+    new files; f14mod.genericparts), at the game's generic paths (a patch of the source game adds them the same way);
+    how many files."""
     found = genericparts.game_paths(project.generic_files())
     for path, data in found.items():
         builder.put(path, data)
@@ -1599,7 +1599,7 @@ def write_equipment(files: GameFiles, project: Project, builder: 'PatchBuilder')
     done = {}
     game_gloves = set(equipment.game_codes(files, 'glove'))
     for kind in EQUIPMENT_KINDS:
-        if kind == EYES:  # written with the other generic parts (write_generic)
+        if kind in GENERIC_ITEMS:  # the generic eyes and hair: written with the other generic parts (write_generic)
             continue
         created = set(project.created(kind))
         for code in sorted(created | set(project.edited(kind))):
@@ -1688,13 +1688,32 @@ def limit_fits(files: GameFiles, project: Project, uses: dict[str, dict[int, int
             counted = {}
             for values in project.all_fields(limit.owner).values():
                 face = values.get('face') if isinstance(values.get('face'), dict) else {}
-                code = (face.get('fill') or {}).get(limit.fill_key) if face.get('source') == 'pack'                     else values.get(limit.column)
+                fill = face.get('fill') or {}
+                code = next((fill[k] for k in limit.fill_keys if k in fill), None) if face.get('source') == 'pack'                     else values.get(limit.column)
                 if isinstance(code, int):
                     counted[code] = counted.get(code, 0) + 1
         kept = visible.generic_files((name,)).get(name) or {}
         items = [c for c in visible.created(name) if c in kept]
-        out[name] = patchlimits.fit(limit, equipment.game_codes(files, name), items, counted, project.created(name))
+        game = equipment.game_codes(files, name)
+        nearest = _nearest(files, project, name, game) if limit.nearest else None
+        out[name] = patchlimits.fit(limit, game, items, counted, project.created(name), nearest)
     return out
+
+
+def _nearest(files: GameFiles, project: Project, part: str, game: list[int]):
+    """nearest(code) -> the game's item of `part` that looks closest to the project's item `code` (genericparts.
+    nearest; the game's files are read once, when first asked), or None (an item without its files)."""
+    kept = project.generic_files((part,)).get(part) or {}
+    scored = {}
+
+    def find(code: int):
+        data = kept.get(code)
+        if not data or not genericparts.whole(part, data):
+            return None
+        if not scored:
+            scored['files'] = genericparts.Measured(files, part, game)
+        return scored['files'].nearest(data)
+    return find
 
 
 def build(files: GameFiles, project: Project, out_dir: str, progress=None, worker_count: int | None = None,

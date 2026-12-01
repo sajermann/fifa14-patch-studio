@@ -96,6 +96,10 @@ Schema 19 (30/11/2026): the generic eyes become items of their own, like the boo
 `created` + `equipment_files` name 'texture'; the screen Eyes lists, edits, hides and deletes them). The eyes an older
 project kept in `generic_files` (part 'eyes') move there when it opens (the same files); hair and number fonts stay in
 `generic_files`.
+Schema 20 (01/12/2026): the generic hair becomes items of its own the same way (kind 'hair': `equipment_files` names
+'mesh' = hair_<code>_1_0, 'texture' = hair_<code>_1_textures, 'lod' = hairlod_<code>_1_0, the last one optional; the
+screen Hair lists, edits, hides and deletes them). The hair an older project kept in `generic_files` (part 'hair')
+moves there when it opens (the same files); the number fonts stay in `generic_files`.
 The other pictures of the interface (f14mod.interface: backgrounds, menu items of the other screens) are kept the same
 way, as kind UI_KIND (id UI_ID), pictures only, slot = the game path; no table changes.
 """
@@ -107,15 +111,19 @@ import time
 from . import fifa14, formation as formations
 from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, FACES, GENERIC, PICTURES, STADIUMS, FileStore
 
-SCHEMA_VERSION = 19  # 19: the generic eyes are items of kind 'eyes' (equipment_files)
+SCHEMA_VERSION = 20  # 20: the generic hair are items of kind 'hair' (equipment_files)
 FILES_SUFFIX = '_files'  # project.sqlite keeps its files in project_files/ (f14mod.filestore)
 DEFAULT_LANG = '*'
-KINDS = ('team', 'league', 'player', 'country', 'stadium', 'adboard', 'boot', 'glove', 'ball', 'formation', 'eyes')
-EQUIPMENT_KINDS = ('boot', 'glove', 'ball', 'eyes')
+KINDS = ('team', 'league', 'player', 'country', 'stadium', 'adboard', 'boot', 'glove', 'ball', 'formation', 'eyes',
+         'hair')
+EQUIPMENT_KINDS = ('boot', 'glove', 'ball', 'eyes', 'hair')
 # the pack files a created item needs before it enters the patch (every glove wears the game's one glove mesh)
 EQUIPMENT_NEEDS = {'boot': ('mesh', 'texture'), 'glove': ('texture',), 'ball': ('mesh', 'texture'),
-                   'eyes': ('texture',)}
+                   'eyes': ('texture',), 'hair': ('mesh', 'texture')}  # hair: its 'lod' is optional (bald from afar)
 EYES = 'eyes'  # the generic eyes: an equipment kind (its file 'texture') and genericparts' part of the same name
+HAIR = 'hair'  # the generic hair: an equipment kind (files 'mesh', 'texture', 'lod') and genericparts' part
+# the generic parts kept as items of the equipment kind of the same name: {kind: {item's file: genericparts' kind}}
+GENERIC_ITEMS = {EYES: {'texture': 'eyes'}, HAIR: {'mesh': 'hair', 'texture': 'hair_textures', 'lod': 'hairlod'}}
 NAME_TABLES = {'team': ('team_names', 'team_id'), 'league': ('league_names', 'league_id'),
                'country': ('country_names', 'country_id'), 'stadium': ('stadium_names', 'stadium_id')}
 
@@ -305,17 +313,19 @@ def _dated(method):
     return wrapper
 
 
-def _absorb_generic_eyes(con: sqlite3.Connection, now: int) -> None:
-    """Schema 18 kept the generic eyes a package brought in generic_files (part 'eyes', name 'eyes'): each becomes a
-    created item of kind EYES with the same file (its texture)."""
-    rows = con.execute('SELECT code, file, size, digest FROM generic_files WHERE part = ? AND name = ?',
-                       (EYES, EYES)).fetchall()
-    for code, rel, size, dig in rows:
-        con.execute('INSERT OR IGNORE INTO created VALUES (?, ?, ?)', (EYES, code, now))
-        con.execute('INSERT OR IGNORE INTO dates VALUES (?, ?, ?, ?)', (EYES, code, now, now))
+def _absorb_generic(con: sqlite3.Connection, part: str, now: int) -> None:
+    """Schemas 18 and 19 kept the generic eyes (18) and hair (18, 19) a package brought in generic_files: each becomes
+    a created item of the kind of the same name with the same files (GENERIC_ITEMS)."""
+    names = {kind: name for name, kind in GENERIC_ITEMS[part].items()}
+    rows = con.execute('SELECT code, name, file, size, digest FROM generic_files WHERE part = ?', (part,)).fetchall()
+    for code, kind, rel, size, dig in rows:
+        if kind not in names:
+            continue
+        con.execute('INSERT OR IGNORE INTO created VALUES (?, ?, ?)', (part, code, now))
+        con.execute('INSERT OR IGNORE INTO dates VALUES (?, ?, ?, ?)', (part, code, now, now))
         con.execute('INSERT OR REPLACE INTO equipment_files (kind, id, name, file, size, digest) '
-                    'VALUES (?, ?, ?, ?, ?, ?)', (EYES, code, 'texture', rel, size, dig))
-    con.execute('DELETE FROM generic_files WHERE part = ?', (EYES,))
+                    'VALUES (?, ?, ?, ?, ?, ?)', (part, code, names[kind], rel, size, dig))
+    con.execute('DELETE FROM generic_files WHERE part = ?', (part,))
 
 
 class Project:
@@ -358,7 +368,9 @@ class Project:
             if found and row and int(row[0]) < 17:  # a formation drawing kept on a team becomes a formation
                 _absorb_formation_shapes(con, int(time.time()))
             if found and row and int(row[0]) < 19:  # the generic eyes a package brought become items of their own
-                _absorb_generic_eyes(con, int(time.time()))
+                _absorb_generic(con, EYES, int(time.time()))
+            if found and row and int(row[0]) < 20:  # the generic hair too
+                _absorb_generic(con, HAIR, int(time.time()))
             if not row or row[0] != str(SCHEMA_VERSION):  # opening an up-to-date project never writes to it (the
                 # patch's "up to date" compares the file: f14api.patch_info)
                 con.execute("INSERT OR REPLACE INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
@@ -1402,38 +1414,46 @@ class Project:
 
     def generic_kept(self, con: sqlite3.Connection | None = None) -> dict[str, dict[int, str]]:
         """{part: {code: digest of the part}} of the generic parts the project keeps (only the parts the game takes new
-        codes of: a hair kept by an older import stays out of the patch, f14mod.genericparts). Eyes: the created
-        items of kind EYES that have their texture (hidden ones too: the same eyes imported again find them)."""
-        from .genericparts import digest
+        codes of, f14mod.genericparts). Eyes and hair: the created items of their kind (GENERIC_ITEMS) that have the
+        files the part needs (hidden ones too: the same part imported again finds them)."""
+        from .genericparts import digest, whole
         own = con is None
         con = con or self.connect()
         try:
             out: dict[str, dict[int, str]] = {}
             for part, code, mark in con.execute('SELECT DISTINCT part, code, part_digest FROM generic_files'):
-                out.setdefault(part, {})[code] = mark
-            for code, rel in con.execute(
-                    "SELECT f.id, f.file FROM equipment_files f JOIN created c ON c.kind = f.kind AND c.id = f.id "
-                    "WHERE f.kind = ? AND f.name = 'texture'", (EYES,)).fetchall():
-                data = self.file_bytes(rel)
-                if data is not None:
-                    out.setdefault(EYES, {})[code] = digest(EYES, {EYES: data})
+                if part not in GENERIC_ITEMS:
+                    out.setdefault(part, {})[code] = mark
+            for part, names in GENERIC_ITEMS.items():
+                found: dict[int, dict[str, bytes]] = {}
+                for code, name, rel in con.execute(
+                        'SELECT f.id, f.name, f.file FROM equipment_files f JOIN created c ON c.kind = f.kind '
+                        'AND c.id = f.id WHERE f.kind = ?', (part,)).fetchall():
+                    data = self.file_bytes(rel) if name in names else None
+                    if data is not None:
+                        found.setdefault(code, {})[names[name]] = data
+                for code, files in found.items():
+                    if whole(part, files):
+                        out.setdefault(part, {})[code] = digest(part, files)
             return out
         finally:
             if own:
                 con.close()
 
     def keep_generic(self, con: sqlite3.Connection, part: str, code: int, files: dict[str, bytes], mark: str) -> None:
-        """Keeps a generic part under a code (inside the caller's transaction: share.apply). Eyes become a created item
-        of kind EYES (named after its code, dated now)."""
-        if part == EYES:
-            rel, size, dig = self.files.put(EQUIPMENT_FOLDERS[EYES], files[EYES], '.rx3')
-            old = [r[0] for r in con.execute('SELECT file FROM equipment_files WHERE kind = ? AND id = ?', (EYES, code))]
+        """Keeps a generic part under a code (inside the caller's transaction: share.apply). Eyes and hair become a
+        created item of their kind (GENERIC_ITEMS; named after its code, dated now)."""
+        if part in GENERIC_ITEMS:
+            old = [r[0] for r in con.execute('SELECT file FROM equipment_files WHERE kind = ? AND id = ?', (part, code))]
             now = self.now()
-            con.execute('INSERT OR IGNORE INTO created VALUES (?, ?, ?)', (EYES, code, now))
-            con.execute('INSERT OR REPLACE INTO dates VALUES (?, ?, ?, ?)', (EYES, code, now, now))
-            con.execute('DELETE FROM equipment_files WHERE kind = ? AND id = ?', (EYES, code))
-            con.execute('INSERT INTO equipment_files (kind, id, name, file, size, digest) VALUES (?, ?, ?, ?, ?, ?)',
-                        (EYES, code, 'texture', rel, size, dig))
+            con.execute('INSERT OR IGNORE INTO created VALUES (?, ?, ?)', (part, code, now))
+            con.execute('INSERT OR REPLACE INTO dates VALUES (?, ?, ?, ?)', (part, code, now, now))
+            con.execute('DELETE FROM equipment_files WHERE kind = ? AND id = ?', (part, code))
+            for name, kind in GENERIC_ITEMS[part].items():
+                if files.get(kind):
+                    rel, size, dig = self.files.put(EQUIPMENT_FOLDERS[part], files[kind], '.rx3')
+                    con.execute('INSERT INTO equipment_files (kind, id, name, file, size, digest) '
+                                'VALUES (?, ?, ?, ?, ?, ?)', (part, code, name, rel, size, dig))
             self.files.release(con, old)
             return
         old = [r[0] for r in con.execute('SELECT file FROM generic_files WHERE part = ? AND code = ?', (part, code))]
@@ -1443,6 +1463,24 @@ class Project:
             con.execute('INSERT INTO generic_files (part, code, name, file, size, digest, part_digest) '
                         'VALUES (?, ?, ?, ?, ?, ?, ?)', (part, code, name, rel, size, dig, mark))
         self.files.release(con, old)
+
+    def complete_generic(self, con: sqlite3.Connection, part: str, code: int, files: dict[str, bytes]) -> bool:
+        """Adds to the project's item of a generic part (GENERIC_ITEMS) the files it lacks that an import brings (the
+        hair seen from afar a first package lacked); the files it has stay. Inside the caller's transaction; whether
+        something was added."""
+        if part not in GENERIC_ITEMS:
+            return False
+        have = {r[0] for r in con.execute('SELECT name FROM equipment_files WHERE kind = ? AND id = ?', (part, code))}
+        added = False
+        for name, kind in GENERIC_ITEMS[part].items():
+            if name not in have and files.get(kind):
+                rel, size, dig = self.files.put(EQUIPMENT_FOLDERS[part], files[kind], '.rx3')
+                con.execute('INSERT INTO equipment_files (kind, id, name, file, size, digest) VALUES (?, ?, ?, ?, ?, ?)',
+                            (part, code, name, rel, size, dig))
+                added = True
+        if added:
+            con.execute('UPDATE dates SET updated_at = ? WHERE kind = ? AND id = ?', (self.now(), part, code))
+        return added
 
     def keep_kit_number(self, con: sqlite3.Connection, font: int, color: int, data: bytes, mark: str) -> None:
         """Keeps one number font file (font, color) a package brought (f14mod.kitnumberfonts; inside the caller's
@@ -1482,16 +1520,24 @@ class Project:
         return self.file_bytes(row[0]) if row else None
 
     def generic_files(self, parts: tuple[str, ...] | None = None) -> dict[str, dict[int, dict[str, bytes]]]:
-        """{part: {code: {kind: bytes}}} of the generic parts the project keeps (only `parts`, when given). Eyes: the
-        texture of every item of kind EYES that has one (created or one of the game's codes given a new file)."""
+        """{part: {code: {kind: bytes}}} of the generic parts the project keeps (only `parts`, when given). Eyes and
+        hair: the files of every item of their kind (GENERIC_ITEMS; created or one of the game's codes given new
+        files)."""
         con = self.connect()
         try:
-            rows = con.execute('SELECT part, code, name, file FROM generic_files' +
-                               (f' WHERE part IN ({", ".join("?" * len(parts))})' if parts else ''),
-                               tuple(parts or ())).fetchall()
-            if not parts or EYES in parts:
-                rows += [(EYES, oid, EYES, rel) for oid, rel in con.execute(
-                    "SELECT id, file FROM equipment_files WHERE kind = ? AND name = 'texture'", (EYES,))]
+            rows = [tuple(r) for r in con.execute('SELECT part, code, name, file FROM generic_files' +
+                                                  (f' WHERE part IN ({", ".join("?" * len(parts))})' if parts else ''),
+                                                  tuple(parts or ())).fetchall() if r[0] not in GENERIC_ITEMS]
+            for part, names in GENERIC_ITEMS.items():
+                if not parts or part in parts:
+                    found = con.execute('SELECT id, name, file FROM equipment_files WHERE kind = ?', (part,)).fetchall()
+                    created = {r[0] for r in con.execute('SELECT id FROM created WHERE kind = ?', (part,))}
+                    has: dict[int, set[str]] = {}
+                    for oid, name, _ in found:
+                        has.setdefault(oid, set()).add(name)
+                    # a created item still without the files it needs stays out (a game's code: only what is new)
+                    rows += [(part, oid, names[name], rel) for oid, name, rel in found if name in names and
+                             (oid not in created or set(EQUIPMENT_NEEDS[part]) <= has[oid])]
         finally:
             con.close()
         out: dict[str, dict[int, dict[str, bytes]]] = {}
@@ -1507,8 +1553,9 @@ class Project:
         try:
             rows = con.execute('SELECT part, code, name, digest FROM generic_files' +
                                ' ORDER BY part, code, name').fetchall()
-            rows += con.execute("SELECT kind, id, name, digest FROM equipment_files WHERE kind = ? ORDER BY id",
-                                (EYES,)).fetchall()
+            rows += con.execute('SELECT kind, id, name, digest FROM equipment_files WHERE kind IN '
+                                f"({', '.join('?' * len(GENERIC_ITEMS))}) ORDER BY kind, id, name",
+                                tuple(GENERIC_ITEMS)).fetchall()
         finally:
             con.close()
         return '|'.join(f'{a}:{b}:{c}:{d}' for a, b, c, d in rows)
@@ -1642,8 +1689,9 @@ class VisibleProject:
 
     def generic_files(self, parts: tuple[str, ...] | None = None) -> dict[str, dict[int, dict[str, bytes]]]:
         out = self._project.generic_files(parts)
-        if EYES in out:
-            out[EYES] = {c: v for c, v in out[EYES].items() if not self._out(EYES, c)}
+        for part in GENERIC_ITEMS:
+            if part in out:
+                out[part] = {c: v for c, v in out[part].items() if not self._out(part, c)}
         return out
 
     def formations(self) -> dict[int, dict]:

@@ -5,18 +5,21 @@ and his hair hair/hair_<hairtypecode>_1_0 + hair_<hairtypecode>_1_textures (+ ha
 from afar). A patch may add codes of its own (a new eye color 8, a new hair 123); a player exported from it keeps that
 code, and a game without the file shows the eyes checkered and the player bald.
 
-Two patches may add the same code with different files, so a file is known by its content, never by its code (eyes:
-by the picture of the texture, so the same eyes saved again by another tool are still the same):
+Two patches may add the same code with different files, so a file is known by its content, never by its code (a
+texture by its pictures, so the same part saved again by another tool is still the same; hair: its model and texture
+only, the hair seen from afar is an extra a patch may lack: kept when it comes, completed when the project's lacked it):
   - the game already has the code: the player uses the game's file (the code stays; the game's codes are never
-    replaced, a project has few free codes); eyes only when they look the same as the game's (a patch that redrew
-    the game's eyes 3 brings other eyes: they go on as below);
+    replaced, a project has few free codes), only when it looks the same as the game's (a patch that redrew the
+    game's eyes 3 or hair 50 brings other ones: they go on as below);
   - the project already keeps the same files (same digest) under some code: the player takes that code;
   - else the files go into the project under the first code free in the game and in the project (the package's own
     code when it is free), and the player's code is rewritten to it;
-  - no code left (the database field is small: eyes 1-8, hair 0-127): the game's code that looks closest (eyes: the
-    nearest average color; hair: the model of the nearest size), and the import says so.
-The project keeps them in `generic_files` (f14mod.project) and the patch writes them at the game's generic paths, so
-every screen (preview, the code lists) sees them as the game's own (Overlay).
+  - no code left (the project's codes go up to patchlimits.PROJECT_MAX): the game's code that looks closest (eyes:
+    the nearest average color; hair: the model of the nearest size), and the import says so.
+The project keeps them as items of the screens Eyes and Hair (f14mod.project.GENERIC_ITEMS) and the patch writes them
+at the game's generic paths, under the codes the database field holds (f14mod.patchlimits: the items left out become
+the game's most used eyes / closest hair), so every screen (preview, the code lists) sees them as the game's own
+(Overlay).
 """
 import hashlib
 import re
@@ -49,9 +52,22 @@ def whole(part: str, files: dict) -> bool:
     return all(files.get(kind) for kind in NEEDED[part])
 
 
+def _pixels(data: bytes) -> bytes | None:
+    """The pictures of every texture of a textures file (by name), or None (not a texture file the app reads)."""
+    try:
+        out = []
+        for t in sorted(rx3.textures(data), key=lambda t: str(t.get('name'))):
+            img = rx3.to_image(data, t).convert('RGBA')
+            out.append(str(t.get('name')).encode() + b'\0' + struct.pack('<2I', *img.size) + img.tobytes())
+        return b''.join(out) if out else None
+    except (KeyError, IndexError, ValueError, OSError, TypeError, struct.error):  # not a texture the app reads
+        return None
+
+
 def digest(part: str, files: dict[str, bytes]) -> str:
-    """What tells two parts apart: the digest of all its files (kind by kind); eyes: of the texture's picture (its
-    pixels), else of the file."""
+    """What tells two parts apart. Eyes: the texture's picture (its pixels), else the file. Hair: its model and the
+    pictures of its textures (else the file); the hair seen from afar is not part of it (a patch may lack it: the
+    same hair with and without it is the same hair)."""
     h = hashlib.sha1()
     if part == 'eyes':
         data = files.get('eyes') or b''
@@ -61,9 +77,16 @@ def digest(part: str, files: dict[str, bytes]) -> str:
             return h.hexdigest()
         except (KeyError, IndexError, ValueError, OSError, TypeError, struct.error):  # not a texture the app reads
             pass
-    for kind in PATHS[part]:
+        kinds = PATHS[part]
+    else:
+        kinds = NEEDED[part]
+    for kind in kinds:
         data = files.get(kind) or b''
-        h.update(kind.encode() + b'\0' + len(data).to_bytes(8, 'little') + data)
+        pixels = _pixels(data) if part == 'hair' and kind == 'hair_textures' else None
+        if pixels is not None:
+            h.update(kind.encode() + b'\0pixels:' + pixels)
+        else:
+            h.update(kind.encode() + b'\0' + len(data).to_bytes(8, 'little') + data)
     return h.hexdigest()
 
 
@@ -89,29 +112,42 @@ def _eyes_color(data: bytes) -> tuple[float, ...] | None:
     return tuple(ImageStat.Stat(img.crop((w // 4, h // 4, 3 * w // 4, 3 * h // 4))).mean)
 
 
+def _measure(part: str, data: dict[str, bytes]):
+    """What nearest() compares: eyes the average color of the middle of the texture, hair the size of its model."""
+    if part == 'eyes':
+        return _eyes_color(data.get('eyes') or b'')
+    model = data.get('hair')
+    return len(model) if model else None
+
+
+def _distance(part: str, a, b) -> float:
+    return sum((x - y) ** 2 for x, y in zip(a, b)) if part == 'eyes' else abs(a - b)
+
+
+class Measured:
+    """The game's parts of `codes` measured once (_measure), to find the closest to many parts."""
+
+    def __init__(self, files, part: str, codes):
+        self.part, self.codes = part, sorted(codes)
+        self.found = []
+        for c in self.codes:
+            m = _measure(part, {kind: files.read(path) for kind, path in paths(part, c).items() if kind != 'hairlod'})
+            if m is not None:
+                self.found.append((c, m))
+
+    def nearest(self, data: dict[str, bytes]) -> int | None:
+        if not self.codes:
+            return None
+        mine = _measure(self.part, data)
+        if mine is None or not self.found:
+            return self.codes[0]
+        return min(self.found, key=lambda cm: (_distance(self.part, mine, cm[1]), cm[0]))[0]
+
+
 def nearest(files, part: str, data: dict[str, bytes], codes: set[int]) -> int | None:
     """The code of `codes` (the game's) whose part looks closest to `data`: eyes by the average color of the middle
-    of the texture, hair by the size of its model (a rough match: the import says it was replaced)."""
-    if not codes:
-        return None
-    if part == 'eyes':
-        mine = _eyes_color(data.get('eyes') or b'')
-        if mine is not None:
-            scored = []
-            for c in sorted(codes):
-                theirs = _eyes_color(files.read(PATHS['eyes']['eyes'].format(c)) or b'')
-                if theirs is not None:
-                    scored.append((sum((a - b) ** 2 for a, b in zip(mine, theirs)), c))
-            if scored:
-                return min(scored)[1]
-        return min(codes)
-    size = len(data.get('hair') or b'')
-    scored = []
-    for c in sorted(codes):
-        model = files.read(PATHS['hair']['hair'].format(c))
-        if model is not None:
-            scored.append((abs(len(model) - size), c))
-    return min(scored)[1] if scored else min(codes)
+    of the texture, hair by the size of its model (a rough match: the import and the build say it was replaced)."""
+    return Measured(files, part, codes).nearest(data)
 
 
 def resolve(part: str, code: int, data: dict[str, bytes], game: set[int], kept: dict[int, str],
@@ -136,12 +172,12 @@ def resolve(part: str, code: int, data: dict[str, bytes], game: set[int], kept: 
 
 
 def same_as_game(files, part: str, code: int, data: dict[str, bytes]) -> bool:
-    """The package's part looks the same as the game's of the same code (eyes: the same picture; hair is not compared
-    yet: always the game's)."""
-    if part != 'eyes':
+    """The package's part looks the same as the game's of the same code (digest: eyes the same picture, hair the same
+    model and pictures); a code the game lacks the files of counts as the same (nothing to compare)."""
+    theirs = {kind: files.read(path) for kind, path in paths(part, code).items() if kind in NEEDED[part]}
+    if not all(theirs.values()):
         return True
-    theirs = files.read(PATHS['eyes']['eyes'].format(code))
-    return theirs is None or digest('eyes', {'eyes': theirs}) == digest('eyes', data)
+    return digest(part, theirs) == digest(part, data)
 
 
 class Overlay:

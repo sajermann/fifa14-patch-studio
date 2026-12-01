@@ -5,6 +5,7 @@ import {
   Footprints,
   Hand,
   LoaderCircle,
+  Scissors,
   Upload,
   Volleyball,
 } from "lucide-react";
@@ -22,13 +23,13 @@ import { useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useToken } from "@/state/queries";
 
-/** What changes between boots, gloves, balls and generic eyes on the screens (the Street Studio's three pages:
- * BootsPage, GlovesPage, BallsPage and their edit pages; the eyes are new in this Studio: the same pages). `t` = the
- * prefix of their texts. */
+/** What changes between boots, gloves, balls, generic eyes and generic hair on the screens (the Street Studio's three
+ * pages: BootsPage, GlovesPage, BallsPage and their edit pages; the eyes and the hair are new in this Studio: the same
+ * pages). `t` = the prefix of their texts. */
 export const KINDS: Record<
   EquipmentKind,
   {
-    t: "boots" | "gloves" | "balls" | "eyes";
+    t: "boots" | "gloves" | "balls" | "eyes" | "hair";
     path: string;
     icon: typeof Footprints;
     thumb: string;
@@ -38,6 +39,7 @@ export const KINDS: Record<
   glove: { t: "gloves", path: "/gloves", icon: Hand, thumb: "size-8" },
   ball: { t: "balls", path: "/balls", icon: Volleyball, thumb: "size-8" },
   eyes: { t: "eyes", path: "/eyes", icon: Eye, thumb: "size-8 rounded-full" },
+  hair: { t: "hair", path: "/hair", icon: Scissors, thumb: "size-8" },
 };
 
 /** Kinds the user gives only a texture (a glove wears the game's one glove mesh; the eyes have no model). */
@@ -74,12 +76,18 @@ export function useEquipmentList(kind: EquipmentKind) {
   });
 }
 
-/** The warnings of an item (files missing, a new glove the game's editor does not list). */
+/** The warnings of an item (files missing, a new glove the game's editor does not list, a hair without its hair seen
+ * from afar). */
 export function useEquipmentWarnings() {
   const { t } = useI18n();
-  return (item: Pick<Equipment, "is_new" | "complete" | "listed">) => [
+  return (
+    item: Pick<Equipment, "is_new" | "complete" | "listed" | "lod_missing">,
+  ) => [
     ...(item.is_new && !item.complete
       ? [t("equipment.missingFilesWarning")]
+      : []),
+    ...(item.lod_missing && (item.is_new ? item.complete : true)
+      ? [t("hair.lodMissingWarning")]
       : []),
     ...(!item.listed ? [t("gloves.notListedHint")] : []),
   ];
@@ -247,15 +255,23 @@ export function PatchLimitCount({ limit }: { limit: PatchLimit }) {
       </TooltipTrigger>
       <TooltipContent className="max-w-sm">
         {over
-          ? t("patchLimit.overHint", { count: over, capacity: limit.capacity })
+          ? t(
+              limit.rule === "nearest"
+                ? "patchLimit.overHintNearest"
+                : "patchLimit.overHint",
+              { count: over, capacity: limit.capacity },
+            )
           : t("patchLimit.hint", { capacity: limit.capacity })}
       </TooltipContent>
     </Tooltip>
   );
 }
 
-/** The mark of an item the patch's limit leaves out. */
-export function OverLimitBadge() {
+/** The mark of an item the patch's limit leaves out (`substitute`: the game's closest item it would become, the
+ * hair). */
+export function OverLimitBadge({
+  substitute,
+}: { substitute?: number | null } = {}) {
   const { t } = useI18n();
   return (
     <Tooltip>
@@ -264,7 +280,11 @@ export function OverLimitBadge() {
           <AlertTriangle className="size-3" /> {t("patchLimit.badge")}
         </span>
       </TooltipTrigger>
-      <TooltipContent className="max-w-sm">{t("patchLimit.badgeHint")}</TooltipContent>
+      <TooltipContent className="max-w-sm">
+        {substitute != null
+          ? t("patchLimit.badgeHintNearest", { substitute })
+          : t("patchLimit.badgeHint")}
+      </TooltipContent>
     </Tooltip>
   );
 }
