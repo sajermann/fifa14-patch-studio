@@ -21,7 +21,7 @@ type Loaded = {
 
 /** The Street Studio's views: camera offset from what it looks at (meters), and the zoom limits. */
 const VIEWS: Record<
-  EquipmentKind,
+  Exclude<EquipmentKind, "eyes">,
   { offset: [number, number, number]; near: number; min: number; max: number }
 > = {
   boot: { offset: [0.62, 0.22, 0.58], near: 0.02, min: 0.2, max: 2.5 },
@@ -103,7 +103,7 @@ export function EquipmentPreview({
       </div>
     );
   const { target } = item.loaded;
-  const view = VIEWS[kind];
+  const view = VIEWS[kind as Exclude<EquipmentKind, "eyes">];
   return (
     <Canvas
       flat
@@ -151,5 +151,39 @@ export function EquipmentPreview({
         maxDistance={view.max}
       />
     </Canvas>
+  );
+}
+
+/** Preview of an item without a model (the generic eyes): its color texture as the game has it, enlarged (new in
+ * this Studio). */
+export function TexturePreview({
+  kind,
+  code,
+  version,
+  empty,
+}: {
+  kind: EquipmentKind;
+  code: number;
+  version: number;
+  empty?: string;
+}) {
+  const { t } = useI18n();
+  const src = `/api/equipment/${kind}/${code}/preview.png?v=${version}`;
+  const [failed, setFailed] = useState<string>();
+  if (empty || failed === src)
+    return (
+      <div className="flex size-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
+        {empty ?? t("equipment.previewFailed")}
+      </div>
+    );
+  return (
+    <div className="flex size-full items-center justify-center p-4">
+      <img
+        src={src}
+        alt=""
+        className="aspect-square max-h-full max-w-full rounded-md object-contain [image-rendering:pixelated]"
+        onError={() => setFailed(src)}
+      />
+    </div>
   );
 }

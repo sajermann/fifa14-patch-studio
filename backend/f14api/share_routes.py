@@ -19,9 +19,10 @@ import uuid
 
 from fastapi import Request
 from fastapi.responses import FileResponse, Response
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from f14mod import adboards, equipment, facefill, fifa14, share, workers
+from f14mod import adboards, equipment, facefill, fifa14, genericparts, share, workers
 from f14mod.project import (EQUIPMENT_KINDS, FIRST_OWN_ADBOARD, FIRST_OWN_STADIUM, GAME_ADBOARD_MAX, KINDS,
                             MAX_STADIUM_ID)
 
@@ -37,6 +38,7 @@ FIRST_OWN_TEAM = fifa14.FIRST_FREE_TEAM
 MAX_TEAM_ID = fifa14.MAX_TEAM_ID  # the highest team id the game takes
 PICTURE_SLOTS = {'country': ('flag',), 'league': ('logo',), 'team': ('crest',), 'player': ('photo',),
                  'adboard': ('board',), 'boot': ('thumbnail',), 'glove': ('thumbnail',), 'ball': ('thumbnail',),
+                 'eyes': ('thumbnail',),
                  'stadium': ('menu_0', 'menu_1', 'menu_3', 'menu_4')}
 
 _staged: dict[str, dict] = {}
@@ -203,20 +205,26 @@ def _picture_slot(r: dict) -> str | None:
     return next((s for s in PICTURE_SLOTS.get(r['kind'], ()) if s in (r.get('pictures') or {})), None)
 
 
-def _tree(con, bundle: share.Bundle, ids: dict | None) -> dict:
-    """{nodes: {key: node}, roots: [keys]} as the screen draws it."""
+def _tree(con, bundle: share.Bundle, ids: dict | None, generic: dict[str, list[dict]] | None = None,
+          progress=None) -> dict:
+    """{nodes: {key: node}, roots: [keys]} as the screen draws it. generic: what the import does with each player's
+    generic eyes (share.generic_preview: node['generic'], shown under the player; it comes in with him).
+    progress(done, total, name): the records gone through (the names of the game's items are looked up)."""
     children = share.children(bundle)
     nodes = {}
-    for r in bundle.records:
+    for n, r in enumerate(bundle.records):
         key = bundle.key(r)
         name = _record_name(r)
+        if progress and n % 200 == 0:
+            progress(n, len(bundle.records), name)
         if name is None and (not r['created'] or bundle.origin == 'own') and r['id'] >= 0:
             try:
                 name = _shown_name(con, r['kind'], r['id']) if not r['created'] else None
             except Exception:  # noqa: BLE001 - a name is only shown
                 name = None
         node = {'key': key, 'kind': r['kind'], 'id': r['id'], 'name': name, 'created': r['created'],
-                'picture': _picture_slot(r), 'children': children.get(key, [])}
+                'picture': _picture_slot(r), 'children': children.get(key, []),
+                'generic': (generic or {}).get(key, [])}
         if ids is not None:
             plan = ids.get(key) or {}
             node.update({'new_id': plan.get('id'), 'reason': plan.get('reason'), 'error': plan.get('error'),
@@ -226,6 +234,8 @@ def _tree(con, bundle: share.Bundle, ids: dict | None) -> dict:
                 node.update({'changed': bool(plan.get('changed')), 'alt_id': alt.get('id'),
                              'alt_reason': alt.get('reason')})
         nodes[key] = node
+    if progress:
+        progress(len(bundle.records), len(bundle.records), None)
     roots = share.roots(bundle, children)
     # the countries the game already has (only there because the package's players are of them) go last
     last = [k for k in roots if nodes[k].get('game_has') and not nodes[k]['children']]
@@ -234,22 +244,73 @@ def _tree(con, bundle: share.Bundle, ids: dict | None) -> dict:
 
 # ---------------------------------------------------------------- import
 
+# where the zip being read is (GET /api/share/inspect/progress; the Import page shows it while it waits): step =
+# one of INSPECT_STEPS, done/total = bytes received or items gone through, item = what it is on (a name)
+INSPECT_STEPS = ('receive', 'read', 'ids', 'eyes', 'tree')
+inspect_progress: dict = {'running': False}
+
+
+class _InspectSteps:
+    """Keeps inspect_progress and writes each step to the log with the time it took."""
+
+    def __init__(self, size: int | None):
+        self.started = self.step_started = time.time()
+        self.step = 'receive'
+        inspect_progress.clear()
+        inspect_progress.update(running=True, step='receive', done=0, total=size or 0, item=None,
+                                started_at=self.started, steps=list(INSPECT_STEPS))
+
+    def go(self, step: str, total: int = 0, item: str | None = None) -> None:
+        now = time.time()
+        log.info('import: read zip: %s took %.1f s', self.step, now - self.step_started)
+        self.step, self.step_started = step, now
+        inspect_progress.update(step=step, done=0, total=total, item=item)
+
+    def at(self, done: int, total: int, item: str | None = None) -> None:
+        inspect_progress.update(done=done, total=total, **({'item': item} if item else {}))
+
+    def end(self) -> None:
+        log.info('import: read zip: %s took %.1f s (%.1f s in all)', self.step, time.time() - self.step_started,
+                 time.time() - self.started)
+        inspect_progress.update(running=False, finished_at=time.time())
+
+
+@app.get('/api/share/inspect/progress')
+def get_inspect_progress():
+    """Where the zip being read is: {running, step, steps, done, total, item, started_at}."""
+    return dict(inspect_progress)
+
+
 @app.post('/api/share/inspect')
 async def inspect(request: Request):
-    """The zip as the request body (application/zip): what it holds, as a tree, and the id each item gets."""
+    """The zip as the request body (application/zip): what it holds, as a tree, and the id each item gets. Where it
+    is: GET /api/share/inspect/progress (the reading runs in a thread, so that route answers meanwhile)."""
     _forget_old()
     os.makedirs(STAGING_DIR, exist_ok=True)
     token = uuid.uuid4().hex
     path = os.path.join(STAGING_DIR, f'{token}.zip')
+    length = request.headers.get('content-length')
+    steps = _InspectSteps(int(length) if length and length.isdigit() else None)
+    log.info('import: receiving a zip (%s MB)', f'{int(length) / 1024 / 1024:.1f}' if length and length.isdigit()
+             else '?')
     size = 0
-    with open(path, 'wb') as out:
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > MAX_UPLOAD:
-                out.close()
-                os.remove(path)
-                raise ApiError(413, 'zip_too_big')
-            out.write(chunk)
+    try:
+        with open(path, 'wb') as out:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_UPLOAD:
+                    out.close()
+                    os.remove(path)
+                    raise ApiError(413, 'zip_too_big')
+                out.write(chunk)
+                steps.at(size, max(size, inspect_progress.get('total') or 0))
+        return await run_in_threadpool(_inspect_file, token, path, steps)
+    finally:
+        steps.end()
+
+
+def _inspect_file(token: str, path: str, steps: _InspectSteps) -> dict:
+    steps.go('read')
     try:
         with db() as con:  # the game's formations: a team of a package without its own gets the one of its starters
             formations = {f['id']: f['positions'] for f in queries.formations(con)}
@@ -260,9 +321,14 @@ async def inspect(request: Request):
     if not bundle.records:
         os.remove(path)
         raise ApiError(400, 'share_empty')
-    with db() as con:
-        ids = share.plan(bundle, GameDestination(con))
-        tree = _tree(con, bundle, ids)
+    log.info('import: read zip: %d items (%s)', len(bundle.records), bundle.origin)
+    steps.go('ids', len(bundle.records))
+    with db() as con:  # (plan looks at each item in three passes: shown as the items)
+        ids = share.plan(bundle, GameDestination(con), lambda done, total: steps.at(done // 3, total // 3))
+        steps.go('eyes')
+        generic = _generic_preview(bundle, steps.at)
+        steps.go('tree', len(bundle.records))
+        tree = _tree(con, bundle, ids, generic, steps.at)
     with _lock:
         _staged[token] = {'kind': 'import', 'bundle': bundle, 'ids': ids, 'path': path, 'time': time.time()}
     meta = bundle.meta or {}
@@ -270,6 +336,16 @@ async def inspect(request: Request):
     fillable = sum(1 for r in bundle.records if r.get('fill'))
     return {'token': token, 'origin': bundle.origin, 'warnings': bundle.warnings, 'fillable': fillable,
             'patch_name': meta.get('patch_name'), 'credits': meta.get('credits'), **tree}
+
+
+def _generic_preview(bundle: share.Bundle, progress=None) -> dict[str, list[dict]]:
+    """What the import will do with the generic eyes of the package's players (share.generic_preview); {} when the
+    game is not ready."""
+    if game.state != 'ready':
+        return {}
+    files = game.files()
+    codes = {part: genericparts.game_codes(files, part) for part in genericparts.FIELD}
+    return share.generic_preview(bundle, project().generic_kept(), files, codes, progress=progress)
 
 
 class ApplyBody(BaseModel):

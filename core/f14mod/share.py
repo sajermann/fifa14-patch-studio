@@ -542,13 +542,21 @@ def _checked(item) -> dict | None:
 
 # ---------------------------------------------------------------- the plan
 
-def plan(bundle: Bundle, dest: Destination) -> dict[str, dict]:
+def plan(bundle: Bundle, dest: Destination, progress=None) -> dict[str, dict]:
     """For every record: {'id': the id it gets, 'reason': None | 'taken' | 'range' | 'replaces' | 'updates',
     'default': picked at first, 'error': a record that cannot come in, 'game_has': a country of a package the game
     already has}. 'updates': a created record whose origin came in before (Destination.match) takes the id of what came
     in then and replaces it; 'changed' = the user changed that entity since, 'alt' = {id, reason} it takes if it comes
-    in as a new one instead (as_new), None when no id is left."""
+    in as a new one instead (as_new), None when no id is left. progress(done, total): the records gone through
+    (each is looked at in three passes)."""
     out: dict[str, dict] = {}
+    total = 3 * len(bundle.records)
+    seen = [0]
+
+    def tick():
+        seen[0] += 1
+        if progress and seen[0] % 200 == 0:
+            progress(seen[0], total)
     reserved: dict[str, set[int]] = {k: set() for k in KINDS}
     matched: dict[str, int] = {}  # key -> the entity of the project it updates
     match = getattr(dest, 'match', None)
@@ -562,6 +570,7 @@ def plan(bundle: Bundle, dest: Destination) -> dict[str, dict]:
                 matched[bundle.key(r)] = found
                 reserved[r['kind']].add(found)
     for r in bundle.records:  # first the ones that keep their id
+        tick()
         key, kind, oid = bundle.key(r), r['kind'], r['id']
         if key in matched:
             continue
@@ -584,6 +593,7 @@ def plan(bundle: Bundle, dest: Destination) -> dict[str, dict]:
         return (bundle.origin == 'package' and r['kind'] == 'country' and dest.in_game('country', r['id'])
                 and bundle.key(r) not in matched)  # brought in as a new country before: that one is updated
     for r in sorted(bundle.records, key=game_has):  # then the new ids
+        tick()
         key, kind, oid = bundle.key(r), r['kind'], r['id']
         if key in out or key in matched:
             continue
@@ -597,6 +607,7 @@ def plan(bundle: Bundle, dest: Destination) -> dict[str, dict]:
     # last, the ids the updates would take as new items (reserved too: choosing one changes no other id)
     since = getattr(dest, 'changed_since_import', None)
     for r in bundle.records:
+        tick()
         key, kind, oid = bundle.key(r), r['kind'], r['id']
         if key not in matched:
             continue
@@ -612,6 +623,8 @@ def plan(bundle: Bundle, dest: Destination) -> dict[str, dict]:
     for r in bundle.records:
         if game_has(r):
             out[bundle.key(r)]['game_has'] = True
+    if progress:
+        progress(total, total)
     return out
 
 
@@ -749,35 +762,108 @@ def _fill(rec: dict, wanted: bool, game: dict[str, set[int]] | None) -> None:
         face['fill'] = {**(face.get('fill') or {}), **codes}
 
 
-def _generic(con: sqlite3.Connection, project: Project, rec: dict, read, game_files, game: dict[str, set[int]],
+class GenericParts:
+    """What an import does with the generic parts (eyes / hair) its players bring (package.generic), for the import
+    (apply) and for its preview (generic_preview), so both always agree: the game's when the part looks the same as
+    the game's of that code, else the project's same one, else a code of its own (genericparts.resolve).
+    Read once per import: the project's parts (`kept`, updated as parts come in) and, per file of the package, its
+    bytes and digest (a package has thousands of players sharing a few parts: each is read and compared once)."""
+
+    def __init__(self, kept: dict[str, dict[int, str]], game_files, game: dict[str, set[int]]):
+        self.kept = {p: dict(v) for p, v in kept.items()}
+        self.game_files, self.game = game_files, game
+        self._memo: dict[tuple, dict] = {}
+
+    def _part(self, part: str, code: int, names: dict, read) -> dict:
+        key = (part, code, tuple(sorted(names.items())))
+        found = self._memo.get(key)
+        if found is None:
+            data = {k: read(n) for k, n in names.items()}
+            data = {k: v for k, v in data.items() if v}
+            whole = genericparts.whole(part, data)
+            # the game's code: the game's file, unless the package's eyes look different (a patch that redrew them)
+            same = not whole or genericparts.same_as_game(self.game_files, part, code, data)
+            found = self._memo[key] = {'data': data, 'whole': whole, 'same': same,
+                                       'mark': genericparts.digest(part, data) if whole else None}
+        return found
+
+    def outcome(self, part: str, item, values: dict, read) -> dict | None:
+        """{'how', 'code', 'to', 'data', 'mark'} of one part a player brings (rec['generic'][part]): how = 'game' (the
+        game's own of that code), 'same' (one the project keeps: code `to`), 'new' (kept in the project under `to`:
+        call taken() once it is) or 'full' (no code left: the game's closest, `to`); None = nothing to do (no files,
+        or not the player's code)."""
+        field = genericparts.FIELD[part]
+        if not isinstance(item, dict) or not isinstance(item.get('code'), int) or values.get(field) != item['code']:
+            return None
+        code = item['code']
+        names = {k: n for k, n in (item.get('files') or {}).items() if isinstance(n, str)}
+        got = self._part(part, code, names, read)
+        if code in self.game[part] and got['same']:
+            return {'how': 'game', 'code': code, 'to': code, **got}
+        if not got['whole']:
+            return None
+        how, new = genericparts.resolve(part, code, got['data'], self.game[part], self.kept.get(part, {}),
+                                        game_same=got['same'], mark=got['mark'])
+        if how == 'full':
+            new = genericparts.nearest(self.game_files, part, got['data'], self.game[part])
+            if new is None:
+                return None
+        return {'how': how, 'code': code, 'to': new, **got}
+
+    def taken(self, part: str, code: int, mark: str) -> None:
+        """A part kept in the project under `code` (the next player's same part finds it)."""
+        self.kept.setdefault(part, {})[code] = mark
+
+
+def generic_preview(bundle: Bundle, kept: dict[str, dict[int, str]], game_files, game: dict[str, set[int]],
+                    parts=('eyes',), progress=None) -> dict[str, list[dict]]:
+    """{record key: [{'part', 'how', 'code', 'to'}]}: what the import will do with the generic parts of each player
+    (GenericParts), in the order the import goes. kept = Project.generic_kept(). progress(done, total): the players
+    gone through."""
+    state = GenericParts(kept, game_files, game)
+    out: dict[str, list[dict]] = {}
+
+    def read(name):
+        try:
+            return bundle.read_file(name)
+        except ShareError:  # a file the package lacks: the part is left as the package has it
+            return None
+    players = [r for r in bundle.records if r.get('kind') == 'player' and isinstance(r.get('generic'), dict)]
+    with bundle.opened():
+        for i, rec in enumerate(players):
+            if progress and i % 50 == 0:
+                progress(i, len(players))
+            for part in parts:
+                got = state.outcome(part, rec['generic'].get(part), rec.get('fields') or {}, read)
+                if got is None:
+                    continue
+                if got['how'] == 'new':
+                    state.taken(part, got['to'], got['mark'])
+                out.setdefault(bundle.key(rec), []).append(
+                    {'part': part, 'how': got['how'], 'code': got['code'], 'to': got['to']})
+    if progress:
+        progress(len(players), len(players))
+    return out
+
+
+def _generic(con: sqlite3.Connection, project: Project, rec: dict, read, state: 'GenericParts | None',
              notes: list | None, oid: int) -> None:
     """The generic eyes / hair of a player with a generic head that the package brings (rec['generic'],
-    package.generic): the game's when it has the code, else kept in the project under a code of its own
-    (f14mod.genericparts.resolve), the player's code rewritten to it. notes gets every code that changed."""
+    package.generic): the game's when it looks the same, else the project's same one, else kept in the project
+    under a code of its own (GenericParts), the player's code rewritten to it. notes gets every code that changed."""
     given = rec.pop('generic', None)
-    if not given or rec.get('kind') != 'player' or game_files is None:
+    if not given or rec.get('kind') != 'player' or state is None:
         return
     values = rec.setdefault('fields', {})
-    for part, field in genericparts.FIELD.items():
-        item = given.get(part)
-        if not isinstance(item, dict) or not isinstance(item.get('code'), int) or values.get(field) != item['code']:
+    for part in genericparts.FIELD:
+        got = state.outcome(part, given.get(part), values, read)
+        if got is None or got['how'] == 'game':
             continue
-        code = item['code']
-        if code in game[part]:
-            continue
-        data = {k: read(n) for k, n in (item.get('files') or {}).items() if isinstance(n, str)}
-        data = {k: v for k, v in data.items() if v}
-        if not genericparts.whole(part, data):
-            continue
-        kept = project.generic_kept(con).get(part, {})
-        how, new = genericparts.resolve(part, code, data, game[part], kept)
+        how, code, new = got['how'], got['code'], got['to']
         if how == 'new':
-            project.keep_generic(con, part, new, data, genericparts.digest(part, data))
-        elif how == 'full':
-            new = genericparts.nearest(game_files, part, data, game[part])
-            if new is None:
-                continue
-        values[field] = new
+            project.keep_generic(con, part, new, got['data'], got['mark'])
+            state.taken(part, new, got['mark'])
+        values[genericparts.FIELD[part]] = new
         if notes is not None and (new != code or how == 'full'):
             notes.append({'part': part, 'from': code, 'to': new, 'how': how, 'player': oid, 'name': label(rec)})
 
@@ -874,13 +960,15 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
     columns: dict[str, list[str]] = {}
     try:
         con.execute('BEGIN')
+        # the project's generic parts read once (each import compares many players' parts with them)
+        generic_state = GenericParts(project.generic_kept(con), game_files, own_codes) if game_files else None
         with bundle.opened():
             report('write', 0, len(records))
             for i, ((new, rec), data) in enumerate(_prefetched(bundle, records, workers, memory_budget)):
                 check()
                 report('write', i, len(records), {'kind': rec['kind'], 'name': label(rec), 'id': new})
                 read = (lambda n, d=data: d[n] if d is not None and n in d else bundle.read_file(n))
-                _generic(con, project, rec, read, game_files, own_codes, notes, new)
+                _generic(con, project, rec, read, generic_state, notes, new)
                 _kit_fonts(con, project, rec, read, game_fonts, font_source)
                 _write(con, bundle, rec, new, data, columns, project.files)
                 done.setdefault(rec['kind'], []).append(new)

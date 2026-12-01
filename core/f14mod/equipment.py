@@ -16,6 +16,10 @@ How the game uses them (validated in game):
          not used) -> data/sceneassets/ball/ball_<id>.rx3 + ball_<id>_textures.rx3 (ball_cm, ball_nm). The match
          settings list is the `teamballs` table, named BallName_<id>, with the picture
          data/ui/artassets/settingsimg/ball_<id>.big (a BIG archive with one DDS; the menu shows its top-left area).
+  eyes   players.eyecolorcode (the database holds 1-8: f14mod.patchlimits) of a player with a generic head (headclasscode 1) ->
+         data/sceneassets/heads/eyes_<code>_1_textures.rx3 (one 128x128 texture, eyes_<code>_cm). The project's own
+         codes come from packages (f14mod.genericparts) or from the user; the game's are edited by giving them a new
+         file (it is written at the game's path). No name in the game's texts, no mesh.
 New files go loose under Game/data/... (new codes work there).
 
 Pack files of the newer games:
@@ -34,18 +38,21 @@ import struct
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import chunk, images, rx3, rx3mesh
+from . import chunk, facefill, images, patchlimits, rx3, rx3mesh
 
 SHOE_DIR, GLOVE_DIR, BALL_DIR = 'data/sceneassets/shoe/', 'data/sceneassets/gkglove/', 'data/sceneassets/ball/'
 MENU_DIR = 'data/ui/artassets/settingsimg/'
-KINDS = ('boot', 'glove', 'ball')
-FIELDS = {'boot': ('players', 'shoetypecode'), 'glove': ('players', 'gkglovetypecode'), 'ball': ('teams', 'balltype')}
-CODES = {'boot': range(1, 256), 'glove': range(1, 128), 'ball': range(1, 256)}  # what the database fields hold
+KINDS = ('boot', 'glove', 'ball', 'eyes')
+FIELDS = {'boot': ('players', 'shoetypecode'), 'glove': ('players', 'gkglovetypecode'), 'ball': ('teams', 'balltype'),
+          'eyes': ('players', 'eyecolorcode')}
+CODES = {'boot': range(1, 256), 'glove': range(1, 128), 'ball': range(1, 256),  # what the database fields hold
+         'eyes': range(1, patchlimits.PROJECT_MAX + 1)}  # eyes: the project's codes (the patch: patchlimits)
+NO_MESH = ('glove', 'eyes')  # kinds the user gives only a texture (every glove wears the game's one glove mesh)
 FILE_NAME = {'boot': re.compile(r'shoe_(\d+)\.rx3$'), 'glove': re.compile(r'gkglove_(\d+)\.rx3$'),
              'ball': re.compile(r'ball_(\d+)\.rx3$')}
 DIRS = {'boot': SHOE_DIR, 'glove': GLOVE_DIR, 'ball': BALL_DIR}
 TEXTURES = {'boot': ('shoe_cm', 'shoe_nm', 'shoe_coeff'), 'glove': ('gkglove_cm', 'gkglove_nm', 'gkglove_coeff'),
-            'ball': ('ball_cm', 'ball_nm')}
+            'ball': ('ball_cm', 'ball_nm'), 'eyes': ()}  # eyes: one texture named after its code (eyes_<code>_cm)
 NAME_STRING = {'boot': 'CreatePlayerBoot_{}', 'glove': 'GkGlovePattern_{}', 'ball': 'BallName_{}'}
 # the other spellings of a glove's name in the game's texts (the same list, written by other tools)
 GLOVE_NAME_SPELLINGS = ('GKGlovePattern_{}', 'gkglovepattern_{}')
@@ -84,6 +91,8 @@ def mesh_path(kind: str, code: int) -> str:
 
 
 def texture_path(kind: str, code: int) -> str:
+    if kind == 'eyes':
+        return facefill.EYES_PATH.format(code)
     return DIRS[kind] + {'boot': 'shoe_{}_0_textures.rx3', 'glove': 'gkglove_{}_textures.rx3',
                          'ball': 'ball_{}_textures.rx3'}[kind].format(code)
 
@@ -93,7 +102,9 @@ def menu_path(ball: int) -> str:
 
 
 def game_codes(files, kind: str) -> list[int]:
-    """The codes the game has a mesh for (boots: also a texture file of design 0)."""
+    """The codes the game has a mesh for (boots: also a texture file of design 0; eyes: their texture)."""
+    if kind == 'eyes':  # the game's own: only codes its database field holds (a patch keeps faces' eyes there too)
+        return [c for c in facefill.eyes_codes(files) if c in patchlimits.LIMITS['eyes'].patch_codes()]
     found = set()
     for path in files.list(DIRS[kind]):
         m = FILE_NAME[kind].search(path)
@@ -130,6 +141,8 @@ def check_texture(kind: str, data: bytes) -> bytes:
         found = {t.get('name') for t in rx3.textures(d)}
     except Exception as e:  # noqa: BLE001 (any parse error: not a texture file)
         raise EquipmentError('equipment_texture_invalid', f'{type(e).__name__}: {e}') from e
+    if kind == 'eyes' and not found:
+        raise EquipmentError('equipment_texture_missing', 'eyes_cm')
     missing = [n for n in TEXTURES[kind] if n not in found]
     if missing:
         raise EquipmentError('equipment_texture_missing', ', '.join(missing))
@@ -560,6 +573,21 @@ def thumbnail(kind: str, mesh: bytes, texture: bytes, width: int = 256, supersam
     rgb, alpha = rasterize(X, Y, depth, uv, shade_v, tris, tex, size, h)
     img = Image.fromarray(np.dstack([rgb.clip(0, 255).astype(np.uint8), alpha]), 'RGBA')
     return img.resize((width, max(1, h // supersample)), Image.LANCZOS)
+
+
+def color_texture(kind: str, texture: bytes) -> Image.Image:
+    """The item's color texture (eyes: its only one)."""
+    t = rx3.textures(texture)[0] if kind == 'eyes' else rx3.by_name(texture, TEXTURES[kind][0])
+    return decode(texture, t)
+
+
+def eyes_thumbnail(texture: bytes, width: int = 256) -> Image.Image:
+    """The picture of an eye: the middle of its texture (the iris), enlarged."""
+    img = color_texture('eyes', texture).convert('RGB')
+    w, h = img.size
+    side = max(8, min(w, h) * 3 // 8)
+    box = ((w - side) // 2, (h - side) // 2, (w + side) // 2, (h + side) // 2)
+    return img.crop(box).resize((width, width), Image.LANCZOS).convert('RGBA')
 
 
 def placeholder(width: int = 256) -> Image.Image:

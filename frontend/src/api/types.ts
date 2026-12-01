@@ -83,6 +83,18 @@ export interface Issue {
 export type ImportStep = 'prepare' | 'write' | 'links' | 'save'
 
 /** GET /api/share/apply/progress: the current (or last) import. */
+/** Where the reading of a zip on the Import page is (GET /api/share/inspect/progress): step = what the backend does
+ * now, done/total = bytes received or items gone through, item = the name it is on. */
+export type InspectStep = 'receive' | 'read' | 'ids' | 'eyes' | 'tree'
+export interface InspectProgress {
+  running: boolean
+  step?: InspectStep
+  done?: number
+  total?: number
+  item?: string | null
+  started_at?: number
+}
+
 export interface ImportProgress {
   running: boolean
   steps: ImportStep[]
@@ -197,7 +209,7 @@ export interface CacheClearProgress {
 }
 
 /** what the lists' bulk delete takes */
-export type BulkKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | 'boot' | 'glove' | 'ball'
+export type BulkKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | 'boot' | 'glove' | 'ball' | 'eyes'
 
 /** Where the running (or last) bulk delete is: items gone through and how each ended. */
 export interface BulkDeleteProgress {
@@ -853,7 +865,7 @@ export interface AdboardBody {
 }
 
 /** Boots, goalkeeper gloves and balls (f14mod.equipment). */
-export type EquipmentKind = 'boot' | 'glove' | 'ball'
+export type EquipmentKind = 'boot' | 'glove' | 'ball' | 'eyes'
 
 /** A boot, glove or ball: one the user created (is_new, its own code) or one of the game's (edited = a new name, files
  * or picture). Players wear one (their boot and glove), teams play with one (their ball). */
@@ -881,12 +893,32 @@ export interface Equipment extends EditForm, Dated {
   /** Players (boot, glove) or teams (ball) wearing it. */
   wearers: (Ref & { is_new: boolean })[]
   wearer_count: number
+  /** A limited kind (the eyes; backend f14mod.patchlimits): 'in' = goes in the patch (under patch_code), 'over' = left
+   * out by the patch's limit; null = not limited, hidden or without its files. */
+  patch: 'in' | 'over' | null
+  patch_code: number | null
+}
+
+/** How the items of a limited kind fit in the patch (backend f14mod.patchlimits.Fit). */
+export interface PatchLimit {
+  kind: EquipmentKind
+  /** Codes the patch has for the project's items (the game's database field). */
+  capacity: number
+  /** The codes of the items that go in / that the limit leaves out (most used first). */
+  fits: number[]
+  over: number[]
+  /** The game's most used code (what the items over the limit become if the build dialog says so). */
+  substitute: number | null
+  /** Players wearing the items over the limit. */
+  over_uses: number
 }
 
 export interface EquipmentList {
   items: Equipment[]
   /** Free codes left for new items. */
   free: number
+  /** A limited kind: how its items fit in the patch; null = not limited. */
+  limit: PatchLimit | null
 }
 
 export interface EquipmentBody {
@@ -927,6 +959,17 @@ export interface ShareNode {
   /** an update: the id it takes if it comes in as a new item instead (null = none left), and why */
   alt_id?: number | null
   alt_reason?: 'taken' | 'range' | null
+  /** import only, a player: what happens to the generic eyes he brings (they come in with him) */
+  generic?: GenericOutcome[]
+}
+/** A generic part a player of a package brings (backend share.generic_preview): 'game' = the game's own of `code`
+ * (the same picture), 'same' = one the project keeps (`to`), 'new' = comes in as new eyes under `to`, 'full' = no
+ * code left, the game's closest (`to`). */
+export interface GenericOutcome {
+  part: 'eyes' | 'hair'
+  how: 'game' | 'same' | 'new' | 'full'
+  code: number
+  to: number
 }
 export interface ShareTree {
   token: string

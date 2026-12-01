@@ -13,7 +13,7 @@ The overall ratings are not here: the game computes them from the attributes (pl
 import datetime
 from dataclasses import asdict, dataclass
 
-from . import facefill, fifa14, formation
+from . import facefill, fifa14, formation, patchlimits
 
 NAME_FIELDS = {'name.first': 'firstnameid', 'name.last': 'lastnameid', 'name.common': 'commonnameid',
                'name.jersey': 'playerjerseynameid'}
@@ -84,7 +84,10 @@ PLAYER = [
     # (the ranges are the bits of the game's database: hair files above 127, e.g. hair_213, cannot be stored)
     *_codes([('headtypecode', 0, 8191), ('hairtypecode', 0, 127), ('haircolorcode', 0, 15),
              ('facialhairtypecode', 0, 31), ('facialhaircolorcode', 0, 15), ('eyebrowcode', 0, 3),
-             ('sideburnscode', 0, 3), ('eyecolorcode', 1, 8), ('skintypecode', 0, 15)], 'look'),
+             ('sideburnscode', 0, 3)], 'look'),
+    # the generic eyes: any code of the project's (f14mod.patchlimits: only the patch is limited to the field's bits)
+    FieldSpec('eyecolorcode', 'look', 'code', 1, patchlimits.PROJECT_MAX),
+    *_codes([('skintypecode', 0, 15)], 'look'),
     *_codes([('skintonecode', 1, 16), ('bodytypecode', 1, 32), ('jerseysleevelengthcode', 0, 7),
              ('socklengthcode', 0, 3), ('jerseystylecode', 0, 1), ('jerseyfit', 0, 3), ('shortstyle', 0, 1),
              ('hasseasonaljersey', 0, 7)], 'body'),

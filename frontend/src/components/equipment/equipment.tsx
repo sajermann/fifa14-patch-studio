@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Eye,
   Footprints,
   Hand,
   LoaderCircle,
@@ -9,7 +10,7 @@ import {
 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { api } from "@/api/client";
-import type { Equipment, EquipmentKind } from "@/api/types";
+import type { Equipment, EquipmentKind, PatchLimit } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -21,12 +22,13 @@ import { useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useToken } from "@/state/queries";
 
-/** What changes between boots, gloves and balls on the screens (the Street Studio's three pages: BootsPage,
- * GlovesPage, BallsPage and their edit pages). `t` = the prefix of their texts. */
+/** What changes between boots, gloves, balls and generic eyes on the screens (the Street Studio's three pages:
+ * BootsPage, GlovesPage, BallsPage and their edit pages; the eyes are new in this Studio: the same pages). `t` = the
+ * prefix of their texts. */
 export const KINDS: Record<
   EquipmentKind,
   {
-    t: "boots" | "gloves" | "balls";
+    t: "boots" | "gloves" | "balls" | "eyes";
     path: string;
     icon: typeof Footprints;
     thumb: string;
@@ -35,7 +37,11 @@ export const KINDS: Record<
   boot: { t: "boots", path: "/boots", icon: Footprints, thumb: "h-7 w-14" },
   glove: { t: "gloves", path: "/gloves", icon: Hand, thumb: "size-8" },
   ball: { t: "balls", path: "/balls", icon: Volleyball, thumb: "size-8" },
+  eyes: { t: "eyes", path: "/eyes", icon: Eye, thumb: "size-8 rounded-full" },
 };
+
+/** Kinds the user gives only a texture (a glove wears the game's one glove mesh; the eyes have no model). */
+export const TEXTURE_ONLY: EquipmentKind[] = ["glove", "eyes"];
 
 /** A text of the kind's own set (boots.*, gloves.*, balls.*). */
 export function useKindText(kind: EquipmentKind) {
@@ -216,5 +222,49 @@ export function FileField({
       </div>
       <p className="text-xs text-muted-foreground">{hint}</p>
     </div>
+  );
+}
+
+/** How many of a limited kind's items go in the patch ("No patch: 1/1"), red when some are left out by the limit
+ * (the build dialog then asks what to do; new in this Studio, f14mod.patchlimits). */
+export function PatchLimitCount({ limit }: { limit: PatchLimit }) {
+  const { t } = useI18n();
+  const over = limit.over.length;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          className={cn(
+            "cursor-help text-sm tabular-nums",
+            over ? "font-medium text-destructive" : "text-muted-foreground",
+          )}
+        >
+          {t("patchLimit.count", {
+            used: limit.fits.length + over,
+            capacity: limit.capacity,
+          })}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-sm">
+        {over
+          ? t("patchLimit.overHint", { count: over, capacity: limit.capacity })
+          : t("patchLimit.hint", { capacity: limit.capacity })}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** The mark of an item the patch's limit leaves out. */
+export function OverLimitBadge() {
+  const { t } = useI18n();
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex shrink-0 cursor-help items-center gap-1 whitespace-nowrap rounded-md border border-destructive/50 px-1.5 py-0.5 text-xs text-destructive">
+          <AlertTriangle className="size-3" /> {t("patchLimit.badge")}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-sm">{t("patchLimit.badgeHint")}</TooltipContent>
+    </Tooltip>
   );
 }

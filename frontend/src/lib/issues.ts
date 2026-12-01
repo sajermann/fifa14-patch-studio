@@ -13,7 +13,9 @@ export function facePartsText(t: TFunction, parts: readonly string[]) {
 
 /** Validation message in the interface language (by code + params), else the code. */
 export function issueText(t: TFunction, issue: ProjectIssue) {
-  const key = `issue.${issue.code}`
+  // an issue of one kind (the patch's limits: issue.field = the kind) may have its own text: issue.<code>.<kind>
+  const own = issue.field ? `issue.${issue.code}.${issue.field}` : ''
+  const key = own && hasMessage(own) ? own : `issue.${issue.code}`
   const params: Record<string, string | number | string[]> = { ...issue.params }
   if (Array.isArray(issue.params.parts)) params.parts = facePartsText(t, issue.params.parts as string[])
   // the missing fields of a team made from scratch, by their labels ("Color 1, Rival")
@@ -35,6 +37,8 @@ export function issueLink(t: TFunction, issue: ProjectIssue) {
     boot: 'issues.linkBoot',
     glove: 'issues.linkGlove',
     ball: 'issues.linkBall',
+    eyes: 'issues.linkEyes',
   }[issue.kind] as MessageKey
-  return { label: t(label, { name }), to: `/${issue.kind}s/${issue.id}` }
+  const page = (issue.kind as string) === 'eyes' ? 'eyes' : `${issue.kind}s` // the eyes' page is /eyes
+  return { label: t(label, { name }), to: `/${page}/${issue.id}` }
 }

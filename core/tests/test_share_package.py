@@ -357,8 +357,8 @@ def test_generic_parts_a_patch_added_are_known_by_their_files_not_by_their_codes
     assert (player['eyecolorcode'], player['hairtypecode']) == (8, 123)
     assert set(dst.generic_files()['eyes']) == {8} and set(dst.generic_files()['hair']) == {123}
 
-    # other files under the same codes (another patch): hair takes the next free code; eyes have none left (the
-    # database stores 1-8), the closest of the game's
+    # other files under the same codes (another patch): both take the next free code (the eyes too: the project
+    # keeps any number of them, only the patch is limited, f14mod.patchlimits)
     other = os.path.join(tmp_path, 'c')
     os.makedirs(other)
     path = _package(other)
@@ -366,18 +366,56 @@ def test_generic_parts_a_patch_added_are_known_by_their_files_not_by_their_codes
     notes = []
     player = _import_into(dst, path, notes)
     assert player['hairtypecode'] == 124 and set(dst.generic_files()['hair']) == {123, 124}
-    assert player['eyecolorcode'] in range(1, 8) and set(dst.generic_files()['eyes']) == {8}
-    assert ('eyes', 8, player['eyecolorcode'], 'full') in {(n['part'], n['from'], n['to'], n['how']) for n in notes}
+    assert player['eyecolorcode'] == 9 and set(dst.generic_files()['eyes']) == {8, 9}
+    assert ('eyes', 8, 9, 'new') in {(n['part'], n['from'], n['to'], n['how']) for n in notes}
 
 
-def test_a_generic_code_the_game_has_stays_the_games(tmp_path):
+def _game_codes_change(eyes: bytes):
+    """Player 9002 with the game's eyes 3 and hair 20, the package bringing `eyes` as eyes 3."""
     def change(manifest, files):
-        _patch_codes(b'EYES P01', b'HAIR P01')(manifest, files)
+        _patch_codes(eyes, b'HAIR P01')(manifest, files)
         manifest['players'][1]['raw']['players'][0].update(eyecolorcode=3, hairtypecode=20)
         manifest['generic_parts'] = {'eyes': {'3': {'file': 'game/e8'}},
                                      'hair': {'20': {'files': {'hair': 'game/h123', 'hair_textures': 'game/t123'}}}}
+    return change
+
+
+def test_a_generic_code_the_game_has_stays_the_games(tmp_path):
     dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
     path = _package(tmp_path)
-    _rewrite(path, change)
+    game_eyes = _GameGenerics().read('data/sceneassets/heads/eyes_3_1_textures.rx3')
+    _rewrite(path, _game_codes_change(game_eyes))
     player = _import_into(dst, path)
     assert (player['eyecolorcode'], player['hairtypecode']) == (3, 20) and dst.generic_files() == {}
+
+
+def test_eyes_a_patch_redrew_under_a_game_code_get_a_code_of_their_own(tmp_path):
+    dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
+    path = _package(tmp_path)
+    _rewrite(path, _game_codes_change(b'EYES P01'))  # not the game's eyes 3
+    player = _import_into(dst, path)
+    assert (player['eyecolorcode'], player['hairtypecode']) == (8, 20)
+    assert dst.generic_files() == {'eyes': {8: {'eyes': b'EYES P01'}}}
+    assert dst.created('eyes') == [8]  # an item of the screen Eyes
+
+
+def test_the_import_tree_says_what_happens_to_the_eyes(tmp_path):
+    from f14mod import genericparts
+    dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
+    game = _GameGenerics()
+    codes = {p: genericparts.game_codes(game, p) for p in genericparts.FIELD}
+
+    def preview(eyes):
+        folder = os.path.join(tmp_path, eyes.decode()[:8].replace(' ', '_'))
+        os.makedirs(folder, exist_ok=True)
+        path = _package(folder)
+        _rewrite(path, _game_codes_change(eyes))
+        return list(share.generic_preview(share.read(path), dst.generic_kept(), game, codes).values())
+
+    game_eyes = game.read('data/sceneassets/heads/eyes_3_1_textures.rx3')
+    assert preview(game_eyes) == [[{'part': 'eyes', 'how': 'game', 'code': 3, 'to': 3}]]
+    assert preview(b'EYES P01') == [[{'part': 'eyes', 'how': 'new', 'code': 3, 'to': 8}]]
+    assert dst.generic_files() == {}  # only a preview
+    dst.create('eyes', 8, fields={'name': 'A08'})
+    dst.set_equipment_files('eyes', 8, {'texture': b'EYES P01'})
+    assert preview(b'EYES P01') == [[{'part': 'eyes', 'how': 'same', 'code': 3, 'to': 8}]]

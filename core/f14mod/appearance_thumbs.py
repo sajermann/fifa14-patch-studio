@@ -5,7 +5,7 @@ Apt archive with one DDS texture whose top left swatch is the picture), else a f
 the code (facepack.thumbnail):
   haircolorcode        haircolor/color_hair_<code>
   skintonecode         skintone/complexion_<code> (1-10; 0 is an empty silhouette)
-  eyecolorcode         eyecolor/eye_<code - 1>
+  eyecolorcode         eyecolor/eye_<code - 1> (a code without one, the project's eyes: the middle of its texture)
   facialhaircolorcode  facialhaircolor/facial_hair_<code>
   headtypecode         drawn: generic head <code>
   hairtypecode         drawn: model head + hair <code>, in the hair color `variant`
@@ -16,7 +16,7 @@ import struct
 
 from PIL import Image
 
-from . import facepack, images, preview
+from . import facefill, facepack, images, preview
 
 READY = {'haircolorcode': ('haircolor/color_hair_{}', 0), 'skintonecode': ('skintone/complexion_{}', 0),
          'eyecolorcode': ('eyecolor/eye_{}', -1), 'facialhaircolorcode': ('facialhaircolor/facial_hair_{}', 0)}
@@ -92,10 +92,26 @@ def _drawn(files, field: str, code: int, variant: int) -> Image.Image:
     return images.decode_png(png)
 
 
+def _eyes(files, code: int) -> Image.Image:
+    from .equipment import eyes_thumbnail
+    data = files.read(facefill.EYES_PATH.format(code))
+    if data is None:
+        raise ThumbError(f'eyecolorcode {code}')
+    try:
+        return eyes_thumbnail(data, SIZE)
+    except images.UNREADABLE as e:
+        raise ThumbError(f'eyecolorcode {code}: {e}') from e
+
+
 def thumbnail(files, field: str, code: int, variant: int = 0) -> Image.Image:
     """The picture of one value of a look code (RGBA, SIZE pixels); raises ThumbError when there is none."""
     if field in READY:
-        return _ready(files, field, code)
+        try:
+            return _ready(files, field, code)
+        except ThumbError:
+            if field != 'eyecolorcode':
+                raise
+            return _eyes(files, code)  # a code the game has no picture of (the project's eyes): its texture
     if field in DRAWN:
         try:
             return _drawn(files, field, code, variant)

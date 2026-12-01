@@ -19,12 +19,15 @@ import { Button } from "@/components/ui/button";
 import { useI18n, type MessageKey } from "@/i18n";
 import { useFrom } from "@/lib/back";
 
-const FIELD: Record<EquipmentKind, string> = {
+/** The kinds a player or team picks here (the generic eyes are picked on the player's Look tab). */
+type WornKind = Exclude<EquipmentKind, "eyes">;
+
+const FIELD: Record<WornKind, string> = {
   boot: "shoetypecode",
   glove: "gkglovetypecode",
   ball: "balltype",
 };
-const TEXTS: Record<EquipmentKind, string> = {
+const TEXTS: Record<WornKind, string> = {
   boot: "playerBoots",
   glove: "playerGloves",
   ball: "teamBall",
@@ -41,7 +44,7 @@ export function EquipmentChoice({
   setField,
   preferredPosition,
 }: {
-  kind: EquipmentKind;
+  kind: WornKind;
   owner: string;
   values: Record<string, FieldValue>;
   fields: Record<string, FieldValue>;

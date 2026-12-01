@@ -20,6 +20,8 @@ import {
   EquipmentWarnings,
   equipmentPath,
   KINDS,
+  OverLimitBadge,
+  PatchLimitCount,
   useEquipmentList,
   useEquipmentName,
   useEquipmentWarnings,
@@ -116,13 +118,17 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
           <p className="text-sm text-muted-foreground">{k("description")}</p>
         </div>
         <div className="flex items-center gap-3">
-          {data && (
-            <span
-              className="text-sm text-muted-foreground tabular-nums"
-              title={k("slotsHint", { total })}
-            >
-              {k("slots", { used: created, total })}
-            </span>
+          {data?.limit ? (
+            <PatchLimitCount limit={data.limit} />
+          ) : (
+            data && (
+              <span
+                className="text-sm text-muted-foreground tabular-nums"
+                title={k("slotsHint", { total })}
+              >
+                {k("slots", { used: created, total })}
+              </span>
+            )
           )}
           <Button
             disabled={create.isPending || (!!data && !data.free)}
@@ -271,6 +277,7 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
                   </Link>
                   {!e.is_new && <OriginalBadge edited={e.edited} />}
                   {e.hidden && <OutOfPatchBadge />}
+                  {e.patch === "over" && <OverLimitBadge />}
                 </span>
               </TableCell>
               <TableCell className="max-w-48 truncate text-right text-muted-foreground">

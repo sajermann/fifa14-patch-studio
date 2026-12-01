@@ -1,0 +1,63 @@
+"""The patch's limits (f14mod.patchlimits) seen from the project's database: who wears each limited item (the game's
+players and the project's), the fit of each limited kind, the issue that stops the build and the build actions the
+user may pick for it. Used by the screens of the limited kinds (equipment_routes), the issues and the build."""
+import sqlite3
+
+from f14mod import builder, patchlimits
+
+from . import queries
+
+ACTION_SUFFIX = ':' + patchlimits.SUBSTITUTE  # a build action: '<kind>:substitute'
+
+
+def wearer_code_sql(limit: patchlimits.Limit, alias: str = 'pl') -> str:
+    """SQL: the code of `limit`'s kind a player wears in the game: a generic head its field (the project's value,
+    else the game's), a real face the code its fill points at (a face that lacked the part, facefill), else NULL."""
+    column = (f"COALESCE({queries._saved(limit.owner, alias, limit.column)}, "  # noqa: SLF001
+              f"json_extract({alias}.raw, '$.{limit.column}'))")
+    if not limit.fill_key:
+        return column
+    fill = (f"(SELECT json_extract(value, '$.fill.{limit.fill_key}') FROM p.fields WHERE kind = '{limit.owner}' "
+            f"AND id = {alias}.id AND field = 'face')")
+    return f"(CASE WHEN {queries._real_face(alias)} = 1 THEN {fill} ELSE {column} END)"  # noqa: SLF001
+
+
+def wearers_sql(limit: patchlimits.Limit) -> str:
+    """SQL: id, name, is_new and code (wearer_code_sql) of every player (:lang = the names' language)."""
+    return (f"SELECT pl.id, {queries._player_name('pl')} AS name, pl.is_new, "  # noqa: SLF001
+            f"{wearer_code_sql(limit)} AS code FROM v_players pl")
+
+
+def uses(con: sqlite3.Connection, lang: str) -> dict[str, dict[int, int]]:
+    """{kind: {code: how many wear it}} of every limited kind."""
+    out = {}
+    for name, limit in patchlimits.LIMITS.items():
+        rows = con.execute(f'SELECT code, COUNT(*) FROM ({wearers_sql(limit)}) WHERE code > 0 GROUP BY code',
+                           {'lang': lang})
+        out[name] = {int(code): n for code, n in rows}
+    return out
+
+
+def fits(con: sqlite3.Connection, lang: str, files, project) -> tuple[dict[str, patchlimits.Fit], dict]:
+    """(the fit of each limited kind, the uses it was made with)."""
+    counted = uses(con, lang)
+    return builder.limit_fits(files, project, counted), counted
+
+
+def issues(found: dict[str, patchlimits.Fit], counted: dict) -> list[dict]:
+    """The error of each limited kind with items over the limit: the build stops unless the user picks its action
+    (the build dialog offers it: params.action)."""
+    from .validation import _issue  # noqa: PLC0415 - validation imports the queries this module does
+    out = []
+    for name, f in found.items():
+        if f.over:  # field = the limited kind (the issue is the project's, of no entity)
+            params = {k: v for k, v in f.as_dict(counted.get(name)).items() if k != 'kind'}
+            out.append(_issue('patch_limit_over', 'error', None, None, name, **params,
+                              total=len(f.codes) + len(f.over), action=name + ACTION_SUFFIX))
+    return out
+
+
+def check_actions(actions) -> list[str]:
+    """The build actions the API takes (unknown ones dropped)."""
+    allowed = {name + ACTION_SUFFIX for name in patchlimits.LIMITS}
+    return [a for a in dict.fromkeys(actions or ()) if a in allowed]

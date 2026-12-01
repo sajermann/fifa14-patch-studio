@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Check, Circle, Loader2, Square } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '@/api/client'
-import type { ImportStep, ShareKind } from '@/api/types'
+import type { ImportStep, InspectStep, ShareKind } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useI18n, type MessageKey } from '@/i18n'
@@ -37,10 +37,19 @@ export type ZipReading = { name: string; sent: number; total: number; started: n
 
 const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(1)
 
+// what the backend does with the zip once it has it all (backend share_routes.INSPECT_STEPS, after 'receive')
+const READ_STEPS: { key: InspectStep; label: MessageKey; count?: MessageKey }[] = [
+  { key: 'read', label: 'share.stepRead' },
+  { key: 'ids', label: 'share.stepIds', count: 'share.countItems' },
+  { key: 'eyes', label: 'share.stepEyes', count: 'share.countPlayers' },
+  { key: 'tree', label: 'share.stepTree', count: 'share.countItems' },
+]
+
 /** Progress of sending and reading a zip on the Import page (same layout as ImportProgressDialog): the bytes sent,
- * then the backend reading it. "Parar" lets the file go; nothing changes in the project. */
+ * then each step of the backend reading it (polled: what it is on and how far, in batches). "Parar" lets the file
+ * go; nothing changes in the project. */
 export function ZipReadDialog({ reading, onStop }: { reading: ZipReading | null; onStop: () => void }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!reading) return
@@ -50,10 +59,30 @@ export function ZipReadDialog({ reading, onStop }: { reading: ZipReading | null;
   const sent = reading?.total ? Math.min(reading.sent / reading.total, 1) : 0
   const uploaded = sent >= 1
   const elapsed = reading ? Math.max(0, (now - reading.started) / 1000) : 0
+  const { data: progress } = useQuery({
+    queryKey: ['inspect-progress', reading?.started],
+    queryFn: api.shareInspectProgress,
+    enabled: !!reading && uploaded,
+    refetchInterval: POLL_MS,
+  })
+  // the backend's step (the previous zip's while this one is still being received: not trusted until 'read')
+  const at = uploaded && progress?.running && progress.step !== 'receive' ? progress.step : undefined
+  const index = at ? READ_STEPS.findIndex((s) => s.key === at) : -1
   const steps = [
-    { key: 'send', label: t('share.stepSend'), state: uploaded ? 'done' : 'running' },
-    { key: 'read', label: t('share.stepRead'), state: uploaded ? 'running' : 'pending' },
+    { key: 'send', label: t('share.stepSend'), state: uploaded ? 'done' : 'running', detail: null as string | null },
+    ...READ_STEPS.map((s, i) => {
+      const state = !uploaded ? 'pending' : index < 0 ? (i === 0 ? 'running' : 'pending') : i < index ? 'done' : i === index ? 'running' : 'pending'
+      const counting = state === 'running' && s.count && progress?.total
+      return {
+        key: s.key,
+        label: t(s.label),
+        state,
+        detail: counting ? t(s.count!, { done: (progress?.done ?? 0).toLocaleString(lang), total: progress!.total!.toLocaleString(lang) }) : null,
+      }
+    }),
   ] as const
+  const running = steps.find((s) => s.state === 'running')
+  const item = at === 'tree' || at === 'eyes' ? progress?.item : null
 
   return (
     <Dialog open={!!reading}>
@@ -87,10 +116,15 @@ export function ZipReadDialog({ reading, onStop }: { reading: ZipReading | null;
                   {t('share.sentMb', { sent: mb(Math.min(reading.sent, reading.total)), total: mb(reading.total) })}
                 </span>
               )}
+              {step.detail && <span className="text-xs text-muted-foreground tabular-nums">{step.detail}</span>}
             </li>
           ))}
         </ul>
-        {uploaded && <p className="text-xs text-muted-foreground">{t('share.readHint')}</p>}
+        {uploaded && running && (
+          <p className="truncate text-xs text-muted-foreground" title={item ?? undefined}>
+            {item ? t('share.readingItem', { name: item }) : t('share.readHint')}
+          </p>
+        )}
         <div className="flex items-center gap-3 border-t pt-3">
           <p className="flex-1 text-xs text-muted-foreground">{t('share.readStopHint')}</p>
           <Button variant="outline" size="sm" onClick={onStop}>

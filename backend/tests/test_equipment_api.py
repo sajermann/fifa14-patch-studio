@@ -92,3 +92,85 @@ def test_blank_and_copied_items(client):
     for code in (blank['code'], copy['code'], again['code']):
         client.post('/api/bulk-delete', json={'kind': 'boot', 'ids': [code]})
     client.delete(f"/api/adboards/{board['id']}")
+
+
+def test_generic_eyes(client):
+    """The screen Eyes: the game's generic eyes and the project's (code 8 is the only one the database has left in a
+    clean game: the fake game has only eyes GENERIC_EYES, so the others are free), a texture only."""
+    listing = client.get('/api/equipment/eyes').json()
+    assert [(e['code'], e['is_new']) for e in listing['items']] == [(fakegame.GENERIC_EYES, False)]
+    # the project keeps any number (only the patch is limited: codes 1-8 but the game's, f14mod.patchlimits)
+    assert listing['free'] > 1000 and listing['limit']['capacity'] == 7 and listing['limit']['over'] == []
+    game_eyes = client.get(f'/api/equipment/eyes/{fakegame.GENERIC_EYES}').json()
+    assert game_eyes['needs'] == ['texture'] and game_eyes['listed'] and game_eyes['game_name'] is None
+    assert client.get(f'/api/equipment/eyes/{fakegame.GENERIC_EYES}/picture.png').headers['content-type'] == 'image/png'
+    assert client.get(f'/api/equipment/eyes/{fakegame.GENERIC_EYES}/preview.png').status_code == 200
+    assert client.get(f'/api/equipment/eyes/{fakegame.GENERIC_EYES}/preview.glb').status_code == 404  # no model
+
+    eyes = client.post('/api/equipment/eyes', json={'name': 'O01', 'copy_of': fakegame.GENERIC_EYES}).json()
+    code = eyes['code']
+    assert eyes['is_new'] and eyes['complete'] and eyes['files'] == ['texture'] and code != fakegame.GENERIC_EYES
+    assert client.post(f'/api/equipment/eyes/{code}/files', json={'mesh': _b64(b'x')}).status_code == 400
+    texture = fakegame.kit_rx3((200, 30, 30))
+    r = client.post(f'/api/equipment/eyes/{code}/files', json={'texture': _b64(texture)})
+    assert r.status_code == 200, r.text
+
+    # only a generic head wears them (STAR has a real face, KEEPER a generic head)
+    for pid in (fakegame.STAR, fakegame.KEEPER):
+        r = client.put(f'/api/players/{pid}', json={'fields': {'eyecolorcode': code}})
+        assert r.status_code == 200, r.text
+    assert [w['id'] for w in client.get(f'/api/equipment/eyes/{code}').json()['wearers']] == [fakegame.KEEPER]
+
+    assert client.put(f'/api/equipment/eyes/{code}/hidden', json={'hidden': True}).json()['hidden']
+    assert client.delete(f'/api/equipment/eyes/{code}').json() == {'deleted': True}
+    assert 'eyecolorcode' not in client.get(f'/api/players/{fakegame.KEEPER}').json()['saved']
+    for pid in (fakegame.STAR, fakegame.KEEPER):  # the game's players as they were (other tests use them)
+        client.delete(f'/api/players/{pid}/edits')
+
+
+def test_eyes_over_the_patch_limit(client):
+    """More eyes than the patch holds: an error the build dialog can get past (the game's most used eyes for that
+    build only); a real face filled with one of them counts as wearing it."""
+    capacity = client.get('/api/equipment/eyes').json()['limit']['capacity']
+    texture = _b64(fakegame.kit_rx3((200, 30, 30)))
+    codes = []
+    for n in range(capacity + 2):
+        eyes = client.post('/api/equipment/eyes', json={'name': f'O{n + 1:02d}'}).json()
+        client.post(f"/api/equipment/eyes/{eyes['code']}/files", json={'texture': texture})
+        codes.append(eyes['code'])
+    from f14api import main  # a face of a pack filled with the project's eyes (as an import leaves it)
+    face = {'source': 'pack', 'pack': 'x', 'id': 1, 'fill': {'eyes': codes[-1]}}
+    main.project().save('player', fakegame.STAR, None, {'face': face})
+    listing = client.get('/api/equipment/eyes').json()
+    assert listing['limit']['capacity'] == capacity and len(listing['limit']['over']) == 2
+    assert codes[-1] not in listing['limit']['over']  # the most used goes in
+    states = {e['code']: e['patch'] for e in listing['items'] if e['is_new']}
+    assert sorted(states.values()).count('over') == 2 and states[codes[-1]] == 'in'
+    assert [w['id'] for w in client.get(f'/api/equipment/eyes/{codes[-1]}').json()['wearers']] == [fakegame.STAR]
+
+    issue = next(i for i in client.get('/api/issues').json()['issues'] if i['code'] == 'patch_limit_over')
+    assert issue['severity'] == 'error' and issue['params']['action'] == 'eyes:substitute'
+    assert issue['params']['over'] and issue['params']['capacity'] == capacity
+    r = client.post('/api/patch/build', json={'actions': []})
+    assert r.status_code == 409 and r.json()['detail']['code'] == 'patch_limit_over'
+    # hiding two of them is enough: nothing over the limit
+    for code in listing['limit']['over']:
+        client.put(f'/api/equipment/eyes/{code}/hidden', json={'hidden': True})
+    assert not [i for i in client.get('/api/issues').json()['issues'] if i['code'] == 'patch_limit_over']
+
+    # deleting the filled face's eyes: the fill drops it (the face goes as its pack has it)
+    client.delete(f'/api/equipment/eyes/{codes[-1]}')
+    assert 'fill' not in main.project().fields('player', fakegame.STAR)['face']
+    client.delete(f'/api/players/{fakegame.STAR}/edits')  # the game's player as he was (other tests use him)
+
+
+def test_issues_with_a_generic_code_nobody_has(client):
+    """A generic head whose eyes nobody has (a code typed in another tool): a warning, and the list still loads (its
+    param `code` once clashed with the issue's own code: every issue was lost)."""
+    from f14api import main
+    main.project().save('player', fakegame.KEEPER, None, {'eyecolorcode': 500})
+    r = client.get('/api/issues')
+    assert r.status_code == 200, r.text
+    found = [i for i in r.json()['issues'] if i['code'] == 'generic_eyes_missing']
+    assert found and found[0]['params']['code'] == 500
+    client.delete(f'/api/players/{fakegame.KEEPER}/edits')

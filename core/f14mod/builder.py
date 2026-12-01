@@ -30,12 +30,12 @@ import re
 from PIL import Image
 
 from . import (adboards, bh, buildcache, crowd, equipment, facefill, faceconv, fields, fifa14, flags, genericparts, images,
-               interface, menus, rx3, stadium_files, t3db, teamkits, workers)
+               interface, menus, patchlimits, rx3, stadium_files, t3db, teamkits, workers)
 from .big import BigArchive, normalize, rebuild
 from .dbedit import Database, LanguageStrings, Table
 from .gamefs import DATABASE, GameFiles
-from .project import (ADBOARD_PICTURE, DEFAULT_LANG, EQUIPMENT_KINDS, EQUIPMENT_PICTURE, MENU_ANIMATED, MENU_KIND,
-                      MENU_PAGE, MENU_PICTURE, UI_ID, UI_KIND, Project)
+from .project import (ADBOARD_PICTURE, DEFAULT_LANG, EQUIPMENT_KINDS, EQUIPMENT_PICTURE, EYES, MENU_ANIMATED,
+                      MENU_KIND, MENU_PAGE, MENU_PICTURE, UI_ID, UI_KIND, Project)
 
 LOCALE = 'data/loc/locale.big'
 
@@ -254,6 +254,8 @@ def language_edits(project: Project) -> dict[str, dict[str, str]]:
                         lang = FILL_ONLY
                     out.setdefault(lang, {})[f'{prefix}{oid}'] = text
     for kind in EQUIPMENT_KINDS:  # the names of boots, gloves and balls: one text for every language
+        if kind not in equipment.NAME_STRING:  # the generic eyes have no name in the game
+            continue
         for oid in set(project.created(kind)) | set(project.edited(kind)):
             name = (project.fields(kind, oid).get('name') or '').strip()
             if name:
@@ -1582,8 +1584,9 @@ def write_equipment_rows(db: Database, project: Project) -> dict:
 
 
 def write_generic(project: Project, builder: 'PatchBuilder') -> int:
-    """The generic eyes and hair a package brought that the game lacks (f14mod.genericparts), at the game's generic
-    paths (a patch of the source game adds them the same way); how many files."""
+    """The project's generic eyes (items of kind EYES: new codes and the game's given a new file) and the hair a
+    package brought that the game lacks (f14mod.genericparts), at the game's generic paths (a patch of the source game
+    adds them the same way); how many files."""
     found = genericparts.game_paths(project.generic_files())
     for path, data in found.items():
         builder.put(path, data)
@@ -1596,6 +1599,8 @@ def write_equipment(files: GameFiles, project: Project, builder: 'PatchBuilder')
     done = {}
     game_gloves = set(equipment.game_codes(files, 'glove'))
     for kind in EQUIPMENT_KINDS:
+        if kind == EYES:  # written with the other generic parts (write_generic)
+            continue
         created = set(project.created(kind))
         for code in sorted(created | set(project.edited(kind))):
             own = project.equipment_files(kind, code)
@@ -1671,15 +1676,39 @@ def language_files(lang: str, base: bytes | None, upd: bytes | None, wanted: dic
     return out
 
 
+def limit_fits(files: GameFiles, project: Project, uses: dict[str, dict[int, int]] | None = None
+               ) -> dict[str, patchlimits.Fit]:
+    """The fit of each limited kind (f14mod.patchlimits) of the project's visible items. uses: {kind: {code: how
+    many wear it}} (the game's players too: f14api.validation); None = only what the project's fields say."""
+    visible = project.visible()
+    out = {}
+    for name, limit in patchlimits.LIMITS.items():
+        counted = (uses or {}).get(name)
+        if counted is None:
+            counted = {}
+            for values in project.all_fields(limit.owner).values():
+                face = values.get('face') if isinstance(values.get('face'), dict) else {}
+                code = (face.get('fill') or {}).get(limit.fill_key) if face.get('source') == 'pack'                     else values.get(limit.column)
+                if isinstance(code, int):
+                    counted[code] = counted.get(code, 0) + 1
+        kept = visible.generic_files((name,)).get(name) or {}
+        items = [c for c in visible.created(name) if c in kept]
+        out[name] = patchlimits.fit(limit, equipment.game_codes(files, name), items, counted, project.created(name))
+    return out
+
+
 def build(files: GameFiles, project: Project, out_dir: str, progress=None, worker_count: int | None = None,
-          cache: buildcache.BuildCache | None = None, cancel=None, log=None, name_of=None) -> dict:
+          cache: buildcache.BuildCache | None = None, cancel=None, log=None, name_of=None,
+          fits: dict[str, patchlimits.Fit] | None = None, actions=()) -> dict:
     """The patch of the project over the clean game.
     progress(step, done, total, kind=None, name=None): step of BUILD_STEPS; the 'images' step also says what it waits
     for (kind: kit, crest, photo, league, flag, adboard; name: the team, player...). worker_count: processes for the language
     texts and threads for the pictures (None = workers.plan(), the machine's defaults). cache: a
     buildcache.BuildCache whose folder keeps texts and pictures between builds (None = no cache); entries this build
     did not use are deleted at the end. cancel: a threading.Event; once set, the build stops (BuildCancelled) at the
-    next check and leaves out_dir as it was. log(line): what the build is doing. name_of(kind, id): shown names."""
+    next check and leaves out_dir as it was. log(line): what the build is doing. name_of(kind, id): shown names.
+    fits: the limited kinds' fits (limit_fits; None = made here); actions: the build actions the user picked for them
+    ('eyes:substitute': for this build only, f14mod.patchlimits). Items over a limit without one: BuildError."""
     step = progress or (lambda *_, **__: None)
     say = log or (lambda _line: None)
 
@@ -1702,7 +1731,13 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
              count=(done, total) if total else None)
 
     part('check')  # before visible(): on a big project its checks take a moment
+    if fits is None:
+        fits = limit_fits(files, project)
     project = project.visible()  # what is left out of the patch is not built
+    try:  # the limited kinds under the codes the game's fields hold (the build actions apply here, saved nowhere)
+        project = patchlimits.apply(project, fits, actions)
+    except patchlimits.LimitError as e:
+        raise BuildError('patch_limit_over', ', '.join(e.kinds)) from e
     pool = ThreadPoolExecutor(max_workers=worker_count)
     builder = PatchBuilder(files, pool, cache, name_of)
     if cache is not None:

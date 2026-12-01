@@ -5,9 +5,11 @@ and his hair hair/hair_<hairtypecode>_1_0 + hair_<hairtypecode>_1_textures (+ ha
 from afar). A patch may add codes of its own (a new eye color 8, a new hair 123); a player exported from it keeps that
 code, and a game without the file shows the eyes checkered and the player bald.
 
-Two patches may add the same code with different files, so a file is known by its content, never by its code:
+Two patches may add the same code with different files, so a file is known by its content, never by its code (eyes:
+by the picture of the texture, so the same eyes saved again by another tool are still the same):
   - the game already has the code: the player uses the game's file (the code stays; the game's codes are never
-    replaced, a project has few free codes);
+    replaced, a project has few free codes); eyes only when they look the same as the game's (a patch that redrew
+    the game's eyes 3 brings other eyes: they go on as below);
   - the project already keeps the same files (same digest) under some code: the player takes that code;
   - else the files go into the project under the first code free in the game and in the project (the package's own
     code when it is free), and the player's code is rewritten to it;
@@ -48,8 +50,17 @@ def whole(part: str, files: dict) -> bool:
 
 
 def digest(part: str, files: dict[str, bytes]) -> str:
-    """What tells two parts apart: the digest of all its files (kind by kind)."""
+    """What tells two parts apart: the digest of all its files (kind by kind); eyes: of the texture's picture (its
+    pixels), else of the file."""
     h = hashlib.sha1()
+    if part == 'eyes':
+        data = files.get('eyes') or b''
+        try:
+            img = rx3.to_image(data, rx3.textures(data)[0]).convert('RGBA')
+            h.update(b'pixels:' + struct.pack('<2I', *img.size) + img.tobytes())
+            return h.hexdigest()
+        except (KeyError, IndexError, ValueError, OSError, TypeError, struct.error):  # not a texture the app reads
+            pass
     for kind in PATHS[part]:
         data = files.get(kind) or b''
         h.update(kind.encode() + b'\0' + len(data).to_bytes(8, 'little') + data)
@@ -103,23 +114,34 @@ def nearest(files, part: str, data: dict[str, bytes], codes: set[int]) -> int | 
     return min(scored)[1] if scored else min(codes)
 
 
-def resolve(part: str, code: int, data: dict[str, bytes], game: set[int], kept: dict[int, str]) -> tuple[str, int]:
+def resolve(part: str, code: int, data: dict[str, bytes], game: set[int], kept: dict[int, str],
+            game_same: bool = True, mark: str | None = None) -> tuple[str, int]:
     """Where a part of the package goes (see the module): ('game', code), ('same', code of the project),
     ('new', free code: the files go into the project under it) or ('full', -1: no code left, nearest() decides).
-    game = the game's codes of the part; kept = {code: digest} of the project's."""
+    game = the game's codes of the part; kept = {code: digest} of the project's; game_same = the part looks the same as
+    the game's of that code (same_as_game; when it does not, the game's code is not used)."""
     low, high = code_range(part)
-    if code in game:
+    if code in game and game_same:
         return 'game', code
-    mark = digest(part, data)
+    mark = mark or digest(part, data)  # (the caller's, when it has it already)
     for c, d in sorted(kept.items()):
         if d == mark:
             return 'same', c
-    if low <= code <= high and code not in kept:
+    if low <= code <= high and code not in kept and code not in game:
         return 'new', code
     for c in range(low, high + 1):
         if c not in game and c not in kept:
             return 'new', c
     return 'full', -1
+
+
+def same_as_game(files, part: str, code: int, data: dict[str, bytes]) -> bool:
+    """The package's part looks the same as the game's of the same code (eyes: the same picture; hair is not compared
+    yet: always the game's)."""
+    if part != 'eyes':
+        return True
+    theirs = files.read(PATHS['eyes']['eyes'].format(code))
+    return theirs is None or digest('eyes', {'eyes': theirs}) == digest('eyes', data)
 
 
 class Overlay:

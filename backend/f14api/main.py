@@ -18,7 +18,10 @@ from . import settings  # noqa: I001 - first: it puts the core folder on the pat
 from f14mod import (buildcache, builder, crowd, fields, fifa14, flags, genericparts, images, install_check, installer, kitnumberfonts, kitprint,  # noqa: E402
                     preview, rx3, stadium3d, stadium_files, teamkits, workers)
 
+from f14mod.project import EQUIPMENT_KINDS  # noqa: E402
+
 from . import diagnostics, dialogs, patch_info, queries, validation  # noqa: E402
+from . import limits as patch_limits  # noqa: E402
 from .state import GameState, Jobs, project  # noqa: E402
 
 log = logging.getLogger('f14api')
@@ -69,14 +72,16 @@ app = FastAPI(title='FIFA 14 Patch Studio', version=settings.APP_VERSION, lifesp
 
 @app.get('/api/issues')
 def get_issues():
-    """The project's problems (errors stop the build, warnings do not); empty while the game is not ready."""
+    """The project's problems (errors stop the build, warnings do not; an error with `params.action` is one the
+    build dialog can get past for one build: f14api.limits); empty while the game is not ready."""
     if game.state != 'ready' or not game.catalog_path:
         return {'issues': []}
     kept = project().generic_kept()
     generic = {part: genericparts.game_codes(game.files(), part) | set(kept.get(part, {}))
                for part in genericparts.FIELD}
     with db() as con:
-        return {'issues': validation.issues(con, lang(), generic)}
+        found = validation.issues(con, lang(), generic)
+        return {'issues': patch_limits.issues(*patch_limits.fits(con, lang(), game.files(), project())) + found}
 
 
 _last_counts: dict = {}
@@ -1614,14 +1619,27 @@ def _name_lookup():
     return name_of, close
 
 
+class BuildBody(BaseModel):
+    # the build actions the user picked in the build dialog, for this build only ('eyes:substitute': the items over
+    # the patch's limit become the game's most used one; f14mod.patchlimits, f14api.limits)
+    actions: list[str] = []
+
+
 @app.post('/api/patch/build')
-def build_patch():
+def build_patch(body: Optional[BuildBody] = None):
     """Starts the build (a job); GET /api/patch/progress says where it is, POST /api/patch/build/cancel stops it.
-    Texts and pictures go to the build cache (f14mod.buildcache): building again only makes what changed."""
+    Texts and pictures go to the build cache (f14mod.buildcache): building again only makes what changed.
+    Items over a limit of the patch without the action for them: 409 patch_limit_over (nothing starts)."""
     global build_progress
     if game.state != 'ready':
         raise ApiError(409, 'game_not_ready')
     files, proj, cfg = game.files(), project(), settings.load()
+    actions = patch_limits.check_actions(body.actions if body else ())
+    with db() as con:
+        fits, _ = patch_limits.fits(con, lang(), files, proj)
+    over = [name for name, f in fits.items() if f.over and name + patch_limits.ACTION_SUFFIX not in actions]
+    if over:
+        raise ApiError(409, 'patch_limit_over', ', '.join(over))
     cache = buildcache.BuildCache(BUILD_CACHE_DIR)
     prog = {'running': True, 'steps': list(builder.BUILD_STEPS), 'step': None, 'done': 0, 'total': 0, 'message': '',
             'started_at': time.time(), 'finished_at': None, 'error': None, 'item': None, 'stopping': False,
@@ -1646,7 +1664,8 @@ def build_patch():
         try:
             summary = builder.build(files, proj, settings.PATCH_DIR, progress,
                                     worker_count=workers.plan(cfg.build_cores, cfg.build_memory_percent),
-                                    cache=cache, cancel=build_cancel, log=log_line, name_of=name_of)
+                                    cache=cache, cancel=build_cancel, log=log_line, name_of=name_of,
+                                    fits=fits, actions=actions)
             patch_info.write(settings.PATCH_DIR, built_from, summary.pop('hashes', None))
         except builder.BuildCancelled:
             prog['cancelled'] = True
@@ -1873,7 +1892,7 @@ def _bulk_delete(body: BulkDeleteBody):
     resets = {'country': reset_country, 'league': reset_league, 'team': reset_team,
               'player': player_routes.reset_player, 'stadium': reset_stadium,
               'adboard': adboard_routes.reset_adboard}  # a game board: its own picture again
-    for gear in ('boot', 'glove', 'ball'):  # a created item leaves the project, a game item is restored
+    for gear in EQUIPMENT_KINDS:  # a created item leaves the project, a game item is restored
         deletes[gear] = resets[gear] = (lambda kind: lambda oid: equipment_routes.delete_equipment(kind, oid))(gear)
     if body.kind not in resets:
         raise ApiError(400, 'bad_request', 'kind')

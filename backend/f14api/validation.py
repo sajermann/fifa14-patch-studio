@@ -18,7 +18,8 @@ ROLES = (CAPTAIN, *fifa14.TAKERS.values())
 
 
 def _issue(code: str, severity: str, kind: str | None = None, oid: int | None = None, field: str | None = None,
-           **params) -> dict:
+           /, **params) -> dict:
+    # positional only: a message may have params of the same names (generic_eyes_missing: `code` = the eyes' code)
     return {'code': code, 'severity': severity, 'kind': kind, 'id': oid,
             'entity': f'{kind}:{oid}' if kind else None, 'field': field, 'params': params, 'name': None}
 
@@ -292,7 +293,7 @@ def _names(con, out, lang):
            'stadium': f'SELECT {queries._stadium_name()} FROM v_stadiums s WHERE s.id = :id'}  # noqa: SLF001
     cache = {}
     for i in out:
-        if i['kind'] in ('adboard', 'boot', 'glove', 'ball'):  # their name is a field of the project
+        if i['kind'] in ('adboard', *EQUIPMENT_NEEDS):  # their name is a field of the project
             row = con.execute("SELECT json_extract(value, '$') FROM p.fields WHERE kind = ? AND id = ? AND "
                               "field = 'name'", (i['kind'], i['id'])).fetchone()
             i['name'] = row[0] if row else None

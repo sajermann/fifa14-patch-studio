@@ -1,14 +1,17 @@
 import { hasMessage, translate } from '@/i18n'
-import type { ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, FormationList, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, CrowdSlot, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue, MenuBody, MenuDetail, MenuEdits, MenuNames, InterfaceDetail } from './types'
+import type { ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, FormationList, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InspectProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, CrowdSlot, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue, MenuBody, MenuDetail, MenuEdits, MenuNames, InterfaceDetail } from './types'
 
 /** Error of the backend; `message` is in the interface language when the app knows its code. */
 export class ApiError extends Error {
   status: number
   code?: string
-  constructor(status: number, code: string | undefined, message: string) {
+  /** the backend's detail (e.g. the kinds over a limit of the patch: "eyes") */
+  detail?: string
+  constructor(status: number, code: string | undefined, message: string, detail?: string) {
     super(message)
     this.status = status
     this.code = code
+    this.detail = detail
   }
 }
 
@@ -43,7 +46,7 @@ async function errorOf(res: Response): Promise<ApiError> {
   const d = (detail && typeof detail === 'object' ? detail : {}) as { code?: string; detail?: string }
   const key = `apiError.${d.code}`
   const text = d.code && hasMessage(key) ? translate(key) : translate('apiError.status', { status: res.status })
-  return new ApiError(res.status, d.code, d.detail ? `${text} (${d.detail})` : text)
+  return new ApiError(res.status, d.code, d.detail ? `${text} (${d.detail})` : text, d.detail)
 }
 
 const get = <T>(url: string) => request<T>('GET', url)
@@ -229,7 +232,8 @@ export const api = {
 
   /** Cores and memory of this machine and the build's defaults (f14mod.workers). */
   machine: () => get<MachineInfo>('/api/machine'),
-  buildPatch: () => post<Job>('/api/patch/build'),
+  /** actions: the build actions the user picked in the build dialog, for this build only ('eyes:substitute'). */
+  buildPatch: (actions: string[] = []) => post<Job>('/api/patch/build', { actions }),
   buildProgress: () => get<BuildProgress>('/api/patch/progress'),
   /** Asks the running build to stop; what was made stays in the build cache. */
   cancelBuild: () => post<{ stopping: boolean }>('/api/patch/build/cancel'),
@@ -262,6 +266,8 @@ export const api = {
   /** asNew: items that would update what came in from the same origin before and come in as new items instead */
   shareApply: (token: string, keys: string[], fillMissing = true, asNew: string[] = []) => post<Job>('/api/share/apply', { token, keys, fill_missing: fillMissing, as_new: asNew }),
   importProgress: () => get<ImportProgress>('/api/share/apply/progress'),
+  /** Where the zip shareInspect sent is being read. */
+  shareInspectProgress: () => get<InspectProgress>('/api/share/inspect/progress'),
   /** Asks the running import to stop: nothing it wrote stays. */
   cancelImport: () => post<{ stopping: boolean }>('/api/share/apply/cancel'),
   shareForget: (token: string) => request<{ forgotten: boolean }>('DELETE', `/api/share/${token}`),

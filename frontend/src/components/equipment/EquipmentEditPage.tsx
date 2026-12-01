@@ -27,11 +27,16 @@ import {
   EquipmentWarnings,
   FileField,
   KINDS,
+  OverLimitBadge,
+  TEXTURE_ONLY,
   useEquipmentName,
   useEquipmentWarnings,
   useKindText,
 } from "@/components/equipment/equipment";
-import { EquipmentPreview } from "@/components/equipment/EquipmentPreview";
+import {
+  EquipmentPreview,
+  TexturePreview,
+} from "@/components/equipment/EquipmentPreview";
 import { LoadingBlock } from "@/components/layout/LoadingBlock";
 import {
   AlertDialog,
@@ -71,7 +76,7 @@ export function ListedNote({
   item: Pick<Equipment, "listed" | "is_new">;
 }) {
   const { t } = useI18n();
-  if (kind === "ball") return null;
+  if (kind === "ball" || kind === "eyes") return null;
   if (!item.listed)
     return (
       <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
@@ -248,7 +253,9 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
       ? null
       : equipmentPictureUrl(kind, code, data.picture ?? data.version));
   const fileKinds =
-    kind === "glove" ? (["texture"] as const) : (["mesh", "texture"] as const);
+    TEXTURE_ONLY.includes(kind)
+      ? (["texture"] as const)
+      : (["mesh", "texture"] as const);
   const sent =
     data.files.length > 0 &&
     data.files.some((f) => !pending.remove.includes(f));
@@ -270,6 +277,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
               </span>
               {!isNew && <OriginalBadge edited={data.edited} />}
               {hide.hidden && <OutOfPatchBadge alert />}
+              {data.patch === "over" && <OverLimitBadge />}
             </div>
             <EntryDates entry={data} />
           </div>
@@ -277,7 +285,9 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
         <div className="flex flex-col items-end justify-between">
           <div className="flex flex-wrap gap-2">
             <EditActions edited={!isNew && data.edited} entity={entity} />
-            <ExportButton kind={kind} id={code} dirty={entity.dirty} />
+            {kind !== "eyes" && (
+              <ExportButton kind={kind} id={code} dirty={entity.dirty} />
+            )}
             {isNew && (
               <>
                 <HideButton
@@ -353,10 +363,16 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                 </p>
               </div>
               <ListedNote kind={kind} item={data} />
-              {kind === "glove" && (
+              {(kind === "glove" || kind === "eyes") && (
                 <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
                   <Info className="mt-0.5 size-3.5 shrink-0" />
-                  <span>{t("gloves.onlyGoalkeepersRule")}</span>
+                  <span>
+                    {t(
+                      kind === "glove"
+                        ? "gloves.onlyGoalkeepersRule"
+                        : "eyes.onlyGenericHeadsRule",
+                    )}
+                  </span>
                 </p>
               )}
             </div>
@@ -396,7 +412,9 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                   }
                 >
                   <RotateCcw />{" "}
-                  {kind === "glove" ? k("gameFileBack") : k("gameFilesBack")}
+                  {TEXTURE_ONLY.includes(kind)
+                    ? k("gameFileBack")
+                    : k("gameFilesBack")}
                 </Button>
               )}
               {missing && (
@@ -454,7 +472,9 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                               to={
                                 kind === "ball"
                                   ? `/teams/${w.id}`
-                                  : `/players/${w.id}?tab=accessories`
+                                  : kind === "eyes"
+                                    ? `/players/${w.id}?tab=look`
+                                    : `/players/${w.id}?tab=accessories`
                               }
                               state={from.state}
                               className="underline-offset-4 hover:underline"
@@ -555,16 +575,29 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
           </Section>
           <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card xl:min-h-64 xl:flex-1">
             <div className="aspect-[4/3] max-h-[50vh] w-full bg-gradient-to-b from-muted to-background xl:aspect-auto xl:max-h-none xl:min-h-0 xl:flex-1">
-              <EquipmentPreview
-                kind={kind}
-                code={code}
-                version={data.version}
-                empty={
-                  missing && !data.files.length
-                    ? k("previewNeedsFiles")
-                    : undefined
-                }
-              />
+              {kind === "eyes" ? (
+                <TexturePreview
+                  kind={kind}
+                  code={code}
+                  version={data.version}
+                  empty={
+                    missing && !data.files.length
+                      ? k("previewNeedsFiles")
+                      : undefined
+                  }
+                />
+              ) : (
+                <EquipmentPreview
+                  kind={kind}
+                  code={code}
+                  version={data.version}
+                  empty={
+                    missing && !data.files.length
+                      ? k("previewNeedsFiles")
+                      : undefined
+                  }
+                />
+              )}
             </div>
             <p
               className="px-4 py-2 text-center text-xs text-muted-foreground"
