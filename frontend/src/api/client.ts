@@ -283,6 +283,8 @@ export const api = {
 
 /** The picture of an item of an inspected zip or of an export. */
 export const sharePictureUrl = (token: string, key: string) => `/api/share/${token}/picture${query({ key })}`
+/** The picture of a kit font a team of an inspected package brings. */
+export const shareFontUrl = (token: string, key: string, file: string) => `/api/share/${token}/font.png${query({ key, file })}`
 
 /** Saves a downloaded file (blob) with its name. */
 export function saveBlob(name: string, blob: Blob) {

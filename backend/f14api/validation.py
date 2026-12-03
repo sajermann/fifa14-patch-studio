@@ -9,7 +9,7 @@ import sqlite3
 
 from f14mod import facefill, facepack, fields, fifa14, genericparts, patchlimits
 from f14mod.builder import STARTERS
-from f14mod.project import ADBOARD_PICTURE, EQUIPMENT_NEEDS, STADIUM_SCENE_NAME
+from f14mod.project import ADBOARD_PICTURE, EQUIPMENT_NEEDS, STADIUM_SCENE_NAME, equipment_missing
 
 from . import queries
 
@@ -246,7 +246,7 @@ def _boards_and_equipment(con, out, hidden, created):
         if kind == 'adboard' and oid not in pictures:
             out.append(_issue('adboard_without_picture', 'warning', 'adboard', oid, 'picture'))
         elif kind in EQUIPMENT_NEEDS:
-            missing = [n for n in EQUIPMENT_NEEDS[kind] if n not in files.get((kind, oid), set())]
+            missing = equipment_missing(kind, files.get((kind, oid), set()))
             if missing:
                 out.append(_issue('equipment_without_files', 'warning', kind, oid, 'files', count=len(missing)))
             elif kind == 'hair' and 'lod' not in files.get((kind, oid), set()):

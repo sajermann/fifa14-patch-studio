@@ -26,6 +26,7 @@ import {
   EquipmentThumb,
   EquipmentWarnings,
   FileField,
+  isFont,
   KINDS,
   OverLimitBadge,
   TEXTURE_ONLY,
@@ -37,6 +38,7 @@ import {
   EquipmentPreview,
   TexturePreview,
 } from "@/components/equipment/EquipmentPreview";
+import { FontColorFiles, FontPreview } from "@/components/equipment/fonts";
 import { LoadingBlock } from "@/components/layout/LoadingBlock";
 import {
   AlertDialog,
@@ -74,8 +76,10 @@ const FILE_KINDS: Partial<Record<EquipmentKind, readonly ItemFile[]>> = {
   glove: ["texture"],
   eyes: ["texture"],
   hair: ["mesh", "texture", "lod"],
+  numberfont: [], // one file per color: FontColorFiles
+  namefont: ["font"],
 };
-type ItemFile = "mesh" | "texture" | "lod";
+type ItemFile = "mesh" | "texture" | "lod" | "font";
 const OPTIONAL: ItemFile[] = ["lod"];
 
 /** Files and picture chosen and not saved yet (base64), or a saved one to drop. */
@@ -83,10 +87,13 @@ type Pending = {
   mesh?: string;
   texture?: string;
   lod?: string;
+  font?: string;
+  /** a number font: {color code: file} */
+  colors: Record<number, string>;
   remove: string[];
   picture?: { data: string; url: string } | "remove";
 };
-const NOTHING: Pending = { remove: [] };
+const NOTHING: Pending = { colors: {}, remove: [] };
 
 /** The note of the game's own edit player screen for this item (boots and the game's gloves are listed there with
  * their name; a new glove is not: changed there, it cannot be picked again). */
@@ -98,7 +105,7 @@ export function ListedNote({
   item: Pick<Equipment, "listed" | "is_new">;
 }) {
   const { t } = useI18n();
-  if (kind === "ball" || kind === "eyes" || kind === "hair") return null;
+  if (kind !== "boot" && kind !== "glove") return null;
   if (!item.listed)
     return (
       <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
@@ -116,9 +123,10 @@ export function ListedNote({
   );
 }
 
-/** One boot, glove or ball (the Street Studio's BootEditPage / GloveEditPage / BallEditPage), or a generic eye or hair
- * (new in this Studio: the same page): its name and credits, the pack's files, its picture and who wears it. A new item (its own code) or one of the game's (new files change it
- * for everyone using its code; restored by Restore). Saved as the other screens of this app (Save / Discard). */
+/** One boot, glove or ball (the Street Studio's BootEditPage / GloveEditPage / BallEditPage), or a generic eye, a
+ * generic hair or a kit font (new in this Studio: the same page): its name and credits, the pack's files, its picture and
+ * who wears it. A new item (its own code) or one of the game's (new files change it for everyone using its code; restored
+ * by Restore). Saved as the other screens of this app (Save / Discard). */
 export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
   const { t } = useI18n();
   const k = useKindText(kind);
@@ -128,7 +136,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
   const navigate = useNavigate();
   const nameOf = useEquipmentName();
   const warningsOf = useEquipmentWarnings();
-  const navKey = `nav.${KINDS[kind].t}` as MessageKey;
+  const navKey = KINDS[kind].nav;
   const queryKey = ["equipment-item", kind, token, code];
   const { data, isLoading, error } = useQuery({
     queryKey,
@@ -174,33 +182,32 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
     const value = text(f, name).trim();
     return value === gameText(name) ? "" : value;
   };
-  const hasPending = !!(
+  const filesPending = !!(
     pending.mesh ||
     pending.texture ||
     pending.lod ||
-    pending.remove.length ||
-    pending.picture
+    pending.font ||
+    Object.keys(pending.colors).length
   );
+  const hasPending =
+    filesPending || pending.remove.length > 0 || !!pending.picture;
   const entity = useEntityForm({
     data,
     queryKey,
-    invalidate: ["equipment", "player", "team"],
+    invalidate: ["equipment", "player", "team", "kit-fonts"],
     save: async (f) => {
       let saved = await api.saveEquipment(kind, code, {
         name: own(f.fields, "name"),
         credits: own(f.fields, "credits"),
         credits_url: text(f.fields, "credits_url") || null,
       });
-      if (
-        pending.mesh ||
-        pending.texture ||
-        pending.lod ||
-        pending.remove.length
-      )
+      if (filesPending || pending.remove.length)
         saved = await api.setEquipmentFiles(kind, code, {
           mesh: pending.mesh,
           texture: pending.texture,
           lod: pending.lod,
+          font: pending.font,
+          colors: pending.colors,
           remove: pending.remove,
         });
       if (pending.picture === "remove")
@@ -223,7 +230,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
   const remove = useMutation({
     mutationFn: () => api.deleteEquipment(kind, code),
     onSuccess: () => {
-      for (const key of ["equipment", "player", "team", "status"])
+      for (const key of ["equipment", "player", "team", "kit-fonts", "status"])
         void qc.invalidateQueries({ queryKey: [key] });
       toast.success(t("equipment.deleted"));
       navigate(back.to, { state: back.state });
@@ -288,7 +295,9 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
     data.files.some((f) => !pending.remove.includes(f));
   const missing =
     isNew &&
-    fileKinds.some((f) => !OPTIONAL.includes(f) && !has(f) && !pending[f]);
+    (kind === "numberfont" // any color will do
+      ? !Object.keys(pending.colors).length && !data.files.some(has)
+      : fileKinds.some((f) => !OPTIONAL.includes(f) && !has(f) && !pending[f]));
   // a hair without its hair seen from afar: the player is bald from afar (the game's own, when it has one, stays)
   const lodMissing =
     kind === "hair" &&
@@ -313,7 +322,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
               {!isNew && <OriginalBadge edited={data.edited} />}
               {hide.hidden && <OutOfPatchBadge alert />}
               {data.patch === "over" && (
-                <OverLimitBadge substitute={data.substitute} />
+                <OverLimitBadge kind={kind} substitute={data.substitute} />
               )}
             </div>
             <EntryDates entry={data} />
@@ -322,7 +331,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
         <div className="flex flex-col items-end justify-between">
           <div className="flex flex-wrap gap-2">
             <EditActions edited={!isNew && data.edited} entity={entity} />
-            {kind !== "eyes" && kind !== "hair" && (
+            {kind !== "eyes" && kind !== "hair" && !isFont(kind) && (
               <ExportButton kind={kind} id={code} dirty={entity.dirty} />
             )}
             {isNew && (
@@ -400,7 +409,10 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                 </p>
               </div>
               <ListedNote kind={kind} item={data} />
-              {(kind === "glove" || kind === "eyes" || kind === "hair") && (
+              {(kind === "glove" ||
+                kind === "eyes" ||
+                kind === "hair" ||
+                isFont(kind)) && (
                 <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
                   <Info className="mt-0.5 size-3.5 shrink-0" />
                   <span>
@@ -409,7 +421,11 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                         ? "gloves.onlyGoalkeepersRule"
                         : kind === "eyes"
                           ? "eyes.onlyGenericHeadsRule"
-                          : "hair.onlyGenericHeadsRule",
+                          : kind === "hair"
+                            ? "hair.onlyGenericHeadsRule"
+                            : kind === "numberfont"
+                              ? "numberfonts.colorRule"
+                              : "namefonts.colorRule",
                     )}
                   </span>
                 </p>
@@ -434,8 +450,19 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                   pending={!!pending[file]}
                   fallback={isNew ? undefined : k("gameFile")}
                   onPick={pickFile(file)}
+                  accept={file === "font" ? ".ttf,.otf" : undefined}
                 />
               ))}
+              {kind === "numberfont" && (
+                <FontColorFiles
+                  item={data}
+                  pending={pending.colors}
+                  removed={pending.remove}
+                  onChange={(colors, remove) =>
+                    setPending((p) => ({ ...p, colors, remove }))
+                  }
+                />
+              )}
               {!isNew && sent && (
                 <Button
                   variant="ghost"
@@ -447,12 +474,14 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                       mesh: undefined,
                       texture: undefined,
                       lod: undefined,
+                      font: undefined,
+                      colors: {},
                       remove: [...data.files],
                     }))
                   }
                 >
                   <RotateCcw />{" "}
-                  {TEXTURE_ONLY.includes(kind)
+                  {TEXTURE_ONLY.includes(kind) || kind === "namefont"
                     ? k("gameFileBack")
                     : k("gameFilesBack")}
                 </Button>
@@ -468,7 +497,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                   <span>{t("hair.lodMissingWarning")}</span>
                 </p>
               )}
-              {(pending.mesh || pending.texture || pending.lod) && (
+              {filesPending && (
                 <p className="text-xs text-amber-600 dark:text-amber-400">
                   {t("equipment.filesPending")}
                 </p>
@@ -518,6 +547,8 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                               to={
                                 kind === "ball"
                                   ? `/teams/${w.id}`
+                                  : isFont(kind)
+                                    ? `/teams/${w.id}?tab=kits`
                                   : kind === "eyes" || kind === "hair"
                                     ? `/players/${w.id}?tab=look`
                                     : `/players/${w.id}?tab=accessories`
@@ -621,7 +652,17 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
           </Section>
           <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card xl:min-h-64 xl:flex-1">
             <div className="aspect-[4/3] max-h-[50vh] w-full bg-gradient-to-b from-muted to-background xl:aspect-auto xl:max-h-none xl:min-h-0 xl:flex-1">
-              {kind === "hair" ? (
+              {isFont(kind) ? (
+                <FontPreview
+                  kind={kind}
+                  item={data}
+                  empty={
+                    isNew && !data.files.length
+                      ? k("previewNeedsFiles")
+                      : undefined
+                  }
+                />
+              ) : kind === "hair" ? (
                 missing && !data.files.length ? (
                   <div className="flex size-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
                     {k("previewNeedsFiles")}
@@ -665,7 +706,9 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
             </div>
             <p
               className="px-4 py-2 text-center text-xs text-muted-foreground"
-              title={t("equipment.previewControls")}
+              title={
+                isFont(kind) ? undefined : t("equipment.previewControls")
+              }
             >
               {k("previewLabel")}
             </p>

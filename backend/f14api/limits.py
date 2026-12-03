@@ -3,9 +3,9 @@ players and the project's), the fit of each limited kind, the issue that stops t
 user may pick for it. Used by the screens of the limited kinds (equipment_routes), the issues and the build."""
 import sqlite3
 
-from f14mod import builder, patchlimits
+from f14mod import builder, fontitems, patchlimits
 
-from . import queries
+from . import kit_prints, queries
 
 ACTION_SUFFIX = ':' + patchlimits.SUBSTITUTE  # a build action: '<kind>:substitute'
 
@@ -33,6 +33,9 @@ def uses(con: sqlite3.Connection, lang: str) -> dict[str, dict[int, int]]:
     """{kind: {code: how many wear it}} of every limited kind."""
     out = {}
     for name, limit in patchlimits.LIMITS.items():
+        if limit.owner == patchlimits.KIT:
+            out[name] = kit_prints.uses(con, name)
+            continue
         rows = con.execute(f'SELECT code, COUNT(*) FROM ({wearers_sql(limit)}) WHERE code > 0 GROUP BY code',
                            {'lang': lang})
         out[name] = {int(code): n for code, n in rows}
@@ -53,8 +56,11 @@ def issues(found: dict[str, patchlimits.Fit], counted: dict) -> list[dict]:
     for name, f in found.items():
         if f.over:  # field = the limited kind (the issue is the project's, of no entity)
             params = {k: v for k, v in f.as_dict(counted.get(name)).items() if k != 'kind'}
-            out.append(_issue('patch_limit_over', 'error', None, None, name, **params,
-                              total=len(f.codes) + len(f.over), action=name + ACTION_SUFFIX))
+            # a number font is a set of files, one per color: what is counted is the files (patchlimits.NumberFit)
+            total, over = (f.total, len(f.over_files)) if name == fontitems.NUMBER else (
+                len(f.codes) + len(f.over), len(f.over))
+            out.append(_issue('patch_limit_over', 'error', None, None, name, **params, total=total, count=over,
+                              action=name + ACTION_SUFFIX))
     return out
 
 

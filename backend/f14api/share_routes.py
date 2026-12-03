@@ -10,6 +10,7 @@ Export: POST /api/share/export {kind, id} answers the tree of the entity and wha
 project created or changed: the game's own entities are the extractor's job); POST /api/share/export/{token}/zip
 {keys} answers the zip.
 """
+import io
 import logging
 import os
 import re
@@ -20,13 +21,14 @@ import uuid
 from fastapi import Request
 from fastapi.responses import FileResponse, Response
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 from pydantic import BaseModel
 
-from f14mod import adboards, equipment, facefill, fifa14, genericparts, share, workers
+from f14mod import adboards, equipment, facefill, fifa14, fontitems, genericparts, share, workers
 from f14mod.project import (EQUIPMENT_KINDS, FIRST_OWN_ADBOARD, FIRST_OWN_STADIUM, GAME_ADBOARD_MAX, KINDS,
                             MAX_STADIUM_ID)
 
-from . import queries, settings
+from . import limits, queries, settings
 from .main import ApiError, app, db, game, jobs, lang, project
 
 log = logging.getLogger('f14api')
@@ -38,7 +40,7 @@ FIRST_OWN_TEAM = fifa14.FIRST_FREE_TEAM
 MAX_TEAM_ID = fifa14.MAX_TEAM_ID  # the highest team id the game takes
 PICTURE_SLOTS = {'country': ('flag',), 'league': ('logo',), 'team': ('crest',), 'player': ('photo',),
                  'adboard': ('board',), 'boot': ('thumbnail',), 'glove': ('thumbnail',), 'ball': ('thumbnail',),
-                 'eyes': ('thumbnail',),
+                 'eyes': ('thumbnail',), 'hair': ('thumbnail',), 'numberfont': ('thumbnail',), 'namefont': ('thumbnail',),
                  'stadium': ('menu_0', 'menu_1', 'menu_3', 'menu_4')}
 
 _staged: dict[str, dict] = {}
@@ -208,7 +210,8 @@ def _picture_slot(r: dict) -> str | None:
 def _tree(con, bundle: share.Bundle, ids: dict | None, generic: dict[str, list[dict]] | None = None,
           progress=None) -> dict:
     """{nodes: {key: node}, roots: [keys]} as the screen draws it. generic: what the import does with each player's
-    generic eyes and hair (share.generic_preview: node['generic'], shown under the player; they come in with him).
+    generic eyes and hair and with each team's kit fonts (share.generic_preview, share.font_preview: node['generic'],
+    shown under the player or the team; they come in with it).
     progress(done, total, name): the records gone through (the names of the game's items are looked up)."""
     children = share.children(bundle)
     nodes = {}
@@ -246,7 +249,7 @@ def _tree(con, bundle: share.Bundle, ids: dict | None, generic: dict[str, list[d
 
 # where the zip being read is (GET /api/share/inspect/progress; the Import page shows it while it waits): step =
 # one of INSPECT_STEPS, done/total = bytes received or items gone through, item = what it is on (a name)
-INSPECT_STEPS = ('receive', 'read', 'ids', 'eyes', 'tree')
+INSPECT_STEPS = ('receive', 'read', 'ids', 'eyes', 'fonts', 'tree')
 inspect_progress: dict = {'running': False}
 
 
@@ -305,6 +308,10 @@ async def inspect(request: Request):
                 out.write(chunk)
                 steps.at(size, max(size, inspect_progress.get('total') or 0))
         return await run_in_threadpool(_inspect_file, token, path, steps)
+    except ClientDisconnect:  # canceled, or the connection fell: what arrived is of no use
+        os.remove(path)
+        log.warning('import: the zip stopped arriving at %.1f MB', size / 1024 / 1024)
+        return Response(status_code=499)  # nobody is there to read it
     finally:
         steps.end()
 
@@ -326,11 +333,16 @@ def _inspect_file(token: str, path: str, steps: _InspectSteps) -> dict:
     with db() as con:  # (plan looks at each item in three passes: shown as the items)
         ids = share.plan(bundle, GameDestination(con), lambda done, total: steps.at(done // 3, total // 3))
         steps.go('eyes')
-        generic = _generic_preview(bundle, steps.at)
+        choices, defaults = {}, _part_defaults(con)
+        generic = _generic_preview(bundle, steps.at, choices, defaults)
+        steps.go('fonts')
+        generic.update(_font_preview(bundle, steps.at, choices, defaults))
         steps.go('tree', len(bundle.records))
         tree = _tree(con, bundle, ids, generic, steps.at)
+        tree['nodes'].update(_part_nodes(choices, ids))
     with _lock:
-        _staged[token] = {'kind': 'import', 'bundle': bundle, 'ids': ids, 'path': path, 'time': time.time()}
+        _staged[token] = {'kind': 'import', 'bundle': bundle, 'ids': ids, 'path': path, 'time': time.time(),
+                          'choices': choices, 'defaults': defaults}
     meta = bundle.meta or {}
     # players whose face lacks its eyes or hair (the import may complete them: fill_missing)
     fillable = sum(1 for r in bundle.records if r.get('fill'))
@@ -338,7 +350,25 @@ def _inspect_file(token: str, path: str, steps: _InspectSteps) -> dict:
             'patch_name': meta.get('patch_name'), 'credits': meta.get('credits'), **tree}
 
 
-def _generic_preview(bundle: share.Bundle, progress=None) -> dict[str, list[dict]]:
+def _part_defaults(con) -> dict[str, int]:
+    """{kind: the game's code that takes the place of a part left out of the import}: the same as in a build over the
+    limit (f14api.limits). The hair has none: the game's closest one (share.apply)."""
+    if game.state != 'ready':
+        return {}
+    found, _ = limits.fits(con, lang(), game.files(), project())
+    return {k: found[k].substitute for k in ('eyes', fontitems.NAME) if found[k].substitute is not None}
+
+
+def _part_nodes(choices: dict[str, dict], ids: dict) -> dict[str, dict]:
+    """The parts the user may leave out (share.PART_KEY) as nodes of the tree, so they are picked like the items;
+    their rows are the 'generic' of who brings them."""
+    return {key: {'key': key, 'kind': c['kind'], 'id': c['id'], 'name': None, 'created': True, 'picture': None,
+                  'children': [], 'generic': [], 'new_id': c['id'], 'reason': None, 'error': None, 'game_has': False,
+                  'default': any((ids.get(owner) or {}).get('default') for owner, _ in c['refs'])}
+            for key, c in choices.items()}
+
+
+def _generic_preview(bundle: share.Bundle, progress=None, choices=None, defaults=None) -> dict[str, list[dict]]:
     """What the import will do with the generic eyes and hair of the package's players (share.generic_preview); {}
     when the game is not ready."""
     if game.state != 'ready':
@@ -346,7 +376,19 @@ def _generic_preview(bundle: share.Bundle, progress=None) -> dict[str, list[dict
     files = game.files()
     codes = {part: genericparts.game_codes(files, part) for part in genericparts.FIELD}
     return share.generic_preview(bundle, project().generic_kept(), files, codes, parts=tuple(genericparts.FIELD),
-                                 progress=progress)
+                                 progress=progress, choices=choices, defaults=defaults)
+
+
+def _font_preview(bundle: share.Bundle, progress=None, choices=None, defaults=None) -> dict[str, list[dict]]:
+    """What the import will do with the kit fonts of the package's teams (share.font_preview); {} when the game is not
+    ready."""
+    if game.state != 'ready':
+        return {}
+    con = project().connect()
+    try:
+        return share.font_preview(bundle, con, game.files(), progress, choices, defaults)
+    finally:
+        con.close()
 
 
 class ApplyBody(BaseModel):
@@ -374,6 +416,7 @@ def apply_import(body: ApplyBody):
     ids = share.as_new(staged['ids'], body.as_new)
     known = {bundle.key(r) for r in bundle.records}
     chosen = {k for k in body.keys if k in known and ids.get(k, {}).get('id') is not None}
+    chosen |= staged['choices'].keys() & set(body.keys)  # the fonts, eyes and hair (the others are left out)
     if not chosen:
         raise ApiError(400, 'share_nothing_chosen')
     if game.state != 'ready':
@@ -397,7 +440,8 @@ def apply_import(body: ApplyBody):
                            'hairlod': set(facefill.hairlod_codes(files))}
                 done = share.apply(project(), bundle, ids, chosen, GameDestination(con), progress, import_cancel,
                                    workers=workers.plan(cfg.build_cores, cfg.build_memory_percent),
-                                   fill_missing=body.fill_missing, generic=generic, game_files=files, notes=notes)
+                                   fill_missing=body.fill_missing, generic=generic, game_files=files, notes=notes,
+                                   choices=staged['choices'], defaults=staged['defaults'])
         except share.ImportCancelled:
             prog['cancelled'] = True
             raise
@@ -459,6 +503,30 @@ def staged_picture(token: str, key: str):
     except share.ShareError:
         raise ApiError(404, 'not_found') from None
     return Response(data, media_type='image/png', headers={'Cache-Control': 'private, max-age=3600'})
+
+
+@app.get('/api/share/{token}/font.png')
+def staged_font(token: str, key: str, file: str):
+    """The picture of a kit font a team of an inspected package brings (key = the team's, file = its 'file' in the
+    tree)."""
+    with _lock:
+        staged = _staged.get(token)
+    if not staged:
+        raise ApiError(404, 'share_expired')
+    bundle = staged['bundle']
+    item = next((f for f in (bundle.by_key().get(key) or {}).get('kit_fonts') or [] if f.get('file') == file), None)
+    if item is None:
+        raise ApiError(404, 'not_found')
+    kind = fontitems.NAME if item.get('key') == fontitems.NAME_KEY else fontitems.NUMBER
+    try:
+        picture = fontitems.thumbnail(kind, fontitems.plain(bundle.read_file(file)))
+    except share.ShareError:
+        picture = None
+    if picture is None:
+        raise ApiError(404, 'not_found')
+    out = io.BytesIO()
+    picture.save(out, 'PNG')
+    return Response(out.getvalue(), media_type='image/png', headers={'Cache-Control': 'private, max-age=3600'})
 
 
 @app.delete('/api/share/{token}')
@@ -534,6 +602,9 @@ def _takes(con, kind: str, oid: int) -> list[tuple[str, int]]:
         board = p.adboard_link('team', oid)
         if board is not None:
             out.append(('adboard', board))
+        out += sorted({(font_kind, shown[key]) for config in p.kits(oid).values()  # the project's fonts of its kits
+                       for shown in [config.get('print') or {}] for font_kind, key, _ in share.KIT_FONT_REFS
+                       if isinstance(shown.get(key), int)})
         out += [('player', r[0]) for r in con.execute(
             'SELECT player_id FROM v_team_players WHERE team_id = ? ORDER BY ord, player_id', (oid,))]
     elif kind == 'player':

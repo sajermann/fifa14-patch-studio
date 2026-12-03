@@ -12,11 +12,11 @@ import { issueLink, issueText } from '@/lib/issues'
 
 // The build dialog (new in this Studio: the Street Studio builds or refuses). Some errors can be got past for one
 // build: the backend gives them `params.action` (f14api.limits: '<kind>:substitute' = the items over the patch's
-// limit become the game's most used one, or each the game's closest one for the hair). The user ticks the action; the
+// limit become the game's most used one, or each the closest one: the hair, the kit numbers by their color). The user ticks the action; the
 // build applies it and saves nothing. A new kind only needs its texts (buildActions.<kind>.*) and its page here.
 
 /** The page of each kind's items (the "see them" link of its action). */
-const KIND_PAGES: Record<string, string> = { eyes: '/eyes', hair: '/hair' }
+const KIND_PAGES: Record<string, string> = { eyes: '/eyes', hair: '/hair', numberfont: '/fonts', namefont: '/fonts' }
 
 /** The build action an issue offers, or null (an error that must be fixed). */
 export function buildActionOf(issue: ProjectIssue): string | null {
@@ -43,9 +43,9 @@ function ActionCard({ issue, checked, onChange, onNavigate }: {
   onNavigate: () => void
 }) {
   const { t } = useI18n()
-  const p = issue.params as unknown as { over: number[]; capacity: number; total: number; substitute: number | null; over_uses: number }
+  const p = issue.params as unknown as { over: number[]; capacity: number; total: number; substitute: number | null; over_uses: number; count?: number; color_off?: number }
   const kind = issue.field ?? '' // the limited kind (backend f14api.limits)
-  const vars = { count: p.over.length, capacity: p.capacity, total: p.total, players: p.over_uses, substitute: p.substitute ?? '—' }
+  const vars = { count: p.count ?? p.over.length, off: p.color_off ?? 0, capacity: p.capacity, total: p.total, players: p.over_uses, substitute: p.substitute ?? '—' }
   const id = `build-action-${kind}`
   return (
     <div className="space-y-3 rounded-lg border border-destructive/40 bg-destructive/5 p-4">
@@ -68,6 +68,12 @@ function ActionCard({ issue, checked, onChange, onNavigate }: {
             {kindText(t, kind, 'substitute', vars)}
           </Label>
           <p className="text-xs text-muted-foreground">{kindText(t, kind, 'substituteHint', vars)}</p>
+          {/* the kit numbers: nothing in the patch has these colors, the eye tells them apart */}
+          {!!p.color_off && (
+            <p className="flex items-start gap-1.5 text-xs font-medium text-destructive">
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0" /> {t('buildActions.colorOff', vars)}
+            </p>
+          )}
         </div>
       </div>
     </div>

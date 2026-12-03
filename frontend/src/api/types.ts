@@ -85,7 +85,7 @@ export type ImportStep = 'prepare' | 'write' | 'links' | 'save'
 /** GET /api/share/apply/progress: the current (or last) import. */
 /** Where the reading of a zip on the Import page is (GET /api/share/inspect/progress): step = what the backend does
  * now, done/total = bytes received or items gone through, item = the name it is on. */
-export type InspectStep = 'receive' | 'read' | 'ids' | 'eyes' | 'tree'
+export type InspectStep = 'receive' | 'read' | 'ids' | 'eyes' | 'fonts' | 'tree'
 export interface InspectProgress {
   running: boolean
   step?: InspectStep
@@ -209,7 +209,7 @@ export interface CacheClearProgress {
 }
 
 /** what the lists' bulk delete takes */
-export type BulkKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | 'boot' | 'glove' | 'ball' | 'eyes' | 'hair'
+export type BulkKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | EquipmentKind
 
 /** Where the running (or last) bulk delete is: items gone through and how each ended. */
 export interface BulkDeleteProgress {
@@ -578,8 +578,17 @@ export type KitConfig =
 
 /** The game's kit fonts: name fonts, number fonts with the colors each has, and the color each number color shows. */
 export interface KitFonts {
-  name: { id: number; name: string | null }[]
+  name: { id: number; name: string | null; is_new: boolean }[]
+  /** The color codes of each number font. */
   number: Record<string, number[]>
+  number_names: Record<string, string>
+  number_new: number[]
+  /** The color the digits of each number file really show: {font: {color code: rgb}}. */
+  inks: Record<string, Record<string, number[]>>
+  /** The digits the game does not find in a number file (its textures have wrong names): {font: {color code: digits}}. */
+  missing: Record<string, Record<string, number[]>>
+  /** Changes with the project's font files (the pictures' address). */
+  stamp: number
   colors: { id: number; rgb: number[] }[]
 }
 
@@ -870,7 +879,7 @@ export interface AdboardBody {
 }
 
 /** Boots, goalkeeper gloves and balls (f14mod.equipment). */
-export type EquipmentKind = 'boot' | 'glove' | 'ball' | 'eyes' | 'hair'
+export type EquipmentKind = 'boot' | 'glove' | 'ball' | 'eyes' | 'hair' | 'numberfont' | 'namefont'
 
 /** A boot, glove or ball: one the user created (is_new, its own code) or one of the game's (edited = a new name, files
  * or picture). Players wear one (their boot and glove), teams play with one (their ball). */
@@ -906,6 +915,22 @@ export interface Equipment extends EditForm, Dated {
   substitute?: number | null
   /** a hair without its hair seen from afar (the player is bald from afar) */
   lod_missing?: boolean
+  /** A number font: its color codes (each one is a file, the digits painted in that color); null = another kind. */
+  colors: FontColor[] | null
+}
+
+/** One color code of a number font (backend f14mod.fontitems). */
+export interface FontColor {
+  color: number
+  /** The color its digits really show; null = not a file the app reads. */
+  rgb: number[] | null
+  /** The digits the game does not find in the file (its textures have wrong names). */
+  missing: number[]
+  /** The file is the project's (over the game's, when the game has this code too: in_game). */
+  own: boolean
+  in_game: boolean
+  /** Kits showing it, jersey or shorts. */
+  kits: number
 }
 
 /** How the items of a limited kind fit in the patch (backend f14mod.patchlimits.Fit). */
@@ -923,7 +948,12 @@ export interface PatchLimit {
   /** What each item over the limit becomes ({code: the game's code}): the most used, or the closest one ('nearest',
    * the hair) */
   substitutes?: Record<string, number | null>
-  rule?: 'most_used' | 'nearest'
+  rule?: 'most_used' | 'nearest' | 'color'
+  /** 'color' (the number fonts): what is counted is the files, one per color: all of them, the ones left out, and how
+   * many of these would show in a color the eye tells apart from theirs if replaced */
+  files?: number
+  over_files?: number
+  color_off?: number
 }
 
 export interface EquipmentList {
@@ -947,11 +977,15 @@ export interface EquipmentFiles {
   texture?: string
   /** the hair seen from afar (hair only) */
   lod?: string
+  /** the .ttf of a name font */
+  font?: string
+  /** the files of a number font, by color code */
+  colors?: Record<number, string>
   remove?: string[]
 }
 
 /** Import and export (backend share_routes): one item of the tree of what goes. */
-export type ShareKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | 'boot' | 'glove' | 'ball'
+export type ShareKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | 'boot' | 'glove' | 'ball' | 'numberfont' | 'namefont'
 export interface ShareNode {
   key: string
   kind: ShareKind
@@ -974,8 +1008,9 @@ export interface ShareNode {
   /** an update: the id it takes if it comes in as a new item instead (null = none left), and why */
   alt_id?: number | null
   alt_reason?: 'taken' | 'range' | null
-  /** import only, a player: what happens to the generic eyes he brings (they come in with him) */
-  generic?: GenericOutcome[]
+  /** import only: what happens to the generic eyes and hair a player brings, or to the kit fonts a team brings (they
+   * come in with it) */
+  generic?: (GenericOutcome | FontOutcome)[]
 }
 /** A generic part a player of a package brings (backend share.generic_preview): 'game' = the game's own of `code`
  * (the same picture), 'same' = one the project keeps (`to`), 'new' = comes in as new eyes under `to`, 'full' = no
@@ -985,6 +1020,28 @@ export interface GenericOutcome {
   how: 'game' | 'same' | 'new' | 'full'
   code: number
   to: number
+  /** its node in the tree (picked like an item; left out, the player gets the game's `instead`); null = nothing new */
+  key: string | null
+  instead: number | null
+}
+/** A kit font a team of a package brings (backend share.font_preview): 'game' = the game's own (it looks the same),
+ * 'same' = one the project keeps, 'closest' = the package has no file, the game's closest, 'color' = new colors of a
+ * font the project keeps, 'new' = comes in as a new font. `code` = its id in the package (null: made for the team). */
+export interface FontOutcome {
+  part: 'numberfont' | 'namefont'
+  how: 'game' | 'same' | 'closest' | 'color' | 'new'
+  code: number | null
+  to: number
+  name: string | null
+  uses: ('shirt' | 'shorts')[]
+  colors: number[][]
+  file: string | null
+  /** its node in the tree (picked like an item); null = nothing new comes in */
+  key: string | null
+  /** left out: the game's fonts the kits get and, for a number font, the color in the place of each of `colors`
+   * (off = the eye sees another color) */
+  instead: number[]
+  swaps: { to: number[] | null; off: boolean }[]
 }
 export interface ShareTree {
   token: string

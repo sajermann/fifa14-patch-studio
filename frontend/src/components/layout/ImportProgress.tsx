@@ -29,6 +29,8 @@ const KIND_LABELS: Record<ShareKind, MessageKey> = {
   boot: 'import.itemBoot',
   glove: 'import.itemGlove',
   ball: 'import.itemBall',
+  numberfont: 'import.itemNumberFont',
+  namefont: 'import.itemNameFont',
 }
 const POLL_MS = 500
 
@@ -42,6 +44,7 @@ const READ_STEPS: { key: InspectStep; label: MessageKey; count?: MessageKey }[] 
   { key: 'read', label: 'share.stepRead' },
   { key: 'ids', label: 'share.stepIds', count: 'share.countItems' },
   { key: 'eyes', label: 'share.stepEyes', count: 'share.countPlayers' },
+  { key: 'fonts', label: 'share.stepFonts', count: 'share.countTeams' },
   { key: 'tree', label: 'share.stepTree', count: 'share.countItems' },
 ]
 
@@ -82,7 +85,7 @@ export function ZipReadDialog({ reading, onStop }: { reading: ZipReading | null;
     }),
   ] as const
   const running = steps.find((s) => s.state === 'running')
-  const item = at === 'tree' || at === 'eyes' ? progress?.item : null
+  const item = at === 'tree' || at === 'eyes' || at === 'fonts' ? progress?.item : null
 
   return (
     <Dialog open={!!reading}>

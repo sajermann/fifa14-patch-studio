@@ -86,7 +86,7 @@ Schema 18 (28/11/2026) adds `generic_files`: generic eyes and hair a package bro
 (f14mod.genericparts: `part` 'eyes' or 'hair', the `code` they got in the project, `name` = the kind of file,
 `digest` of the part's files together in `part_digest`, so the same part from another package is found). The patch
 writes them at the game's generic paths. Older files open as they are (the table starts empty).
-Since 29/11/2026 `generic_files` also keeps the kit number fonts a package brought (f14mod.kitnumberfonts: part
+Since 29/11/2026 `generic_files` also keeps the kit number fonts a package brought (until schema 21: part
 'kitnumbers', code = the font id, name = the color, part_digest = the font's source); no table changes.
 Since 30/11/2026 the game's menus (f14mod.menus) are kept as kind MENU_KIND (id = the menu, menus.MAIN): what the user
 changed in `fields` (field 'edits', as menus.clean_edits gives it) and the pictures of its items in `pictures` (slot
@@ -100,26 +100,33 @@ Schema 20 (01/12/2026): the generic hair becomes items of its own the same way (
 'mesh' = hair_<code>_1_0, 'texture' = hair_<code>_1_textures, 'lod' = hairlod_<code>_1_0, the last one optional; the
 screen Hair lists, edits, hides and deletes them). The hair an older project kept in `generic_files` (part 'hair')
 moves there when it opens (the same files); the number fonts stay in `generic_files`.
+Schema 21 (03/12/2026): the kit fonts become items of their own too (f14mod.fontitems): kinds 'numberfont'
+(`equipment_files` names '0'-'19' = the color codes it has) and 'namefont' (one file, 'font'); the screen Fonts lists,
+edits, hides and deletes them. Their field 'marks' says where their files came from. The number fonts an older project
+kept in `generic_files` (part 'kitnumbers') move there when it opens, under the same ids (the same files).
 The other pictures of the interface (f14mod.interface: backgrounds, menu items of the other screens) are kept the same
 way, as kind UI_KIND (id UI_ID), pictures only, slot = the game path; no table changes.
 """
+import hashlib
 import json
 import os
 import sqlite3
 import time
 
 from . import fifa14, formation as formations
-from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, FACES, GENERIC, PICTURES, STADIUMS, FileStore
+from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, GENERIC, PICTURES, STADIUMS, FileStore
 
-SCHEMA_VERSION = 20  # 20: the generic hair are items of kind 'hair' (equipment_files)
+SCHEMA_VERSION = 21  # 21: the kit fonts are items of kinds 'numberfont' and 'namefont' (equipment_files)
 FILES_SUFFIX = '_files'  # project.sqlite keeps its files in project_files/ (f14mod.filestore)
 DEFAULT_LANG = '*'
 KINDS = ('team', 'league', 'player', 'country', 'stadium', 'adboard', 'boot', 'glove', 'ball', 'formation', 'eyes',
-         'hair')
-EQUIPMENT_KINDS = ('boot', 'glove', 'ball', 'eyes', 'hair')
+         'hair', 'numberfont', 'namefont')
+EQUIPMENT_KINDS = ('boot', 'glove', 'ball', 'eyes', 'hair', 'numberfont', 'namefont')
 # the pack files a created item needs before it enters the patch (every glove wears the game's one glove mesh)
 EQUIPMENT_NEEDS = {'boot': ('mesh', 'texture'), 'glove': ('texture',), 'ball': ('mesh', 'texture'),
-                   'eyes': ('texture',), 'hair': ('mesh', 'texture')}  # hair: its 'lod' is optional (bald from afar)
+                   'eyes': ('texture',), 'hair': ('mesh', 'texture'),  # hair: its 'lod' is optional (bald from afar)
+                   'numberfont': (), 'namefont': ('font',)}  # number fonts: at least one color (equipment_missing)
+FONT_KINDS = ('numberfont', 'namefont')  # the kit fonts (f14mod.fontitems)
 EYES = 'eyes'  # the generic eyes: an equipment kind (its file 'texture') and genericparts' part of the same name
 HAIR = 'hair'  # the generic hair: an equipment kind (files 'mesh', 'texture', 'lod') and genericparts' part
 # the generic parts kept as items of the equipment kind of the same name: {kind: {item's file: genericparts' kind}}
@@ -328,6 +335,32 @@ def _absorb_generic(con: sqlite3.Connection, part: str, now: int) -> None:
     con.execute('DELETE FROM generic_files WHERE part = ?', (part,))
 
 
+def _absorb_number_fonts(con: sqlite3.Connection, now: int) -> None:
+    """Schemas 18 to 20 kept the number fonts a package brought in generic_files (part 'kitnumbers', code = the font,
+    name = the color code, part_digest = where it came from): each font becomes a created item with the same files."""
+    marks: dict[int, list[str]] = {}
+    for font, color, rel, size, dig, mark in con.execute(
+            "SELECT code, name, file, size, digest, part_digest FROM generic_files WHERE part = 'kitnumbers' "
+            'ORDER BY code, name').fetchall():
+        con.execute("INSERT OR IGNORE INTO created VALUES ('numberfont', ?, ?)", (font, now))
+        con.execute("INSERT OR IGNORE INTO dates VALUES ('numberfont', ?, ?, ?)", (font, now, now))
+        con.execute("INSERT OR IGNORE INTO fields VALUES ('numberfont', ?, 'name', ?)", (font, json.dumps(str(font))))
+        con.execute('INSERT OR REPLACE INTO equipment_files (kind, id, name, file, size, digest) '
+                    "VALUES ('numberfont', ?, ?, ?, ?, ?)", (font, color, rel, size, dig))
+        if mark and mark not in marks.setdefault(font, []):
+            marks[font].append(mark)
+    con.executemany("INSERT OR REPLACE INTO fields VALUES ('numberfont', ?, 'marks', ?)",
+                    [(font, json.dumps(found, ensure_ascii=False)) for font, found in marks.items()])
+    con.execute("DELETE FROM generic_files WHERE part = 'kitnumbers'")
+
+
+def equipment_missing(kind: str, files) -> list[str]:
+    """What a created item still needs to enter the patch, of the file names it has (a number font: any color)."""
+    if kind == 'numberfont':
+        return [] if files else ['color']
+    return [n for n in EQUIPMENT_NEEDS[kind] if n not in files]
+
+
 class Project:
     def __init__(self, path: str):
         self.path = path
@@ -371,6 +404,8 @@ class Project:
                 _absorb_generic(con, EYES, int(time.time()))
             if found and row and int(row[0]) < 20:  # the generic hair too
                 _absorb_generic(con, HAIR, int(time.time()))
+            if found and row and int(row[0]) < 21:  # and the kit number fonts
+                _absorb_number_fonts(con, int(time.time()))
             if not row or row[0] != str(SCHEMA_VERSION):  # opening an up-to-date project never writes to it (the
                 # patch's "up to date" compares the file: f14api.patch_info)
                 con.execute("INSERT OR REPLACE INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
@@ -886,8 +921,8 @@ class Project:
     def incomplete_equipment(self, kind: str) -> set[int]:
         """Created boots, gloves or balls still without the files they need (EQUIPMENT_NEEDS): left out of the
         patch (no row in the game's lists, no files) until they have them."""
-        return {code for code in self.created(kind)
-                if not all(n in self.equipment_files(kind, code) for n in EQUIPMENT_NEEDS[kind])}
+        have = self.equipment_names(kind)
+        return {code for code in self.created(kind) if equipment_missing(kind, have.get(code, {}))}
 
     def blank_players(self) -> set[int]:
         """Created players made from scratch (no template): blank until the user fills fields.PLAYER_REQUIRED."""
@@ -1380,7 +1415,7 @@ class Project:
     @_dated
     def set_equipment_files(self, kind: str, oid: int, files: dict[str, bytes | None]) -> None:
         """Sets the item's files by name ('mesh', 'texture'); None removes one, names not given are kept."""
-        stored = {name: self.files.put(EQUIPMENT_FOLDERS[kind], data, '.rx3')
+        stored = {name: self.files.put(EQUIPMENT_FOLDERS[kind], data, EQUIPMENT_EXT.get(kind, '.rx3'))
                   for name, data in files.items() if data is not None}
         con = self.connect()
         try:
@@ -1482,42 +1517,66 @@ class Project:
             con.execute('UPDATE dates SET updated_at = ? WHERE kind = ? AND id = ?', (self.now(), part, code))
         return added
 
-    def keep_kit_number(self, con: sqlite3.Connection, font: int, color: int, data: bytes, mark: str) -> None:
-        """Keeps one number font file (font, color) a package brought (f14mod.kitnumberfonts; inside the caller's
-        transaction: share.apply). mark = the font's source, so its other colors join the same font id."""
-        from .kitnumberfonts import KIT_NUMBERS
-        old = [r[0] for r in con.execute('SELECT file FROM generic_files WHERE part = ? AND code = ? AND name = ?',
-                                         (KIT_NUMBERS, font, str(color)))]
-        con.execute('DELETE FROM generic_files WHERE part = ? AND code = ? AND name = ?', (KIT_NUMBERS, font, str(color)))
-        rel, size, dig = self.files.put(GENERIC, data, '.rx3')
-        con.execute('INSERT INTO generic_files (part, code, name, file, size, digest, part_digest) '
-                    'VALUES (?, ?, ?, ?, ?, ?, ?)', (KIT_NUMBERS, font, str(color), rel, size, dig, mark))
-        self.files.release(con, old)
+    # ---- kit fonts (f14mod.fontitems) -------------------------------------------------------------------------------
 
-    def kit_number_fonts(self) -> dict[int, list[int]]:
-        """{font: [colors]} of the number fonts the project keeps."""
-        from .kitnumberfonts import KIT_NUMBERS
+    def keep_font(self, con: sqlite3.Connection, kind: str, font: int, name: str, data: bytes, mark: str | None,
+                  title: str | None) -> None:
+        """Keeps a file of a font an import brings, under an item of the project (made now when it is not there:
+        created, dated now, named `title`, else its id; inside the caller's transaction: share.apply). mark = where it came from."""
+        now = self.now()
+        old = [r[0] for r in con.execute('SELECT file FROM equipment_files WHERE kind = ? AND id = ? AND name = ?',
+                                         (kind, font, name))]
+        if not con.execute('SELECT 1 FROM created WHERE kind = ? AND id = ?', (kind, font)).fetchone():
+            con.execute('INSERT INTO created VALUES (?, ?, ?)', (kind, font, now))
+            con.execute("INSERT OR REPLACE INTO fields VALUES (?, ?, 'name', ?)",
+                        (kind, font, json.dumps((title or str(font))[:60], ensure_ascii=False)))
+        con.execute('INSERT INTO dates VALUES (?, ?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET updated_at = ?',
+                    (kind, font, now, now, now))
+        if mark:
+            row = con.execute("SELECT value FROM fields WHERE kind = ? AND id = ? AND field = 'marks'",
+                              (kind, font)).fetchone()
+            marks = json.loads(row[0]) if row else []
+            if mark not in marks:
+                con.execute("INSERT OR REPLACE INTO fields VALUES (?, ?, 'marks', ?)",
+                            (kind, font, json.dumps([*marks, mark], ensure_ascii=False)))
+        rel, size, dig = self.files.put(EQUIPMENT_FOLDERS[kind], data, EQUIPMENT_EXT.get(kind, '.rx3'))
+        con.execute('INSERT OR REPLACE INTO equipment_files (kind, id, name, file, size, digest) '
+                    'VALUES (?, ?, ?, ?, ?, ?)', (kind, font, name, rel, size, dig))
+        self.files.release(con, [f for f in old if f != rel])
+
+    def equipment_names(self, kind: str) -> dict[int, dict[str, str]]:
+        """{id: {file name: digest}} of every item of the kind with files (nothing is read from disk)."""
         con = self.connect()
         try:
-            rows = con.execute('SELECT code, name FROM generic_files WHERE part = ? ORDER BY code, name',
-                               (KIT_NUMBERS,)).fetchall()
+            out: dict[int, dict[str, str]] = {}
+            for oid, name, dig in con.execute('SELECT id, name, digest FROM equipment_files WHERE kind = ? '
+                                              'ORDER BY id, name', (kind,)):
+                out.setdefault(oid, {})[name] = dig
+            return out
         finally:
             con.close()
-        out: dict[int, list[int]] = {}
-        for code, name in rows:
-            out.setdefault(code, []).append(int(name))
-        return {k: sorted(v) for k, v in out.items()}
 
-    def kit_number_file(self, font: int, color: int) -> bytes | None:
-        """One number font file the project keeps (f14mod.kitnumberfonts), or None."""
-        from .kitnumberfonts import KIT_NUMBERS
+    def equipment_file(self, kind: str, oid: int, name: str) -> bytes | None:
+        """One file of an item, or None."""
         con = self.connect()
         try:
-            row = con.execute('SELECT file FROM generic_files WHERE part = ? AND code = ? AND name = ?',
-                              (KIT_NUMBERS, font, str(color))).fetchone()
+            row = con.execute('SELECT file FROM equipment_files WHERE kind = ? AND id = ? AND name = ?',
+                              (kind, oid, name)).fetchone()
         finally:
             con.close()
         return self.file_bytes(row[0]) if row else None
+
+    def font_stamp(self) -> str:
+        """Changes when a file of the project's kit fonts changes (the screens' caches key on it)."""
+        con = self.connect()
+        try:
+            h = hashlib.sha1()
+            for row in con.execute('SELECT kind, id, name, digest FROM equipment_files WHERE kind IN (?, ?) '
+                                   'ORDER BY kind, id, name', FONT_KINDS):
+                h.update(repr(tuple(row)).encode())
+            return h.hexdigest()
+        finally:
+            con.close()
 
     def generic_files(self, parts: tuple[str, ...] | None = None) -> dict[str, dict[int, dict[str, bytes]]]:
         """{part: {code: {kind: bytes}}} of the generic parts the project keeps (only `parts`, when given). Eyes and

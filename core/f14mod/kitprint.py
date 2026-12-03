@@ -17,7 +17,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import rx3
+from . import kitfonts, rx3
 from .teamkits import NAME_FONT, NUMBER_FONT
 
 TRACKING = 0.2  # gap between the letters, in average letter widths
@@ -46,16 +46,9 @@ def crest(d: bytes) -> Image.Image | None:
 
 @lru_cache(maxsize=32)
 def digits(files, font: int, color: int):
-    """The 10 digit images (RGBA) of a number font and palette color, or None when the game has no such file."""
+    """The digit images of a number font and palette color (kitfonts.digits), or None when the game has no such file."""
     data = files.read(NUMBER_FONT.format(font, color))
-    if data is None:
-        return None
-    try:
-        d = rx3.unpack(data)
-        found = rx3.textures(d)[:10]
-        return [rx3.to_image(d, t).convert('RGBA') for t in found] if len(found) == 10 else None
-    except (KeyError, IndexError, OSError, ValueError):
-        return None
+    return kitfonts.digits(data) if data is not None else None
 
 
 @lru_cache(maxsize=16)
@@ -101,7 +94,8 @@ def draw_number(img, rect, number, glyphs):
     layer = Image.new('RGBA', (CELL * 2, CELL), (0, 0, 0, 0))
     x = (2 - len(text)) * CELL // 2
     for ch in text:
-        layer.alpha_composite(glyphs[int(ch)].resize((CELL, CELL), Image.LANCZOS), (x, 0))
+        if glyphs[int(ch)] is not None:  # the game shows nothing in the place of a digit it does not find
+            layer.alpha_composite(glyphs[int(ch)].resize((CELL, CELL), Image.LANCZOS), (x, 0))
         x += CELL
     _paste(img, layer, box, flip_x, flip_y)
 

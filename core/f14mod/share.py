@@ -40,8 +40,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from . import facefill, fields as fieldspecs, genericparts, kitfonts, kitnumberfonts
-from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, FACES, PICTURES, STADIUMS, FileStore
+from . import facefill, fields as fieldspecs, fontitems, genericparts
+from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, PICTURES, STADIUMS, FileStore, digest
 from .project import EQUIPMENT_KINDS, KINDS, NAME_TABLES, OWN_TABLES, Project
 
 FORMAT = 'fifa14-patch-studio'
@@ -67,13 +67,16 @@ TABLE_REFS = {
     'player_sources': {'template': 'player'},
     'stadium_sources': {'template': 'stadium', 'folder_stadium': 'stadium'},
 }
+# the fonts a kit's print points at (team_kits): (kind, key of the font, key of its color code)
+KIT_FONT_REFS = (*((fontitems.NUMBER, font, color) for font, color in fontitems.NUMBER_KEYS),
+                 (fontitems.NAME, fontitems.NAME_KEY, None))
 FIELD_KIND_REFS = {'nation': 'country', 'nations': 'country', 'team': 'team', 'roster': 'player'}
 CODE_REFS = {'shoetypecode': 'boot', 'gkglovetypecode': 'glove', 'balltype': 'ball'}
 # what an entity takes along (the tree): kind -> [(child kind, how it is found)]
 # a package's references to these, when the package leaves them out, stay on the game's of the same id (the
 # game's stadium and equipment ids are the same in every patch of the game)
 GAME_SHARED = ('stadium', 'ball', 'boot', 'glove')
-TREE_ORDER = ('country', 'league', 'team', 'stadium', 'adboard', 'ball', 'player', 'boot', 'glove')
+TREE_ORDER = ('country', 'league', 'team', 'stadium', 'adboard', 'ball', 'player', 'boot', 'glove', 'eyes', 'hair', *fontitems.KINDS)
 PACKAGE_SOURCE, PROJECT_SOURCE = 'pkg:', 'prj:'
 MAX_SOURCE = 512
 
@@ -310,6 +313,17 @@ def refs(rec: dict) -> list[tuple[str, int]]:
     return [(k, int(i)) for k, i in out if isinstance(i, int) and not isinstance(i, bool)]
 
 
+def _kit_font_refs(rows: list[dict]) -> list[tuple[str, int]]:
+    """(kind, font) of the fonts a team's kits show (team_kits rows)."""
+    out = []
+    for r in rows:
+        shown = json.loads(r['config']).get('print') if isinstance(r.get('config'), str) else None
+        for kind, key, _ in KIT_FONT_REFS:
+            if isinstance(shown, dict) and _int(shown.get(key)):
+                out.append((kind, shown[key]))
+    return out
+
+
 def _walk(rec: dict, fix) -> None:
     """Calls fix(kind, id) on every reference of the record and stores what it returns (None = dropped)."""
     kind = rec['kind']
@@ -367,7 +381,20 @@ def _walk(rec: dict, fix) -> None:
                     if new is None:
                         drop = True
                     else:
-                        r['config'] = json.dumps({**config, 'team': new}, ensure_ascii=False)
+                        config = {**config, 'team': new}
+                        r['config'] = json.dumps(config, ensure_ascii=False)
+                shown = config.get('print')
+                if isinstance(shown, dict) and any(_int(shown.get(key)) for _, key, _ in KIT_FONT_REFS):
+                    shown = dict(shown)
+                    for target, key, color in KIT_FONT_REFS:
+                        if _int(shown.get(key)):
+                            new = fix(target, shown[key])
+                            if new is None:  # the kit's own font again, in its own color
+                                shown.pop(key)
+                                shown.pop(color, None)
+                            else:
+                                shown[key] = new
+                    r['config'] = json.dumps({**config, 'print': shown}, ensure_ascii=False)
             if not drop:
                 kept.append(r)
         rec['tables'][table] = kept
@@ -403,6 +430,8 @@ def children(bundle: Bundle) -> dict[str, list[str]]:
                 add(k, 'ball', f['balltype'])
             for row in t.get('team_adboards', []):
                 add(k, 'adboard', row['adboard_id'])
+            for kind, font in _kit_font_refs(t.get('team_kits', [])):
+                add(k, kind, font)
             for row in t.get('team_rosters', []):
                 add(k, 'player', row['player_id'])
         elif r['kind'] == 'player':
@@ -815,12 +844,30 @@ class GenericParts:
         self.kept.setdefault(part, {})[code] = mark
 
 
+# What a player or a team brings along and the user may leave out (the generic eyes and hair, the kit fonts): not
+# records of the bundle, but picked like them. choices = {PART_KEY: {'kind', 'id' (the code it would get), 'marks'
+# ((kind, digest) of what it is made of: the same whatever else comes in), 'refs' (who brings it)}}, as the previews
+# fill it; apply() leaves out the ones that are not in `chosen`.
+PART_KEY = 'part:{}:{}'
+
+
+def _instead(state: GenericParts, part: str, got: dict, defaults: dict[str, int] | None) -> int | None:
+    """The game's code in the place of a part left out: the kind's default (`defaults`), else the closest one."""
+    code = (defaults or {}).get(part)
+    return code if code is not None else genericparts.nearest(state.game_files, part, got['data'], state.game[part])
+
+
 def generic_preview(bundle: Bundle, kept: dict[str, dict[int, str]], game_files, game: dict[str, set[int]],
-                    parts=('eyes',), progress=None) -> dict[str, list[dict]]:
-    """{record key: [{'part', 'how', 'code', 'to'}]}: what the import will do with the generic parts of each player
-    (GenericParts), in the order the import goes. kept = Project.generic_kept(). progress(done, total): the players
-    gone through."""
+                    parts=('eyes',), progress=None, choices: dict[str, dict] | None = None,
+                    defaults: dict[str, int] | None = None) -> dict[str, list[dict]]:
+    """{record key: [{'part', 'how', 'code', 'to', 'key', 'instead'}]}: what the import will do with the generic parts
+    of each player (GenericParts), in the order the import goes. kept = Project.generic_kept(). progress(done, total):
+    the players gone through. key = the part's own in `choices` (PART_KEY; None = nothing new comes in), instead = the
+    game's code the player gets when the part is left out (_instead)."""
     state = GenericParts(kept, game_files, game)
+    choices = {} if choices is None else choices
+    new: dict[tuple[str, str], str] = {}  # (part, mark) -> its key in choices
+    instead: dict[str, int | None] = {}
     out: dict[str, list[dict]] = {}
 
     def read(name):
@@ -839,18 +886,26 @@ def generic_preview(bundle: Bundle, kept: dict[str, dict[int, str]], game_files,
                     continue
                 if got['how'] == 'new':
                     state.taken(part, got['to'], got['mark'])
+                    key = new[part, got['mark']] = PART_KEY.format(part, got['to'])
+                    choices[key] = {'kind': part, 'id': got['to'], 'marks': {(part, got['mark'])}, 'refs': []}
+                    instead[key] = _instead(state, part, got, defaults)
+                key = new.get((part, got['mark'])) if got['how'] != 'game' else None
+                if key:
+                    choices[key]['refs'].append((bundle.key(rec), part))
                 out.setdefault(bundle.key(rec), []).append(
-                    {'part': part, 'how': got['how'], 'code': got['code'], 'to': got['to']})
+                    {'part': part, 'how': got['how'], 'code': got['code'], 'to': got['to'], 'key': key,
+                     'instead': instead.get(key)})
     if progress:
         progress(len(players), len(players))
     return out
 
 
 def _generic(con: sqlite3.Connection, project: Project, rec: dict, read, state: 'GenericParts | None',
-             notes: list | None, oid: int) -> None:
+             notes: list | None, oid: int, leave_out=frozenset(), defaults: dict[str, int] | None = None) -> None:
     """The generic eyes / hair of a player with a generic head that the package brings (rec['generic'],
     package.generic): the game's when it looks the same, else the project's same one, else kept in the project
-    under a code of its own (GenericParts), the player's code rewritten to it. notes gets every code that changed."""
+    under a code of its own (GenericParts), the player's code rewritten to it. notes gets every code that changed.
+    leave_out: the parts ((part, mark)) the user left out, the player gets the game's (_instead)."""
     given = rec.pop('generic', None)
     if not given or rec.get('kind') != 'player' or state is None:
         return
@@ -860,6 +915,11 @@ def _generic(con: sqlite3.Connection, project: Project, rec: dict, read, state: 
         if got is None or got['how'] == 'game':
             continue
         how, code, new = got['how'], got['code'], got['to']
+        if (part, got['mark']) in leave_out:
+            new = _instead(state, part, got, defaults)
+            if new is not None:
+                values[genericparts.FIELD[part]] = new
+            continue
         if how == 'new':
             project.keep_generic(con, part, new, got['data'], got['mark'])
             state.taken(part, new, got['mark'])
@@ -870,67 +930,184 @@ def _generic(con: sqlite3.Connection, project: Project, rec: dict, read, state: 
             notes.append({'part': part, 'from': code, 'to': new, 'how': how, 'player': oid, 'name': label(rec)})
 
 
-class _GameFonts:
-    """The game's number fonts, read once per import (_kit_fonts)."""
-
-    def __init__(self, files):
-        self.files = files
-        self.pairs = kitnumberfonts.game_fonts(files)
-        self._inks: dict[int, list[int]] | None = None
-
-    def inks(self) -> dict[int, list[int]]:
-        """{color: [r, g, b]} of the fallback font's digits."""
-        if self._inks is None:
-            self._inks = {}
-            for color in kitnumberfonts.COLORS:
-                if (kitnumberfonts.FALLBACK_FONT, color) in self.pairs:
-                    ink = kitfonts.ink_color(self.files.read(kitnumberfonts.path(kitnumberfonts.FALLBACK_FONT, color))
-                                             or b'')
-                    if ink:
-                        self._inks[color] = ink
-        return self._inks
+NO_SOURCE = 'package'  # a package that does not say which patch it comes from
 
 
-def _kit_fonts(con: sqlite3.Connection, project: Project, rec: dict, read, fonts: _GameFonts | None,
-               source: str) -> None:
-    """The number fonts of a team's kits that the package brings (rec['kit_fonts'], package._Converter.kit_fonts):
-    the game's when it has the (font, color), else kept in the project under a font id of its own
-    (f14mod.kitnumberfonts.resolve), else the game's closest; written into each kit's print (font and color)."""
+def _kit_fonts(rec: dict, read, fonts: 'fontitems.Incoming | None', source: str) -> None:
+    """The fonts of a team's kits that the package brings (rec['kit_fonts'], package._Converter.kit_fonts): the game's
+    when they look the same, else kept in the project as fonts of their own (fontitems.Incoming), else the game's
+    closest color; written into each kit's print (font and color code)."""
     given = rec.pop('kit_fonts', None)
     if not given or rec.get('kind') != 'team' or fonts is None:
         return
     rows = {r.get('kind'): r for r in (rec.get('tables') or {}).get('team_kits') or [] if isinstance(r, dict)}
     for item in given:
-        row = rows.get(item.get('kind'))
-        key, font, color = item.get('key'), item.get('font'), item.get('color')
-        if row is None or key not in ('number_font', 'shorts_number_font') or not isinstance(font, int) \
-                or not isinstance(color, int):
+        row, key = rows.get(item.get('kind')), item.get('key')
+        if row is None:
             continue
         data = read(item['file']) if isinstance(item.get('file'), str) else None
-        mark = f'{source}#{font}'
-        how, new = kitnumberfonts.resolve(font, color, data, mark, fonts.pairs, kitnumberfonts.kept(con))
-        if how in ('add', 'new'):
-            project.keep_kit_number(con, new, color, data, mark)
-        elif how == 'missing':
-            new, color = kitnumberfonts.FALLBACK_FONT, kitnumberfonts.nearest(item.get('ink'), color, fonts.inks())
+        found = _place_font(rec, item, data, fonts, source)
+        if found is None:
+            continue
         config = json.loads(row['config'])
         shown = config.setdefault('print', {})
-        shown[key] = new
-        shown['number_color' if key == 'number_font' else 'shorts_number_color'] = color
+        if key == fontitems.NAME_KEY:
+            shown[key] = found[0]
+        else:
+            shown[key], shown[dict(fontitems.NUMBER_KEYS)[key]] = found
         row['config'] = json.dumps(config, ensure_ascii=False)
+
+
+def _place_font(rec: dict, item: dict, data: bytes | None, fonts: 'fontitems.Incoming', source: str
+                ) -> tuple[int, int | None] | None:
+    """(font, color code) a kit gets for a font of a team's rec['kit_fonts'] (a name font: no color); None = it keeps
+    the one it has."""
+    mark = f"{source}#{item.get('group')}"
+    title = label(rec) if item.get('of_team') else item.get('name')
+    if item.get('key') == fontitems.NAME_KEY:
+        font = fonts.name(item.get('font'), data, mark, title)
+        return None if font is None else (font, None)
+    if not title and isinstance(item.get('font'), int):  # its id there: the game has no names for them
+        title = f"{'' if source == NO_SOURCE else source} {item['font']}".strip()
+    return fonts.number(item.get('font'), item.get('color'), data, mark, item.get('ink'), title)
+
+
+def _font_source(bundle: Bundle) -> str:
+    return str((bundle.meta or {}).get('patch_name') or bundle.origin or NO_SOURCE)
+
+
+FONT_OUTCOMES = ('game', 'same', 'closest', 'color', 'new')  # font_preview: the last one that happens tells
+
+
+def font_preview(bundle: Bundle, con: sqlite3.Connection, game_files, progress=None,
+                 choices: dict[str, dict] | None = None, defaults: dict[str, int] | None = None
+                 ) -> dict[str, list[dict]]:
+    """{team's record key: its fonts}: what the import will do with the kit fonts of each team (_kit_fonts), in the
+    order the import goes; nothing is written (con = the project, only read). One per font of the project or the game
+    the team ends up with: {'part' (fontitems.KINDS), 'how', 'code' (its id in the package, None = made for a team),
+    'to', 'name', 'uses' ('shirt', 'shorts'), 'colors' ([r, g, b] each number or name shows), 'file' (a file of it)}.
+    how: 'game' = the game's (it looks the same), 'same' = one the project keeps, 'closest' = the package has no file,
+    the game's closest, 'color' = new colors of a font the project keeps, 'new' = a new item.
+    'key' = the font's own in `choices` (PART_KEY; None = nothing new comes in). When it is left out: 'instead' = the
+    game's fonts the kits get, 'swaps' = for each of 'colors' {'to' ([r, g, b]), 'off' (the eye sees another color)}
+    (a number font; the color of a name stays)."""
+    fonts = fontitems.Incoming(con, None, game_files)
+    choices = {} if choices is None else choices
+    swaps: dict[tuple, dict] = {}
+
+    def swap(color) -> dict:
+        near = fontitems.closest(color, fonts.game_inks())
+        if near is None:
+            return {'to': None, 'off': False, 'font': None}
+        return {'to': list(fonts.game_inks()[near[0]]), 'off': near[1] >= fontitems.COLOR_OFF, 'font': near[0][0]}
+    source = _font_source(bundle)
+    teams = [r for r in bundle.records if r.get('kind') == 'team' and r.get('kit_fonts')]
+    out: dict[str, list[dict]] = {}
+    with bundle.opened():
+        for i, rec in enumerate(teams):
+            if progress:
+                progress(i, len(teams), label(rec))
+            kits = {r.get('kind'): r for r in (rec.get('tables') or {}).get('team_kits') or [] if isinstance(r, dict)}
+            rows: dict[tuple[str, int], dict] = {}
+            for n, item in enumerate(rec['kit_fonts']):
+                if item.get('kind') not in kits:
+                    continue
+                file = item['file'] if isinstance(item.get('file'), str) else None
+                try:
+                    data = bundle.read_file(file) if file else None
+                except ShareError:
+                    data = file = None
+                before = len(fonts.kept)
+                found = _place_font(rec, item, data, fonts, source)
+                if found is None:
+                    continue
+                name = item.get('key') == fontitems.NAME_KEY
+                part, to = fontitems.NAME if name else fontitems.NUMBER, found[0]
+                if to in fonts.added[part]:
+                    how = 'new'
+                elif len(fonts.kept) > before:
+                    how = 'color'
+                elif to not in fonts.game[part]:
+                    how = 'same'
+                else:
+                    how = 'game' if data or found == (item.get('font'), None if name else item.get('color')) \
+                        else 'closest'
+                row = rows.setdefault((part, to), {'part': part, 'how': how, 'code': item.get('font'), 'to': to,
+                                                   'name': item.get('name'), 'uses': [], 'colors': [], 'file': file,
+                                                   'key': None, 'instead': [], 'swaps': []})
+                key, mark = PART_KEY.format(part, to), (part, digest(fontitems.plain(data)) if data else None)
+                if len(fonts.kept) > before:
+                    choices.setdefault(key, {'kind': part, 'id': to, 'marks': set(), 'refs': []})['marks'].add(mark)
+                if mark in choices.get(key, {}).get('marks', ()):
+                    row['key'] = key
+                    choices[key]['refs'].append((bundle.key(rec), n))
+                row['how'] = max(row['how'], how, key=FONT_OUTCOMES.index)
+                use = 'shorts' if item['key'].startswith('shorts') else 'shirt'
+                if use not in row['uses']:
+                    row['uses'].append(use)
+                color = (json.loads(kits[item['kind']]['config']).get('print') or {}).get('name_color') if name \
+                    else item.get('ink')
+                if color and color not in row['colors']:
+                    row['colors'].append(color)
+                    if not name:
+                        if tuple(color) not in swaps:
+                            swaps[tuple(color)] = swap(color)
+                        row['swaps'].append(swaps[tuple(color)])
+            for row in rows.values():
+                given = [(defaults or {}).get(fontitems.NAME)] if row['part'] == fontitems.NAME \
+                    else [s['font'] for s in row['swaps']]
+                row['instead'] = sorted({f for f in given if f is not None})
+            if rows:
+                out[bundle.key(rec)] = sorted(rows.values(), key=lambda r: fontitems.KINDS.index(r['part']))
+    if progress:
+        progress(len(teams), len(teams), None)
+    return out
+
+
+def _parts_alone(con: sqlite3.Connection, project: Project, bundle: Bundle, choices: dict[str, dict], chosen: set[str],
+                 state: GenericParts, fonts: 'fontitems.Incoming', source: str) -> dict[str, set[int]]:
+    """The chosen parts (choices) that somebody who does not come in brings: they come in on their own. {'eyes' /
+    'hair': codes made} (the fonts' are in fonts.added)."""
+    made: dict[str, set[int]] = {}
+    records = bundle.by_key()
+    seen = set()
+    for key, choice in choices.items():
+        if key not in chosen:
+            continue
+        for owner, ref in choice['refs']:
+            if owner in chosen:
+                continue
+            rec = records[owner]
+            if choice['kind'] in fontitems.KINDS:
+                item = rec['kit_fonts'][ref]
+                if item['file'] not in seen:
+                    seen.add(item['file'])
+                    _place_font(rec, item, bundle.read_file(item['file']), fonts, source)
+            elif key not in seen:  # every player who has it brings the same files
+                seen.add(key)
+                got = state.outcome(ref, rec['generic'][ref], rec.get('fields') or {}, bundle.read_file)
+                if got is not None and got['how'] == 'new':
+                    project.keep_generic(con, ref, got['to'], got['data'], got['mark'])
+                    state.taken(ref, got['to'], got['mark'])
+                    made.setdefault(ref, set()).add(got['to'])
+    return made
 
 
 def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[str], dest: Destination,
           progress=None, cancel: threading.Event | None = None, workers: int = 1,
           memory_budget: int = 512 * 2 ** 20, fill_missing: bool = False,
-          generic: dict[str, set[int]] | None = None, game_files=None, notes: list | None = None) -> dict:
+          generic: dict[str, set[int]] | None = None, game_files=None, notes: list | None = None,
+          choices: dict[str, dict] | None = None, defaults: dict[str, int] | None = None) -> dict:
     """Writes the chosen records into the project, in one transaction; {kind: [ids]} of what came in.
     progress(step, done, total, item): step of APPLY_STEPS, item = {'kind', 'name', 'id'} of the record being
     written. cancel: set it to stop (ImportCancelled; the transaction is rolled back, nothing changes). workers:
     threads that read the files of the next records ahead (unpacking the zip entries is the slow part).
     fill_missing: complete the faces of a package that lack their eyes or hair (_fill; generic = the codes of the
     game's generic eyes and hair, {'eyes': {...}, 'hair': {...}}). game_files: the game's files, to keep the generic
-    eyes / hair of a package the game lacks (_generic; None = not kept); notes gets the codes that changed."""
+    eyes / hair and the kit fonts of a package the game lacks (_generic, _kit_fonts; None = not kept); notes gets the
+    generic parts' codes that changed. choices: the parts the user could leave out (PART_KEY, as the previews gave
+    them): the ones not in `chosen` stay out and who had them gets the game's (defaults = {kind: the game's code}, else
+    the closest one); a chosen one comes in even when nobody who has it does."""
     def report(step, done=0, total=0, item=None):
         if progress:
             progress(step, done, total, item)
@@ -941,8 +1118,7 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
 
     fix = resolver(bundle, ids, chosen, dest)
     own_codes = {p: genericparts.game_codes(game_files, p) for p in genericparts.FIELD} if game_files else {}
-    game_fonts = _GameFonts(game_files) if game_files else None
-    font_source = str((bundle.meta or {}).get('patch_name') or bundle.origin or 'package')
+    font_source = _font_source(bundle)
     picked = [r for r in bundle.records
               if bundle.key(r) in chosen and ids.get(bundle.key(r), {}).get('id') is not None]
     records = []
@@ -963,17 +1139,28 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
     try:
         con.execute('BEGIN')
         # the project's generic parts read once (each import compares many players' parts with them)
+        leave_out = {m for k, c in (choices or {}).items() if k not in chosen for m in c['marks']}
         generic_state = GenericParts(project.generic_kept(con), game_files, own_codes) if game_files else None
+        fonts = fontitems.Incoming(con, project, game_files, leave_out, (defaults or {}).get(fontitems.NAME)) \
+            if game_files else None
         with bundle.opened():
             report('write', 0, len(records))
             for i, ((new, rec), data) in enumerate(_prefetched(bundle, records, workers, memory_budget)):
                 check()
                 report('write', i, len(records), {'kind': rec['kind'], 'name': label(rec), 'id': new})
                 read = (lambda n, d=data: d[n] if d is not None and n in d else bundle.read_file(n))
-                _generic(con, project, rec, read, generic_state, notes, new)
-                _kit_fonts(con, project, rec, read, game_fonts, font_source)
+                _generic(con, project, rec, read, generic_state, notes, new, leave_out, defaults)
+                _kit_fonts(rec, read, fonts, font_source)
                 _write(con, bundle, rec, new, data, columns, project.files)
                 done.setdefault(rec['kind'], []).append(new)
+            if fonts is not None:
+                alone = _parts_alone(con, project, bundle, choices or {}, chosen, generic_state, fonts, font_source)
+                for kind, made in alone.items():
+                    done[kind] = sorted({*done.get(kind, []), *made})
+                # the fonts the kits brought are items of their own
+                for kind, made in fonts.added.items():
+                    if made:
+                        done[kind] = sorted({*done.get(kind, []), *made})
             report('write', len(records), len(records))
         # links on the parent's side when the parent did not come in
         for i, (new, rec) in enumerate(records):
@@ -1018,7 +1205,7 @@ def _write(con: sqlite3.Connection, bundle: Bundle, rec: dict, oid: int, data: d
         if table == 'player_files':
             return FACES, '.rx3'
         if table == 'equipment_files':
-            return EQUIPMENT_FOLDERS[kind], '.rx3'
+            return EQUIPMENT_FOLDERS[kind], EQUIPMENT_EXT.get(kind, '.rx3')
         return STADIUMS, None
 
     def known(table):

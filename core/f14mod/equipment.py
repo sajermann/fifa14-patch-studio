@@ -25,6 +25,7 @@ How the game uses them (validated in game):
          hair_<code>_1_textures.rx3 (hair_cm grey, tinted with the hair color; hair_coeff = the opacities) +
          data/sceneassets/hairlod/hairlod_<code>_1_0.rx3 (the hair seen from afar: without it the player is bald
          from afar). Like the eyes: the project's codes come from packages or from the user, no name in the game.
+  numberfont, namefont  the fonts of the kits' numbers and names (f14mod.fontitems): worn by the teams' kits.
 New files go loose under Game/data/... (new codes work there).
 
 Pack files of the newer games:
@@ -43,17 +44,18 @@ import struct
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import chunk, facefill, genericparts, images, patchlimits, rx3, rx3mesh
+from . import chunk, facefill, fontitems, genericparts, images, patchlimits, rx3, rx3mesh
 
 SHOE_DIR, GLOVE_DIR, BALL_DIR = 'data/sceneassets/shoe/', 'data/sceneassets/gkglove/', 'data/sceneassets/ball/'
 MENU_DIR = 'data/ui/artassets/settingsimg/'
-KINDS = ('boot', 'glove', 'ball', 'eyes', 'hair')
+KINDS = ('boot', 'glove', 'ball', 'eyes', 'hair', *fontitems.KINDS)
 FIELDS = {'boot': ('players', 'shoetypecode'), 'glove': ('players', 'gkglovetypecode'), 'ball': ('teams', 'balltype'),
           'eyes': ('players', 'eyecolorcode'), 'hair': ('players', 'hairtypecode')}
 CODES = {'boot': range(1, 256), 'glove': range(1, 128), 'ball': range(1, 256),  # what the database fields hold
          'eyes': range(1, patchlimits.PROJECT_MAX + 1),  # eyes, hair: the project's codes (the patch: patchlimits)
-         'hair': range(1, patchlimits.PROJECT_MAX + 1)}
-NO_MESH = ('glove', 'eyes')  # kinds the user gives only a texture (every glove wears the game's one glove mesh)
+         'hair': range(1, patchlimits.PROJECT_MAX + 1),
+         **{kind: range(0, patchlimits.PROJECT_MAX + 1) for kind in fontitems.KINDS}}  # the kit fonts too
+NO_MESH = ('glove', 'eyes', *fontitems.KINDS)  # kinds the user gives only a texture (every glove wears the game's one glove mesh)
 FILE_NAME = {'boot': re.compile(r'shoe_(\d+)\.rx3$'), 'glove': re.compile(r'gkglove_(\d+)\.rx3$'),
              'ball': re.compile(r'ball_(\d+)\.rx3$')}
 DIRS = {'boot': SHOE_DIR, 'glove': GLOVE_DIR, 'ball': BALL_DIR}
@@ -124,6 +126,8 @@ def game_codes(files, kind: str) -> list[int]:
         return [c for c in facefill.eyes_codes(files) if c in patchlimits.LIMITS['eyes'].patch_codes()]
     if kind == 'hair':  # model and texture (the lod may be missing); only codes its database field holds
         return sorted(c for c in genericparts.game_codes(files, 'hair') if c in patchlimits.LIMITS['hair'].patch_codes())
+    if kind in fontitems.KINDS:
+        return sorted(c for c in fontitems.game_fonts(files, kind) if c in patchlimits.LIMITS[kind].patch_codes())
     found = set()
     for path in files.list(DIRS[kind]):
         m = FILE_NAME[kind].search(path)
@@ -177,6 +181,15 @@ def check_texture(kind: str, data: bytes) -> bytes:
     missing = [n for n in TEXTURES[kind] if n not in found]
     if missing:
         raise EquipmentError('equipment_texture_missing', ', '.join(missing))
+    return d
+
+
+def check_font(kind: str, data: bytes) -> bytes:
+    """A number file (one color) or a name font (.ttf) the user gives, checked; raises EquipmentError."""
+    d = plain(data)
+    problem = (fontitems.number_problem if kind == fontitems.NUMBER else fontitems.name_problem)(d)
+    if problem:
+        raise EquipmentError(f'{kind}_invalid', problem)
     return d
 
 

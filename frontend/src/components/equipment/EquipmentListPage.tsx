@@ -35,7 +35,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useI18n, type MessageKey } from "@/i18n";
+import { useI18n } from "@/i18n";
 import { useFrom } from "@/lib/back";
 import {
   ALL,
@@ -58,7 +58,7 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
   const navigate = useNavigate();
   const nameOf = useEquipmentName();
   const warningsOf = useEquipmentWarnings();
-  const navKey = `nav.${KINDS[kind].t}` as MessageKey;
+  const navKey = KINDS[kind].nav;
   const from = useFrom({ key: navKey });
   const { data, isLoading, error } = useEquipmentList(kind);
   const [q, setQ] = useState("");

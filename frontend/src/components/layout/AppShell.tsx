@@ -1,4 +1,4 @@
-import { AlertTriangle, Eye, FileDown, Flag, Footprints, Hammer, Hand, Heart, Images, Landmark, LayoutGrid, LayoutPanelTop, Loader2, Megaphone, Scissors, Settings, Shield, Trophy, Users, Volleyball } from 'lucide-react'
+import { AlertTriangle, CaseSensitive, Eye, FileDown, Flag, Footprints, Hammer, Hand, Heart, Images, Landmark, LayoutGrid, LayoutPanelTop, Loader2, Megaphone, Scissors, Settings, Shield, Trophy, Users, Volleyball } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { useI18n, type MessageKey } from '@/i18n'
@@ -9,7 +9,7 @@ import { LoadingBlock } from './LoadingBlock'
 import { JobWatcher, PatchActions } from './PatchActions'
 import { PreferencesMenu } from './PreferencesMenu'
 
-// kind: the project's entities of the menu (status.project: <kind> = edited from the game, new_<kind> = created)
+// kind: the project's entities of the menu (status.project: <kind> = edited from the game, new_<kind> = created); the fonts' page holds two
 const NAV: { to: string; label: MessageKey; icon: typeof Trophy; kind: string }[] = [
   { to: '/countries', label: 'nav.countries', icon: Flag, kind: 'country' },
   { to: '/leagues', label: 'nav.leagues', icon: Trophy, kind: 'league' },
@@ -23,6 +23,7 @@ const NAV: { to: string; label: MessageKey; icon: typeof Trophy; kind: string }[
   { to: '/balls', label: 'nav.balls', icon: Volleyball, kind: 'ball' },
   { to: '/eyes', label: 'nav.eyes', icon: Eye, kind: 'eyes' },
   { to: '/hair', label: 'nav.hair', icon: Scissors, kind: 'hair' },
+  { to: '/fonts', label: 'nav.fonts', icon: CaseSensitive, kind: 'numberfont namefont' },
   { to: '/menus', label: 'nav.menus', icon: LayoutPanelTop, kind: 'menu' },
   { to: '/interface', label: 'nav.interface', icon: Images, kind: 'ui' },
 ]
@@ -82,7 +83,7 @@ export function AppShell() {
   const project = status?.project ?? {}
   const edited = Object.values(project).reduce((a, b) => a + (b ?? 0), 0)
   // how many of each the project has, created or edited (the Street Studio's menu counts)
-  const countOf = (kind: string) => (project[kind] ?? 0) + (project[`new_${kind}`] ?? 0)
+  const countOf = (kinds: string) => kinds.split(' ').reduce((n, kind) => n + (project[kind] ?? 0) + (project[`new_${kind}`] ?? 0), 0)
   const check = game?.check
   const warning =
     check?.state === 'modified' || check?.state === 'invalid'

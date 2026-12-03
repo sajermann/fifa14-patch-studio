@@ -20,6 +20,7 @@ import { BootPage } from '@/pages/BootPage'
 import { BootsPage } from '@/pages/BootsPage'
 import { EyePage } from '@/pages/EyePage'
 import { EyesPage } from '@/pages/EyesPage'
+import { FontsPage, NameFontPage, NumberFontPage } from '@/pages/FontPages'
 import { HairListPage } from '@/pages/HairListPage'
 import { HairPage } from '@/pages/HairPage'
 import { GlovePage } from '@/pages/GlovePage'
@@ -119,6 +120,9 @@ const router = createBrowserRouter([
           { path: 'eyes/:id', element: <EyePage /> },
           { path: 'hair', element: <HairListPage /> },
           { path: 'hair/:id', element: <HairPage /> },
+          { path: 'fonts', element: <FontsPage /> },
+          { path: 'fonts/number/:id', element: <NumberFontPage /> },
+          { path: 'fonts/name/:id', element: <NameFontPage /> },
           { path: 'balls', element: <BallsPage /> },
           { path: 'balls/:id', element: <BallPage /> },
           { path: 'teams', element: <TeamsPage /> },

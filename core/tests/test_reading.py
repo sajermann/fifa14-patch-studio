@@ -76,6 +76,17 @@ def test_unreadable_files_raise_known_errors(loose_game):
 def test_ink_color():
     assert kitfonts.ink_color(fakegame.number_font_rx3((250, 10, 10))) == [250, 10, 10]
     assert kitfonts.ink_color(b'nothing') is None
+
+
+def test_digits_are_found_by_name():
+    """As the game does: a texture whose name was cut is not found, wherever it is in the file."""
+    good, cut = fakegame.number_font_rx3((250, 10, 10)), fakegame.number_font_rx3((250, 10, 10), suffix='.')
+    assert len(kitfonts.digits(good)) == 10 and all(kitfonts.digits(good)) and kitfonts.missing_digits(good) == []
+    assert kitfonts.digits(cut) == [None] * 10 and kitfonts.missing_digits(cut) == list(range(10))
+    assert kitfonts.ink_color(cut) == [250, 10, 10]  # its color is still known
+    one = good.replace(b'numbers_0_0_3.Raster', b'numbers_0_0_3.raster')
+    assert kitfonts.missing_digits(one) == [3] and kitfonts.digits(one)[3] is None
+    assert kitfonts.digits(b'nothing') is None and kitfonts.missing_digits(b'nothing') == []
     assert kitfonts.family_name(b'not a font') is None
 
 

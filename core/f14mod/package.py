@@ -7,7 +7,7 @@ What is converted:
   - league: names, database name, level, country, logo, teams, the first board picture;
   - team: names, every editable column of its row (fields.TEAM), crest, kits (the jersey and shorts pictures with
     the colors, placements and collar of their name and numbers, and where the source kit puts them; the number fonts the game lacks come in too:
-    f14mod.kitnumberfonts), the crowd's flags and banner (f14mod.crowd), squad (number and position), formation,
+    f14mod.fontitems), the crowd's flags and banner (f14mod.crowd), squad (number and position), formation,
     stadium, ball, the first board picture and the leagues it is in;
   - player: names, every editable column of his row (fields.PLAYER), photo, his own face files and the teams he is in;
   - stadium: names, columns, menu pictures and scene files;
@@ -297,17 +297,21 @@ class _Converter:
             rec['kit_fonts'] = fonts
 
     def kit_fonts(self, k: dict) -> list[dict]:
-        """The number fonts of a package kit as the source game has them: {'kind', 'key' (teamkits.PRINT),
-        'font', 'color', 'file' (the font file in the package, if any), 'ink'}; share.apply finds where each goes in
-        this game (f14mod.kitnumberfonts) and writes it into the kit's print."""
+        """The fonts of a package kit as the source game shows them: {'kind', 'key' (teamkits.PRINT), 'font', 'color'
+        (None = a file that is not of a font and color code), 'file' (in the package, if any), 'group' (what its files
+        have in common in the source: _font_group), 'of_team' (a file made for the team), 'name', 'ink'}; share.apply
+        finds where each goes in this game (f14mod.fontitems) and writes it into the kit's print."""
         out = []
-        for key in ('number_font', 'shorts_number_font'):
+        for key in ('number_font', 'shorts_number_font', 'name_font'):
             f = k.get(key)
-            if not isinstance(f, dict) or not _int(f.get('id')) or not _int(f.get('color')) \
-                    or not 0 <= f['color'] <= 19 or f['id'] < 0:
+            if not isinstance(f, dict) or not _int(f.get('id')) or f['id'] < 0:
                 continue
-            out.append({'kind': k['type'], 'key': key, 'font': f['id'], 'color': f['color'],
-                        'file': self.file(f.get('file')), 'ink': f.get('ink_color')})
+            color = f.get('color') if _int(f.get('color')) else None
+            if key != 'name_font' and color is None:
+                continue
+            font, color, group, of_team = _font_group(f.get('source_path'), f['id'], color)
+            out.append({'kind': k['type'], 'key': key, 'font': font, 'color': color, 'file': self.file(f.get('file')),
+                        'group': group, 'of_team': of_team, 'name': f.get('family_name'), 'ink': f.get('ink_color')})
         return out
 
     def player(self, pl: dict) -> None:
@@ -447,6 +451,24 @@ class _Converter:
             for e in _list(self.m, key):
                 self.equipment(kind, e)
         return self.records
+
+
+def _font_group(source_path, font: int, color: int | None) -> tuple[int | None, int | None, str, bool]:
+    """(font, color code, group, made for a team) of a font file of the source, by its path: one of the source game's
+    font table (its id and color code), or a file a patch named after a team or a tournament (no id of its own; the
+    files of one team go together: up to 20 color codes fit in a number font). No path (an older package): the table's."""
+    name = source_path.rsplit('/', 1)[-1].lower() if isinstance(source_path, str) else ''
+    if m := re.fullmatch(r'kitnumbers_(\d+)_(\d+)\.rx3', name):  # what the game really shows (it may be its fallback)
+        return int(m.group(1)), int(m.group(2)), m.group(1), False
+    if m := re.fullmatch(r'specifickitnumbers_(\d+)_(\d+)_(\d+)_(\d+)\.rx3', name):
+        team, part, league, last = (int(g) for g in m.groups())
+        code = last if part == 0 and last <= 19 else None  # named after a kit: its color code is any free one
+        return None, code, f'team {team}' if team else f'tournament {league}', team > 0
+    if m := re.fullmatch(r'font_(\d+)\.ttf', name):
+        return int(m.group(1)), None, m.group(1), False
+    if name.startswith('specificfont_'):
+        return None, None, name, False
+    return font, color, str(font), False
 
 
 def _kit_print(k: dict) -> dict:

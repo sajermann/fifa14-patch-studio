@@ -29,7 +29,7 @@ import re
 
 from PIL import Image
 
-from . import (adboards, bh, buildcache, crowd, equipment, facefill, faceconv, fields, fifa14, flags, genericparts, images,
+from . import (adboards, bh, buildcache, crowd, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
                interface, menus, patchlimits, rx3, stadium_files, t3db, teamkits, workers)
 from .big import BigArchive, normalize, rebuild
 from .dbedit import Database, LanguageStrings, Table
@@ -1242,7 +1242,11 @@ def team_files(files: GameFiles, db: Database, project: Project, builder: 'Patch
                         kits_table.set(row, f'{prefix}{c}', int(v))
             if config.get('collar') is not None and _has(kits_table, 'jerseycollargeometrytype'):
                 kits_table.set(row, 'jerseycollargeometrytype', int(config['collar']))
-            teamkits.apply_print(kits_table, row, config.get('print') or {})
+            shown = {k: v for k, v in (config.get('print') or {}).items() if v is not None}
+            fonts = {key: kits_table.get(row, column) for key, column in teamkits.PRINT.items()
+                     if not isinstance(column, tuple) and _has(kits_table, column)}  # what the kit's row has already
+            # the project's fonts under their ids of the patch
+            teamkits.apply_print(kits_table, row, {**shown, **project.patch_print({**fonts, **shown})})
             counts['kits'] += 1
         # the crowd's flags and banner (f14mod.crowd): the user's pictures over the team's (or its model's) own; a team
         # made from scratch or imported without them gets flags drawn from its crest and colors
@@ -1593,14 +1597,25 @@ def write_generic(project: Project, builder: 'PatchBuilder') -> int:
     return len(found)
 
 
+def write_fonts(project: 'patchlimits.FittedProject', builder: 'PatchBuilder') -> int:
+    """The kit fonts of the project (f14mod.fontitems) at the game's paths, under the ids they have in the patch; how
+    many files."""
+    found = project.patch_fonts()
+    for path, kind, font, name in found:
+        data = project.equipment_file(kind, font, name)
+        if data is not None:
+            builder.put(path, data)
+    return len(found)
+
+
 def write_equipment(files: GameFiles, project: Project, builder: 'PatchBuilder') -> dict | None:
     """The files of the project's boots, gloves and balls: new ones (their codes) and the game's own the user gave
     new files or a new picture (f14mod.equipment); made in the thread pool."""
     done = {}
     game_gloves = set(equipment.game_codes(files, 'glove'))
     for kind in EQUIPMENT_KINDS:
-        if kind in GENERIC_ITEMS:  # the generic eyes and hair: written with the other generic parts (write_generic)
-            continue
+        if kind in GENERIC_ITEMS or kind in fontitems.KINDS:  # the generic eyes and hair, the kit fonts: write_generic
+            continue  # and write_fonts
         created = set(project.created(kind))
         for code in sorted(created | set(project.edited(kind))):
             own = project.equipment_files(kind, code)
@@ -1684,6 +1699,9 @@ def limit_fits(files: GameFiles, project: Project, uses: dict[str, dict[int, int
     out = {}
     for name, limit in patchlimits.LIMITS.items():
         counted = (uses or {}).get(name)
+        if limit.owner == patchlimits.KIT:
+            out[name] = _font_fit(files, project, visible, name, limit, counted)
+            continue
         if counted is None:
             counted = {}
             for values in project.all_fields(limit.owner).values():
@@ -1698,6 +1716,32 @@ def limit_fits(files: GameFiles, project: Project, uses: dict[str, dict[int, int
         nearest = _nearest(files, project, name, game) if limit.nearest else None
         out[name] = patchlimits.fit(limit, game, items, counted, project.created(name), nearest)
     return out
+
+
+def _font_fit(files: GameFiles, project: Project, visible, kind: str, limit: patchlimits.Limit, counted: dict | None):
+    """The fit of the project's number or name fonts. counted: {(font, color code) or font: how many kits show it};
+    None = only what the project's kits say."""
+    if counted is None:
+        counted = {}
+        for configs in project.all_kits().values():
+            for config in configs.values():
+                shown = config.get('print') or {}
+                found = [shown.get(fontitems.NAME_KEY)] if kind == fontitems.NAME else [
+                    (shown.get(f), shown.get(c)) for f, c in fontitems.NUMBER_KEYS]
+                for key in found:
+                    counted[key] = counted.get(key, 0) + 1
+    game = fontitems.game_fonts(files, kind)
+    names = project.equipment_names(kind)
+    items = [c for c in visible.created(kind) if names.get(c)]
+    if kind == fontitems.NAME:
+        return patchlimits.fit(limit, game, items, counted, project.created(kind))
+
+    def ink_of(font: int, color: int):
+        dig = names.get(font, {}).get(str(color))
+        return fontitems.ink(lambda: project.equipment_file(kind, font, str(color)), dig) if dig else None
+    return patchlimits.fit_numbers(game, {c: sorted(int(n) for n in names[c]) for c in items}, counted,
+                                   project.created(kind), ink_of,
+                                   functools.lru_cache(maxsize=1)(lambda: fontitems.game_inks(files, game)))
 
 
 def _nearest(files: GameFiles, project: Project, part: str, game: list[int]):
@@ -1797,6 +1841,7 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         part('equipment')
         gear = write_equipment(files, project, builder)
         generic = write_generic(project, builder)
+        fonts = write_fonts(project, builder)
         menu = write_menus(files, project, builder)
         part('interface')
         screens = write_interface(files, project, builder)
@@ -1852,6 +1897,8 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         summary['equipment'] = gear
     if generic:
         summary['generic_files'] = generic
+    if fonts:
+        summary['font_files'] = fonts
     if stadiums:
         summary['stadiums'] = stadiums
     if menu:

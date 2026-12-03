@@ -92,7 +92,13 @@ export function SelectAllDialog({ selection }: { selection: ListSelection }) {
 
 /** "Delete (n)" of the selected rows, with the confirmation. A created item leaves the project, an edited one of the
  * game goes back to the game's; `invalidate` = the queries that show them. */
-export function BulkActions({ kind, selection, invalidate }: { kind: BulkKind; selection: ListSelection; invalidate: string[] }) {
+export function BulkActions({ kind, selection, invalidate, split }: {
+  kind: BulkKind
+  selection: ListSelection
+  invalidate: string[]
+  /** a list of more than one kind: the ids of each one among the picked keys */
+  split?: (keys: number[]) => [BulkKind, number[]][]
+}) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const picked = [...selection.selected]
@@ -103,11 +109,20 @@ export function BulkActions({ kind, selection, invalidate }: { kind: BulkKind; s
   const run = async (ids: number[]) => {
     setBusy(ids)
     try {
-      const out = await api.bulkDelete(kind, ids)
-      const done = out.deleted.length + out.reset.length
-      if (out.cancelled) toast.info(t('bulkDelete.stopped', { count: done }))
+      let done = 0
+      let skipped = 0
+      let cancelled = false
+      const groups: [BulkKind, number[]][] = split ? split(ids) : [[kind, ids]]
+      for (const [each, its] of groups) {
+        if (!its.length || cancelled) continue
+        const out = await api.bulkDelete(each, its)
+        done += out.deleted.length + out.reset.length
+        skipped += out.skipped.length
+        cancelled = !!out.cancelled
+      }
+      if (cancelled) toast.info(t('bulkDelete.stopped', { count: done }))
       else if (done) toast.success(t('share.deleted', { count: done }))
-      if (out.skipped.length) toast.warning(t(`share.deleteSkipped.${kind}` as MessageKey, { count: out.skipped.length }))
+      if (skipped) toast.warning(t(`share.deleteSkipped.${kind}` as MessageKey, { count: skipped }))
       selection.clear()
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : t('share.deleteError'))

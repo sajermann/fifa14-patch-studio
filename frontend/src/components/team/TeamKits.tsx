@@ -6,6 +6,7 @@ import { api } from '@/api/client'
 import type { KitConfig, KitFonts, KitPart, KitPrint, KitPrintBody, TeamDetail, TeamKit } from '@/api/types'
 import { Section } from '@/components/common/detail'
 import { readPicture } from '@/components/common/pictures'
+import { KitFontPicker, NumberColorSelect, useKitFonts } from '@/components/equipment/fonts'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -31,11 +32,6 @@ function useKindLabel() {
 function useImageUrl() {
   const token = useToken()
   return (url: string) => `${url}${url.includes('?') ? '&' : '?'}v=${token}`
-}
-
-function useKitFonts() {
-  const token = useToken()
-  return useQuery({ queryKey: ['kit-fonts', token], queryFn: api.kitFonts, enabled: !!token, staleTime: Infinity }).data
 }
 
 function KitPicture({ src, className }: { src: string | null; className?: string }) {
@@ -67,42 +63,6 @@ function Choice({ value, onChange, children }: { value: string; onChange: (v: st
       </SelectTrigger>
       <SelectContent>{children}</SelectContent>
     </Select>
-  )
-}
-
-const rgbCss = (rgb: number[]) => `rgb(${rgb.join(',')})`
-
-/** A number color: the palette of the game's number files (each shown in the color its digits really have). */
-function NumberColorSelect({ value, fonts, onChange }: { value: number; fonts: KitFonts | undefined; onChange: (v: number) => void }) {
-  const { t } = useI18n()
-  const colors = fonts?.colors ?? []
-  const ids = colors.some((c) => c.id === value) ? colors : [...colors, { id: value, rgb: [128, 128, 128] }]
-  return (
-    <Choice value={String(value)} onChange={(v) => onChange(Number(v))}>
-      {ids.map((c) => (
-        <SelectItem key={c.id} value={String(c.id)}>
-          <span className="size-3.5 rounded-sm border" style={{ background: rgbCss(c.rgb) }} />
-          {t('kit.numberColor', { n: c.id })}
-        </SelectItem>
-      ))}
-    </Choice>
-  )
-}
-
-/** A number font: only the fonts the game has digits for in the chosen color (the current one stays listed). */
-function NumberFontSelect({ value, color, fonts, onChange }: { value: number; color: number; fonts: KitFonts | undefined; onChange: (v: number) => void }) {
-  const list = Object.entries(fonts?.number ?? {})
-    .filter(([font, colors]) => colors.includes(color) || Number(font) === value)
-    .map(([font]) => Number(font))
-  if (!list.includes(value)) list.push(value)
-  return (
-    <Choice value={String(value)} onChange={(v) => onChange(Number(v))}>
-      {list.sort((a, b) => a - b).map((f) => (
-        <SelectItem key={f} value={String(f)}>
-          {f}
-        </SelectItem>
-      ))}
-    </Choice>
   )
 }
 
@@ -242,10 +202,10 @@ function KitPrintEditor({ shown, set, fonts }: { shown: Required<KitPrint>; set:
           </Choice>
         </Field>
         <Field label={t('kit.jerseyNumber')}>
-          <NumberColorSelect value={shown.number_color} fonts={fonts} onChange={(v) => set({ number_color: v })} />
+          <NumberColorSelect font={shown.number_font} value={shown.number_color} fonts={fonts} onChange={(v) => set({ number_color: v })} />
         </Field>
         <Field label={t('kit.shortsNumber')}>
-          <NumberColorSelect value={shown.shorts_number_color} fonts={fonts} onChange={(v) => set({ shorts_number_color: v })} />
+          <NumberColorSelect font={shown.shorts_number_font} value={shown.shorts_number_color} fonts={fonts} onChange={(v) => set({ shorts_number_color: v })} />
         </Field>
       </div>
       {check('front_number', 'kit.frontNumber', 'kit.frontNumberHint')}
@@ -259,19 +219,19 @@ function KitPrintEditor({ shown, set, fonts }: { shown: Required<KitPrint>; set:
           </Choice>
         </Field>
         <Field label={t('kit.nameFont')}>
-          <Choice value={String(shown.name_font)} onChange={(v) => set({ name_font: Number(v) })}>
-            {(fonts?.name ?? [{ id: shown.name_font, name: null }]).map((f) => (
-              <SelectItem key={f.id} value={String(f.id)}>
-                {f.name ? `${f.id} · ${f.name}` : String(f.id)}
-              </SelectItem>
-            ))}
-          </Choice>
+          <KitFontPicker kind="namefont" value={shown.name_font} fonts={fonts} onChange={(v) => set({ name_font: v })} />
         </Field>
         <Field label={t('kit.numberFont')} hint={t('kit.numberFontHint')}>
-          <NumberFontSelect value={shown.number_font} color={shown.number_color} fonts={fonts} onChange={(v) => set({ number_font: v })} />
+          <KitFontPicker kind="numberfont" value={shown.number_font} color={shown.number_color} fonts={fonts} onChange={(v, c) => set({ number_font: v, number_color: c ?? shown.number_color })} />
         </Field>
         <Field label={t('kit.shortsNumberFont')}>
-          <NumberFontSelect value={shown.shorts_number_font} color={shown.shorts_number_color} fonts={fonts} onChange={(v) => set({ shorts_number_font: v })} />
+          <KitFontPicker
+            kind="numberfont"
+            value={shown.shorts_number_font}
+            color={shown.shorts_number_color}
+            fonts={fonts}
+            onChange={(v, c) => set({ shorts_number_font: v, shorts_number_color: c ?? shown.shorts_number_color })}
+          />
         </Field>
       </div>
     </div>

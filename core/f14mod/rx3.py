@@ -33,7 +33,8 @@ def _sections(d: bytes):
         yield struct.unpack(e + 'IIII', d[16 + 16 * i:32 + 16 * i])
 
 
-def names(d: bytes) -> list[str]:
+def names(d: bytes, full: bool = False) -> list[str]:
+    """The names of the textures, in file order, without their '.Raster' (full = as they are in the file)."""
     e = _endian(d)
     for type_, off, _, _ in _sections(d):
         if type_ == NAMES_SECTION:
@@ -41,7 +42,8 @@ def names(d: bytes) -> list[str]:
             p, out = off + 16, []
             for _ in range(count):
                 length = struct.unpack(e + 'I', d[p + 4:p + 8])[0]
-                out.append(d[p + 8:p + 8 + length].split(b'\0')[0].decode(errors='replace').replace('.Raster', ''))
+                name = d[p + 8:p + 8 + length].split(b'\0')[0].decode(errors='replace')
+                out.append(name if full else name.replace('.Raster', ''))
                 p += 8 + length
             return out
     return []

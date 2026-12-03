@@ -18,6 +18,8 @@ const KINDS: [string, MessageKey][] = [
   ['ball', 'nav.balls'],
   ['eyes', 'nav.eyes'],
   ['hair', 'nav.hair'],
+  ['numberfont', 'nav.numberfonts'],
+  ['namefont', 'nav.namefonts'],
 ]
 
 export type ProjectClearResult = { cleared: Record<string, number>; files: number; elapsed: number }

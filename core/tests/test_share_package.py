@@ -438,6 +438,30 @@ def test_hair_a_patch_redrew_under_a_game_code_gets_a_code_of_its_own(tmp_path):
     assert dst.equipment_files('hair', 123)['mesh'] == b'HAIR P20'
 
 
+def test_eyes_and_hair_left_out_give_the_game_s(tmp_path):
+    from f14mod import genericparts
+    game = _GameGenerics()
+    codes = {p: genericparts.game_codes(game, p) for p in genericparts.FIELD}
+    path = _package(tmp_path)
+    _rewrite(path, _patch_codes(b'EYES P01', b'HAIR P01'))
+    bundle = share.read(path)
+    for name, players in (('a', True), ('b', False)):
+        dst = Project(os.path.join(tmp_path, f'{name}.sqlite'))
+        dest, choices, defaults = FakeDest(dst), {}, {'eyes': 3}
+        share.generic_preview(bundle, dst.generic_kept(), game, codes, parts=tuple(genericparts.FIELD), choices=choices,
+                              defaults=defaults)
+        assert sorted(choices) == ['part:eyes:8', 'part:hair:123']
+        ids = share.as_new(share.plan(bundle, dest), list(share.plan(bundle, dest)))
+        if players:  # the player comes in, his eyes and hair do not
+            share.apply(dst, bundle, ids, {'player:9002'}, dest, game_files=game, choices=choices, defaults=defaults)
+            player = dst.fields('player', ids['player:9002']['id'])
+            assert player['eyecolorcode'] == 3 and player['hairtypecode'] in codes['hair']
+            assert dst.generic_files() == {}
+        else:  # the eyes come in without him
+            done = share.apply(dst, bundle, ids, {'part:eyes:8'}, dest, game_files=game, choices=choices, defaults=defaults)
+            assert done == {'eyes': [8]} and dst.created('eyes') == [8] and dst.created('player') == []
+
+
 def test_the_import_tree_says_what_happens_to_the_eyes(tmp_path):
     from f14mod import genericparts
     dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
@@ -452,9 +476,11 @@ def test_the_import_tree_says_what_happens_to_the_eyes(tmp_path):
         return list(share.generic_preview(share.read(path), dst.generic_kept(), game, codes).values())
 
     game_eyes = game.read('data/sceneassets/heads/eyes_3_1_textures.rx3')
-    assert preview(game_eyes) == [[{'part': 'eyes', 'how': 'game', 'code': 3, 'to': 3}]]
-    assert preview(b'EYES P01') == [[{'part': 'eyes', 'how': 'new', 'code': 3, 'to': 8}]]
+    assert preview(game_eyes) == [[{'part': 'eyes', 'how': 'game', 'code': 3, 'to': 3, 'key': None, 'instead': None}]]
+    got = preview(b'EYES P01')[0][0]
+    assert got['instead'] in codes['eyes']  # the game's eyes he gets when they are left out
+    assert (got['how'], got['code'], got['to'], got['key']) == ('new', 3, 8, 'part:eyes:8')
     assert dst.generic_files() == {}  # only a preview
     dst.create('eyes', 8, fields={'name': 'A08'})
     dst.set_equipment_files('eyes', 8, {'texture': b'EYES P01'})
-    assert preview(b'EYES P01') == [[{'part': 'eyes', 'how': 'same', 'code': 3, 'to': 8}]]
+    assert preview(b'EYES P01') == [[{'part': 'eyes', 'how': 'same', 'code': 3, 'to': 8, 'key': None, 'instead': None}]]

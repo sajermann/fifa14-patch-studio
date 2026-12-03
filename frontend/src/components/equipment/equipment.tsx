@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  CaseSensitive,
   Eye,
   Footprints,
   Hand,
+  Hash,
   LoaderCircle,
   Scissors,
   Upload,
@@ -25,22 +27,83 @@ import { useToken } from "@/state/queries";
 
 /** What changes between boots, gloves, balls, generic eyes and generic hair on the screens (the Street Studio's three
  * pages: BootsPage, GlovesPage, BallsPage and their edit pages; the eyes and the hair are new in this Studio: the same
- * pages). `t` = the prefix of their texts. */
+ * pages; so are the kit fonts, numbers and names, which share one list: FontsPage). `t` = the prefix of their texts;
+ * `nav` = their page's name; `item` = the path of one, when it is not under its list's. */
 export const KINDS: Record<
   EquipmentKind,
   {
-    t: "boots" | "gloves" | "balls" | "eyes" | "hair";
+    t:
+      | "boots"
+      | "gloves"
+      | "balls"
+      | "eyes"
+      | "hair"
+      | "numberfonts"
+      | "namefonts";
+    nav: MessageKey;
     path: string;
+    item?: string;
     icon: typeof Footprints;
     thumb: string;
   }
 > = {
-  boot: { t: "boots", path: "/boots", icon: Footprints, thumb: "h-7 w-14" },
-  glove: { t: "gloves", path: "/gloves", icon: Hand, thumb: "size-8" },
-  ball: { t: "balls", path: "/balls", icon: Volleyball, thumb: "size-8" },
-  eyes: { t: "eyes", path: "/eyes", icon: Eye, thumb: "size-8 rounded-full" },
-  hair: { t: "hair", path: "/hair", icon: Scissors, thumb: "size-8" },
+  boot: {
+    t: "boots",
+    nav: "nav.boots",
+    path: "/boots",
+    icon: Footprints,
+    thumb: "h-7 w-14",
+  },
+  glove: {
+    t: "gloves",
+    nav: "nav.gloves",
+    path: "/gloves",
+    icon: Hand,
+    thumb: "size-8",
+  },
+  ball: {
+    t: "balls",
+    nav: "nav.balls",
+    path: "/balls",
+    icon: Volleyball,
+    thumb: "size-8",
+  },
+  eyes: {
+    t: "eyes",
+    nav: "nav.eyes",
+    path: "/eyes",
+    icon: Eye,
+    thumb: "size-8 rounded-full",
+  },
+  hair: {
+    t: "hair",
+    nav: "nav.hair",
+    path: "/hair",
+    icon: Scissors,
+    thumb: "size-8",
+  },
+  numberfont: {
+    t: "numberfonts",
+    nav: "nav.fonts",
+    path: "/fonts",
+    item: "/fonts/number",
+    icon: Hash,
+    thumb: "h-7 w-14",
+  },
+  namefont: {
+    t: "namefonts",
+    nav: "nav.fonts",
+    path: "/fonts",
+    item: "/fonts/name",
+    icon: CaseSensitive,
+    thumb: "h-7 w-14",
+  },
 };
+
+/** The fonts of the kits: the numbers (a file per color) and the names (a .ttf). */
+export type FontKind = "numberfont" | "namefont";
+export const isFont = (kind: EquipmentKind): kind is FontKind =>
+  kind === "numberfont" || kind === "namefont";
 
 /** Kinds the user gives only a texture (a glove wears the game's one glove mesh; the eyes have no model). */
 export const TEXTURE_ONLY: EquipmentKind[] = ["glove", "eyes"];
@@ -54,7 +117,7 @@ export function useKindText(kind: EquipmentKind) {
 }
 
 export const equipmentPath = (kind: EquipmentKind, code: number) =>
-  `${KINDS[kind].path}/${code}`;
+  `${KINDS[kind].item ?? KINDS[kind].path}/${code}`;
 
 /** The shown name: the user's, else the game's own name, else the game's item by its code (as the Street Studio:
  * "Original <code>"). */
@@ -177,6 +240,7 @@ export function FileField({
   fallback,
   onPick,
   extra,
+  accept = ".rx3",
 }: {
   label: string;
   hint: string;
@@ -185,6 +249,7 @@ export function FileField({
   fallback?: string;
   onPick: (file: File) => Promise<void>;
   extra?: ReactNode;
+  accept?: string;
 }) {
   const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
@@ -207,7 +272,7 @@ export function FileField({
         <input
           ref={input}
           type="file"
-          accept=".rx3"
+          accept={accept}
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -237,7 +302,10 @@ export function FileField({
  * (the build dialog then asks what to do; new in this Studio, f14mod.patchlimits). */
 export function PatchLimitCount({ limit }: { limit: PatchLimit }) {
   const { t } = useI18n();
-  const over = limit.over.length;
+  // the number fonts: what is counted is the files, one per color
+  const byColor = limit.rule === "color";
+  const over = byColor ? (limit.over_files ?? 0) : limit.over.length;
+  const used = byColor ? (limit.files ?? 0) : limit.fits.length + over;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -247,21 +315,33 @@ export function PatchLimitCount({ limit }: { limit: PatchLimit }) {
             over ? "font-medium text-destructive" : "text-muted-foreground",
           )}
         >
-          {t("patchLimit.count", {
-            used: limit.fits.length + over,
-            capacity: limit.capacity,
-          })}
+          {t(
+            byColor
+              ? "patchLimit.countNumbers"
+              : limit.kind === "namefont"
+                ? "patchLimit.countNames"
+                : "patchLimit.count",
+            { used, capacity: limit.capacity },
+          )}
         </span>
       </TooltipTrigger>
       <TooltipContent className="max-w-sm">
         {over
           ? t(
-              limit.rule === "nearest"
-                ? "patchLimit.overHintNearest"
-                : "patchLimit.overHint",
-              { count: over, capacity: limit.capacity },
+              byColor
+                ? "patchLimit.overHintNumbers"
+                : limit.rule === "nearest"
+                  ? "patchLimit.overHintNearest"
+                  : "patchLimit.overHint",
+              {
+                count: over,
+                capacity: limit.capacity,
+                off: limit.color_off ?? 0,
+              },
             )
-          : t("patchLimit.hint", { capacity: limit.capacity })}
+          : t(byColor ? "patchLimit.hintNumbers" : "patchLimit.hint", {
+              capacity: limit.capacity,
+            })}
       </TooltipContent>
     </Tooltip>
   );
@@ -271,7 +351,8 @@ export function PatchLimitCount({ limit }: { limit: PatchLimit }) {
  * hair). */
 export function OverLimitBadge({
   substitute,
-}: { substitute?: number | null } = {}) {
+  kind,
+}: { substitute?: number | null; kind?: EquipmentKind } = {}) {
   const { t } = useI18n();
   return (
     <Tooltip>
@@ -281,7 +362,9 @@ export function OverLimitBadge({
         </span>
       </TooltipTrigger>
       <TooltipContent className="max-w-sm">
-        {substitute != null
+        {kind === "numberfont"
+          ? t("patchLimit.badgeHintNumbers")
+          : substitute != null
           ? t("patchLimit.badgeHintNearest", { substitute })
           : t("patchLimit.badgeHint")}
       </TooltipContent>

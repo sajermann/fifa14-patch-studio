@@ -185,7 +185,7 @@ function duration(t: ReturnType<typeof useI18n>['t'], total: number) {
 // the menu name of each kind an import brings (nav.<name> in the dictionaries)
 const IMPORT_NAV: Record<string, string> = {
   country: 'countries', league: 'leagues', team: 'teams', player: 'players', stadium: 'stadiums',
-  adboard: 'adboards', boot: 'boots', glove: 'gloves', ball: 'balls',
+  adboard: 'adboards', boot: 'boots', glove: 'gloves', ball: 'balls', numberfont: 'numberfonts', namefont: 'namefonts',
 }
 
 /** Tells the user when a job ends, whatever screen is open (mounted once, in the shell), and shows the build's

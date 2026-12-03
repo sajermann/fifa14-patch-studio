@@ -139,7 +139,7 @@ def test_kit_print_options(client):
                                          'print': {'name_color': [1, 2, 3], 'front_number': True, 'name_layout': 1}}
     client.put(f'/api/teams/{fakegame.TEAM}/kits/0', json={'config': None})
     fonts = client.get('/api/kit-fonts').json()
-    assert fonts['name'] == [{'id': 2, 'name': None}] and fonts['number'] == {'1': [1, 2]}
+    assert fonts['name'] == [{'id': 2, 'name': None, 'is_new': False}] and fonts['number'] == {'1': [1, 2]}
     assert fonts['colors'][0] == {'id': 1, 'rgb': [250, 250, 250]}  # the color the digits really show
 
 

@@ -1,9 +1,10 @@
-import { Building2, Check, ChevronDown, ChevronRight, CircleDot, Eye, Footprints, Hand, Megaphone, Minus, Scissors, Volleyball } from 'lucide-react'
+import { ArrowRight, Building2, Check, ChevronDown, ChevronRight, CaseSensitive, CircleDot, Eye, Footprints, Hand, Hash, Megaphone, Minus, Scissors, Volleyball } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { sharePictureUrl } from '@/api/client'
-import type { GenericOutcome, ShareKind, ShareNode, ShareTree } from '@/api/types'
+import { shareFontUrl, sharePictureUrl } from '@/api/client'
+import type { FontOutcome, GenericOutcome, ShareKind, ShareNode, ShareTree } from '@/api/types'
 import { Badge } from '@/components/common/detail'
 import { CountryFlag, Crest, LeagueImage, Photo } from '@/components/common/pictures'
+import { Swatch } from '@/components/equipment/fonts'
 import { useI18n, type MessageKey } from '@/i18n'
 import { cn } from '@/lib/utils'
 
@@ -23,6 +24,8 @@ const KIND_BADGE: Record<ShareKind, [MessageKey, string]> = {
   adboard: ['tree.kind.adboard', 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'],
   boot: ['tree.kind.boot', 'bg-lime-500/15 text-lime-700 dark:text-lime-300'],
   glove: ['tree.kind.glove', 'bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300'],
+  numberfont: ['tree.kind.font', 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'],
+  namefont: ['tree.kind.font', 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'],
 }
 
 function KindBadge({ kind }: { kind: ShareKind }) {
@@ -80,11 +83,14 @@ export function TreeLegend() {
 
 // ---------------------------------------------------------------- the choice
 
+/** The items right under a node: its children and the parts it brings that may be left out (fonts, eyes, hair). */
+const under = (n: ShareNode | undefined) => [...(n?.children ?? []), ...(n?.generic ?? []).flatMap((g) => (g.key ? [g.key] : []))]
+
 /** Every key below `key` (each once, even when an item is under two parents). */
 function below(tree: ShareTree, key: string): string[] {
   const out = new Set<string>()
   const walk = (k: string) => {
-    for (const c of tree.nodes[k]?.children ?? []) {
+    for (const c of under(tree.nodes[k])) {
       if (out.has(c) || c === key) continue
       out.add(c)
       walk(c)
@@ -167,7 +173,7 @@ export type TreeChoice = ReturnType<typeof useTreeChoice>
 
 // ---------------------------------------------------------------- the rows
 
-const ICONS: Partial<Record<ShareKind, typeof Building2>> = { stadium: Building2, adboard: Megaphone, boot: Footprints, glove: Hand, ball: Volleyball }
+const ICONS: Partial<Record<ShareKind, typeof Building2>> = { stadium: Building2, adboard: Megaphone, boot: Footprints, glove: Hand, ball: Volleyball, numberfont: Hash, namefont: CaseSensitive }
 
 /** `live`: the items are in the project (an export): the app's own picture of each, as its screens show it. */
 function NodePicture({ token, n, live }: { token: string; n: ShareNode; live: boolean }) {
@@ -205,11 +211,20 @@ function IdNote({ n, picked, asNew }: { n: ShareNode; picked: boolean; asNew: bo
   return null
 }
 
-/** A generic part a player brings (import): not an item of its own (it comes in with him, no checkbox), with what
- * happens to it (new in this Studio: the extractor's tree has no such row). */
-function GenericRow({ g, depth }: { g: GenericOutcome; depth: number }) {
+/** The checkbox of a part that comes in as something new (the others have nothing to leave out). */
+function PartBox({ choice, partKey }: { choice: TreeChoice; partKey: string | null }) {
   const { t } = useI18n()
-  const known = g.how !== 'new' // the game's or the project's: its picture is there already
+  if (!partKey) return <span className="w-4 shrink-0" />
+  const state = choice.state(partKey)
+  return <TreeBox state={state} onClick={() => choice.toggle(partKey)} label={state === 'full' ? t('tree.remove') : t('tree.add')} />
+}
+
+/** A generic part a player brings (import), with what happens to it (new in this Studio: the extractor's tree has no
+ * such row). `owner`: the player comes in (left out, the part makes him get the game's). */
+function GenericRow({ g, depth, choice, owner }: { g: GenericOutcome; depth: number; choice: TreeChoice; owner: boolean }) {
+  const { t } = useI18n()
+  const out = !!g.key && !choice.picked.has(g.key)
+  const shown = out ? g.instead : g.how !== 'new' && !g.key ? g.to : null // the game's or the project's: its picture is there
   const [failed, setFailed] = useState(false)
   const hair = g.part === 'hair'
   const text = (key: string) => (hair ? `share.generic.hair.${key}` : `share.generic.${key}`) as MessageKey
@@ -225,13 +240,13 @@ function GenericRow({ g, depth }: { g: GenericOutcome; depth: number }) {
   return (
     <div className="flex min-h-9 items-center gap-2 border-b py-1 pr-3 hover:bg-muted/50" style={{ paddingLeft: 8 + depth * 22 }}>
       <span className="w-5 shrink-0" />
-      <span className="w-4 shrink-0" />
+      <PartBox choice={choice} partKey={g.key} />
       <span className="inline-flex w-16 shrink-0 justify-center rounded bg-teal-500/15 px-1.5 py-0.5 text-[11px] font-medium text-teal-700 dark:text-teal-300">
         {t(hair ? 'tree.kind.hair' : 'tree.kind.eyes')}
       </span>
-      {known && !failed ? (
+      {shown !== null && !failed ? (
         <img
-          src={`/api/appearance/${hair ? 'hairtypecode' : 'eyecolorcode'}/${g.to}.png`}
+          src={`/api/appearance/${hair ? 'hairtypecode' : 'eyecolorcode'}/${shown}.png`}
           alt=""
           className={cn('size-6 shrink-0 object-cover', hair ? 'rounded' : 'rounded-full')}
           loading="lazy"
@@ -241,21 +256,79 @@ function GenericRow({ g, depth }: { g: GenericOutcome; depth: number }) {
         <Icon className="size-4 shrink-0 text-muted-foreground" />
       )}
       <span className="min-w-0 truncate text-sm">{t(hair ? 'share.generic.hair.name' : 'share.generic.eyesName', { code: g.code })}</span>
-      {g.how === 'new' ? <Badge tone="warn">{note}</Badge> : <span className="shrink-0 text-xs text-muted-foreground">{note}</span>}
-      <span className="ml-auto shrink-0 text-xs text-muted-foreground">{t('share.generic.withPlayer')}</span>
+      {out ? (
+        owner && g.instead !== null && <Badge>{t(hair ? 'share.generic.hair.instead' : 'share.generic.instead', { code: g.instead })}</Badge>
+      ) : g.how === 'new' ? (
+        <Badge tone="warn">{note}</Badge>
+      ) : (
+        <span className="shrink-0 text-xs text-muted-foreground">{note}</span>
+      )}
+      {!g.key && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{t('share.generic.withPlayer')}</span>}
     </div>
   )
 }
+
+/** A kit font a team brings (import): the same row as the generic parts, with the colors it shows; left out, the colors
+ * the numbers get instead (in red when they look different). */
+function FontRow({ f, token, team, depth, choice, owner }: { f: FontOutcome; token: string; team: string; depth: number; choice: TreeChoice; owner: boolean }) {
+  const { t } = useI18n()
+  const out = !!f.key && !choice.picked.has(f.key) && owner
+  const off = out ? f.swaps.filter((s) => s.off).length : 0
+  const [failed, setFailed] = useState(false)
+  const name = f.part === 'namefont'
+  const Icon = name ? CaseSensitive : Hash
+  const title = f.name ?? (f.code === null ? t('share.font.ofTeam') : t('share.font.id', { code: f.code }))
+  const use = name ? t('share.font.useName') : t(f.uses.length > 1 ? 'share.font.useBoth' : f.uses[0] === 'shorts' ? 'share.font.useShorts' : 'share.font.useShirt')
+  const note = t(`share.font.${f.how}`, { to: f.to })
+  return (
+    <div className="flex min-h-9 items-center gap-2 border-b py-1 pr-3 hover:bg-muted/50" style={{ paddingLeft: 8 + depth * 22 }}>
+      <span className="w-5 shrink-0" />
+      <PartBox choice={choice} partKey={f.key} />
+      <KindBadge kind={f.part} />
+      {f.file && !failed ? (
+        <img src={shareFontUrl(token, team, f.file)} alt="" className="h-6 w-12 shrink-0 rounded object-cover" loading="lazy" onError={() => setFailed(true)} />
+      ) : (
+        <Icon className="size-4 shrink-0 text-muted-foreground" />
+      )}
+      <span className="min-w-0 truncate text-sm">{title}</span>
+      <span className="shrink-0 text-xs text-muted-foreground">{use}</span>
+      {f.colors.map((c, i) => (
+        <span key={c.join()} className="flex shrink-0 items-center gap-0.5">
+          <Swatch rgb={c} title={`RGB ${c.join(', ')}`} />
+          {out && f.swaps[i]?.to && (
+            <>
+              <ArrowRight className="size-3 text-muted-foreground" />
+              <Swatch rgb={f.swaps[i].to} title={`RGB ${f.swaps[i].to.join(', ')}`} />
+            </>
+          )}
+        </span>
+      ))}
+      {out ? (
+        <>
+          <Badge>{t(name ? 'share.font.insteadName' : 'share.font.insteadNumber', { list: f.instead.join(', ') })}</Badge>
+          {off > 0 && <Badge className="bg-destructive/15 text-destructive dark:text-red-300">{t('share.font.colorOff', { count: off })}</Badge>}
+        </>
+      ) : f.key && !choice.picked.has(f.key) ? null : f.how === 'new' || f.how === 'closest' ? (
+        <Badge tone="warn">{note}</Badge>
+      ) : (
+        <span className="shrink-0 text-xs text-muted-foreground">{note}</span>
+      )}
+      {!f.key && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{t('share.font.withTeam')}</span>}
+    </div>
+  )
+}
+
+const isFont = (g: GenericOutcome | FontOutcome): g is FontOutcome => g.part === 'numberfont' || g.part === 'namefont'
 
 function TreeRow({ tree, choice, nodeKey, depth, ids, open: startOpen, path }: { tree: ShareTree; choice: TreeChoice; nodeKey: string; depth: number; ids: boolean; open: boolean; path: string[] }) {
   const { t } = useI18n()
   const n = tree.nodes[nodeKey]
   const kids = n.children.filter((c) => !path.includes(c))
-  const extras = ids ? (n.generic ?? []) : [] // the generic eyes and hair, shown under the player
+  const extras = ids ? (n.generic ?? []) : [] // the generic eyes and hair under the player, the kit fonts under the team
   const expandable = kids.length > 0 || extras.length > 0
   const [open, setOpen] = useState(startOpen)
   const state = choice.state(n.key)
-  const count = kids.length ? choice.count(n.key) : null
+  const count = expandable ? choice.count(n.key) : null
   return (
     <>
       <div className="flex min-h-9 items-center gap-2 border-b py-1 pr-3 hover:bg-muted/50" style={{ paddingLeft: 8 + depth * 22 }}>
@@ -304,7 +377,14 @@ function TreeRow({ tree, choice, nodeKey, depth, ids, open: startOpen, path }: {
           </button>
         )}
       </div>
-      {open && extras.map((g) => <GenericRow key={`${g.part}:${g.code}`} g={g} depth={depth + 1} />)}
+      {open &&
+        extras.map((g) =>
+          isFont(g) ? (
+            <FontRow key={`${g.part}:${g.to}`} f={g} token={tree.token} team={n.key} depth={depth + 1} choice={choice} owner={choice.picked.has(n.key)} />
+          ) : (
+            <GenericRow key={`${g.part}:${g.code}`} g={g} depth={depth + 1} choice={choice} owner={choice.picked.has(n.key)} />
+          ),
+        )}
       {open && kids.map((c) => <TreeRow key={c} tree={tree} choice={choice} nodeKey={c} depth={depth + 1} ids={ids} open={false} path={[...path, n.key]} />)}
     </>
   )

@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from . import settings  # noqa: I001 - first: it puts the core folder on the path
 
-from f14mod import (buildcache, builder, crowd, fields, fifa14, flags, genericparts, images, install_check, installer, kitnumberfonts, kitprint,  # noqa: E402
+from f14mod import (buildcache, builder, crowd, fields, fifa14, flags, fontitems, genericparts, images, install_check, installer, kitprint,  # noqa: E402
                     preview, rx3, stadium3d, stadium_files, teamkits, workers)
 
 from f14mod.project import EQUIPMENT_KINDS  # noqa: E402
@@ -1386,11 +1386,74 @@ def kit_fonts():
 
 
 def _kit_fonts(con) -> dict:
-    """The game's kit fonts (queries.kit_fonts) and the number fonts the project keeps (f14mod.kitnumberfonts)."""
+    """The kit fonts a kit may show: the game's (queries.kit_fonts) and the project's that have their files
+    (f14mod.fontitems). name: [{id, name, is_new}]; number: {font: [color codes]}; number_names: {font: name} the user
+    (or an import) gave; number_new: the project's own; inks: {font: {color code: [r, g, b]}} = the color the digits of each file really
+    show; missing: {font: {color code: [digits]}} = the digits the game does not find in a file; stamp: changes with the
+    project's font files (the pictures' address)."""
     out = queries.kit_fonts(con)
-    for font, colors in project().kit_number_fonts().items():
-        out['number'][font] = sorted(set(out['number'].get(font, [])) | set(colors))
+    p = project()
+    for f in out['name']:
+        f['is_new'] = False
+    own = p.equipment_names(fontitems.NAME)
+    saved = p.all_fields(fontitems.NAME)
+    shown = {f['id']: f for f in out['name']}
+    for font in p.created(fontitems.NAME):
+        if own.get(font):
+            out['name'].append({'id': font, 'name': saved.get(font, {}).get('name'), 'is_new': True})
+    for font, values in saved.items():
+        if font in shown and values.get('name'):  # one of the game's the user named
+            shown[font]['name'] = values['name']
+    out['stamp'] = int(p.font_stamp()[:8], 16)
+    numbers = p.all_fields(fontitems.NUMBER)
+    out['number_names'] = {i: v['name'] for i, v in numbers.items() if v.get('name')}
+    out['number_new'] = p.created(fontitems.NUMBER)
+    out['inks'] = {font: dict(colors) for font, colors in number_inks().items()}
+    out['missing'] = {font: dict(colors) for font, colors in number_missing().items()}
+    for font, names in p.equipment_names(fontitems.NUMBER).items():
+        out['number'][font] = sorted(set(out['number'].get(font, [])) | {int(n) for n in names})
+        for name, dig in names.items():
+            found = own_ink(font, name, dig)
+            if found:
+                out['inks'].setdefault(font, {})[int(name)] = found
+            lost = own_missing(font, name, dig)
+            if lost or int(name) in out['missing'].get(font, {}):  # the project's file takes the place of the game's
+                out['missing'].setdefault(font, {})[int(name)] = lost
     return out
+
+
+def number_inks() -> dict[int, dict[int, list[int]]]:
+    """{font: {color code: [r, g, b]}} of the game's number files (read once per game)."""
+    files = game.files()
+    cache = getattr(game, '_number_inks', None)
+    if cache is None or cache[0] is not files:
+        out: dict[int, dict[int, list[int]]] = {}
+        for (font, color), rgb in fontitems.game_inks(files, fontitems.game_fonts(files, fontitems.NUMBER)).items():
+            out.setdefault(font, {})[color] = rgb
+        cache = game._number_inks = (files, out)  # noqa: SLF001
+    return cache[1]
+
+
+def own_ink(font: int, name: str, dig: str) -> Optional[list[int]]:
+    """The color a number file of the project shows (read once per content)."""
+    return fontitems.ink(lambda: project().equipment_file(fontitems.NUMBER, font, name), dig)
+
+
+def number_missing() -> dict[int, dict[int, list[int]]]:
+    """{font: {color code: the digits the game does not find}} of the game's number files that have some."""
+    files = game.files()
+    cache = getattr(game, '_number_missing', None)
+    if cache is None or cache[0] is not files:
+        out: dict[int, dict[int, list[int]]] = {}
+        for (font, color), lost in fontitems.game_missing(files, fontitems.game_fonts(files, fontitems.NUMBER)).items():
+            out.setdefault(font, {})[color] = lost
+        cache = game._number_missing = (files, out)  # noqa: SLF001
+    return cache[1]
+
+
+def own_missing(font: int, name: str, dig: str) -> list[int]:
+    """The digits the game does not find in a number file of the project."""
+    return fontitems.missing(lambda: project().equipment_file(fontitems.NUMBER, font, name), dig)
 
 
 @app.get('/api/kit-models')
@@ -1561,7 +1624,7 @@ def _kit_print(tid: int, kind: int, part: str, cfg, shown, number, name, crest, 
         cfg = _saved_kit_config(team, tid, kind)
     if not isinstance(shown, dict):
         shown = {}
-    files, template = kitnumberfonts.Overlay(game.files(), project()), team['template'] or tid  # + the project's fonts
+    files, template = fontitems.Overlay(game.files(), project()), team['template'] or tid  # + the project's fonts
     crest_picture = None  # the kit file's own crest_cm
     if cfg['source'] == 'game':
         data = files.read(teamkits.KIT_FILE.format(cfg.get('team'), cfg.get('kind', kind)))

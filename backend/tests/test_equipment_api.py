@@ -4,7 +4,7 @@ import base64
 import io
 
 import fakegame
-from PIL import Image
+from PIL import Image, ImageFont
 
 
 def _b64(data: bytes) -> str:
@@ -213,3 +213,88 @@ def test_generic_hair(client):
     assert client.delete(f'/api/equipment/hair/{code}').json() == {'deleted': True}
     assert 'hairtypecode' not in client.get(f'/api/players/{fakegame.KEEPER}').json()['saved']
     client.delete(f'/api/players/{fakegame.KEEPER}/edits')  # the game's player as he was (other tests use him)
+
+
+def test_number_fonts(client):
+    """The screen Fonts, the numbers: the game's and the project's, a file per color code; worn by the teams' kits."""
+    url, kit = '/api/equipment/numberfont', f'/api/teams/{fakegame.TEAM}/kits/0'
+    listing = client.get(url).json()
+    assert [(e['code'], e['is_new']) for e in listing['items']] == [(1, False)]
+    game_font = listing['items'][0]
+    assert [(c['color'], c['rgb'], c['own'], c['in_game']) for c in game_font['colors']] == [
+        (1, [250, 250, 250], False, True), (2, [10, 10, 10], False, True)]
+    assert fakegame.TEAM in [w['id'] for w in game_font['wearers']] and game_font['colors'][0]['kits'] >= 1
+    assert listing['limit']['rule'] == 'color' and not listing['limit']['over']
+
+    font = client.post(url, json={'name': 'N01', 'credits': 'Someone'}).json()
+    code = font['code']
+    assert font['is_new'] and not font['complete'] and font['colors'] == [] and code != 1
+    # refused: a file that is no number file, a color code the game does not have
+    r = client.post(f'{url}/{code}/files', json={'colors': {0: _b64(b'garbage')}})
+    assert r.status_code == 400 and r.json()['detail']['code'] == 'numberfont_invalid'
+    red = fakegame.number_font_rx3((220, 10, 20))
+    assert client.post(f'{url}/{code}/files', json={'colors': {20: _b64(red)}}).status_code == 400
+    assert client.post(f'{url}/{code}/files', json={'texture': _b64(red)}).status_code == 400
+    r = client.post(f'{url}/{code}/files', json={'colors': {4: _b64(red)}})
+    assert r.status_code == 200, r.text
+    assert r.json()['complete'] and [(c['color'], c['rgb'], c['own']) for c in r.json()['colors']] == [
+        (4, [220, 10, 20], True)]
+    for path in ('picture.png', 'sample.png?color=4'):
+        assert client.get(f'{url}/{code}/{path}').headers['content-type'] == 'image/png'
+    assert client.get(f'{url}/{code}/sample.png?color=5').status_code == 404
+
+    # a kit may show it, in its own color; the font then says which teams do
+    fonts = client.get('/api/kit-fonts').json()
+    assert fonts['number'][str(code)] == [4] and fonts['inks'][str(code)] == {'4': [220, 10, 20]}
+    assert fonts['number_names'] == {str(code): 'N01'}
+    r = client.put(kit, json={'config': {'source': 'keep', 'print': {
+        'number_font': code, 'number_color': 4, 'front_number': True}}})
+    assert r.status_code == 200, r.text
+    saved = client.get(f'{url}/{code}').json()
+    assert [w['id'] for w in saved['wearers']] == [fakegame.TEAM] and saved['colors'][0]['kits'] == 1
+    assert saved['patch'] == 'in' and saved['substitute'] is None
+    assert client.put(f'{url}/{code}', json={'name': 'N02'}).json()['colors'][0]['own']  # renamed: the files stay
+
+    # copies: of the project's (its files) and of the game's (every color of it)
+    copy = client.post(url, json={'name': 'N03', 'copy_of': 1}).json()
+    assert [(c['color'], c['own']) for c in copy['colors']] == [(1, True), (2, True)]
+    assert client.post(url, json={'name': 'N04', 'copy_of': code}).json()['files'] == ['4']
+    left = client.post(f'{url}/{copy["code"]}/files', json={'remove': ['1']}).json()
+    assert left['files'] == ['2'] and left['complete']
+
+    # a game's font: a file over one of its colors, and back
+    edited = client.post(f'{url}/1/files', json={'colors': {2: _b64(red)}}).json()
+    assert edited['edited'] and edited['colors'][1] == {'color': 2, 'rgb': [220, 10, 20], 'missing': [], 'own': True, 'in_game': True,
+                                                        'kits': edited['colors'][1]['kits']}
+    assert client.delete(f'{url}/1').status_code == 200
+    assert client.get(f'{url}/1').json()['colors'][1]['rgb'] == [10, 10, 10]
+
+    # deleted: the kit shows the team's own numbers again, the rest of the kit stays
+    assert client.delete(f'{url}/{code}').json() == {'deleted': True}
+    team = client.get(f'/api/teams/{fakegame.TEAM}').json()
+    assert team['kits'][0]['config']['print'] == {'front_number': True}
+    client.put(kit, json={'config': None})
+    for item in client.get(url).json()['items']:
+        if item['is_new']:
+            client.delete(f'{url}/{item["code"]}')
+
+
+def test_name_fonts(client):
+    """The screen Fonts, the names: one .ttf each."""
+    url, kit = '/api/equipment/namefont', f'/api/teams/{fakegame.TEAM}/kits/0'
+    assert [(e['code'], e['is_new'], e['colors']) for e in client.get(url).json()['items']] == [(2, False, None)]
+    code = client.post(url, json={'name': 'F01'}).json()['code']
+    r = client.post(f'{url}/{code}/files', json={'font': _b64(b'garbage')})
+    assert r.status_code == 400 and r.json()['detail']['code'] == 'namefont_invalid'
+    ttf = ImageFont.load_default(16).font_bytes  # Pillow's own TrueType font
+    r = client.post(f'{url}/{code}/files', json={'font': _b64(ttf)})
+    assert r.status_code == 200, r.text
+    assert r.json()['complete'] and r.json()['files'] == ['font']
+    for path in ('picture.png', 'sample.png', 'sample.png?text=NAME'):
+        assert client.get(f'{url}/{code}/{path}').headers['content-type'] == 'image/png'
+    assert {'id': code, 'name': 'F01', 'is_new': True} in client.get('/api/kit-fonts').json()['name']
+    assert client.put(kit, json={'config': {'source': 'keep', 'print': {'name_font': code}}}).status_code == 200
+    assert [w['id'] for w in client.get(f'{url}/{code}').json()['wearers']] == [fakegame.TEAM]
+    assert client.delete(f'{url}/{code}').json() == {'deleted': True}
+    assert not (client.get(f'/api/teams/{fakegame.TEAM}').json()['kits'][0]['config'].get('print') or {})
+    client.put(kit, json={'config': None})
