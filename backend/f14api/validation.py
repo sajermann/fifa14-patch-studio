@@ -7,7 +7,7 @@ differs from what the screen shows. Entities left out of the patch (Hide) are no
 import json
 import sqlite3
 
-from f14mod import facefill, facepack, fields, fifa14, genericparts
+from f14mod import facefill, facepack, fields, fifa14, genericparts, patchlimits
 from f14mod.builder import STARTERS
 from f14mod.project import ADBOARD_PICTURE, EQUIPMENT_NEEDS, STADIUM_SCENE_NAME
 
@@ -196,7 +196,9 @@ def _players(con, out, hidden, created, saved, generic=None):
             for part, field in genericparts.FIELD.items():
                 code = values.get(field)
                 if isinstance(code, int) and code > 0 and code not in generic.get(part, ()):
-                    out.append(_issue(f'generic_{part}_missing', 'warning', 'player', pid, field, code=code))
+                    # a code the game's field cannot hold gets the game's most used one in the patch (patchlimits)
+                    what = 'outside' if code > patchlimits.LIMITS[part].high else 'missing'
+                    out.append(_issue(f'generic_{part}_{what}', 'warning', 'player', pid, field, code=code))
 
 
 def _hair_code(con, pid: int, values: dict):

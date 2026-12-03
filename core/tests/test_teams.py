@@ -2,8 +2,10 @@
 the rules were proven in game by test TN1)."""
 import io
 import os
+import struct
 
 import fakegame
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -153,6 +155,58 @@ def test_an_imported_kit_takes_the_position_table_of_its_source(installed):
     assert rx3.positions(model) == fakegame.KIT_POSITIONS  # no table of its own: the model's
     bad = teamkits.kit_file(files, {'source': 'upload', 'positions': [[0.1, 0.1]]}, 0, fakegame.TEAM, None, picture)
     assert rx3.positions(bad) == fakegame.KIT_POSITIONS and len(data) == len(model)
+
+
+def _kit_with_crest(side=8):
+    """A minimal RX3l kit: crest_cm DXT5 and jersey_cm raw, the header list and their names."""
+    def texture(fmt, w, levels):
+        body = b''.join(struct.pack('<IIII', 0, 0, len(x), 0) + x for x in levels)
+        return struct.pack('<IBBBBHHHH', 16 + len(body), 1, fmt, 2, 1, w, w, 1, len(levels)) + body
+    crest = texture(2, side, [bytes(max(1, (side >> m) // 4) ** 2 * 16) for m in range(side.bit_length())])
+    jersey = texture(7, 4, [bytes([9]) * 64])
+    names = b''.join(struct.pack('<II', 0, len(n)) + n for n in (b'crest_cm\0', b'jersey_cm\0'))
+    parts = [(teamkits.TEXTURE_HEADERS, struct.pack('<IIII', 2, 0, 0, 0) + crest[:16] + jersey[:16]),
+             (rx3.TEXTURE_SECTION, crest), (rx3.TEXTURE_SECTION, jersey),
+             (rx3.NAMES_SECTION, struct.pack('<IIII', 0, 2, 0, 0) + names)]
+    table, body, first = b'', b'', 16 + 16 * len(parts)
+    for kind, blob in parts:
+        table += struct.pack('<IIII', kind, first + len(body), len(blob), 0)
+        body += blob + bytes(-len(blob) % 16)
+    return b'RX3l' + struct.pack('<III', 4, first + len(body), len(parts)) + table + body
+
+
+def test_uploaded_kit_crest_painted_or_drawn_by_the_game():
+    class Files:
+        def read(self, path):
+            return _kit_with_crest()
+
+    def crest_of(config, pictures, team=None):
+        data = teamkits.kit_file(Files(), {'source': 'upload', **config}, 0, 1, team, pictures)
+        assert int.from_bytes(data[8:12], 'little') == len(data)
+        assert rx3.to_image(data, rx3.by_name(data, 'jersey_cm')).getpixel((0, 0)) == (9, 9, 9, 9)  # untouched
+        t = rx3.by_name(data, 'crest_cm')
+        assert data[t['off']:t['off'] + 16] in data[:t['off']]  # the header list has the same header
+        return t['w'], rx3.to_image(data, t).convert('RGBA').getpixel((t['w'] // 2, t['w'] // 2))
+    red, blue = (Image.new('RGBA', (s, s), c) for s, c in ((300, (255, 0, 0, 255)), (8, (0, 0, 255, 255))))
+    assert crest_of({}, {'crest': red}, blue) == (8, (0, 0, 0, 0))  # painted on the pictures: nothing over them
+    assert crest_of({'crest': True}, {'crest': red}, blue) == (teamkits.CREST_SIDE, (255, 0, 0, 255))
+    assert crest_of({'crest': True}, {}, blue) == (8, (0, 0, 255, 255))  # no picture of its own: the team's crest
+    assert crest_of({'crest': True}, {}) == (8, (0, 0, 0, 0))
+
+
+def test_small_mips_keep_the_colors_of_a_kit():
+    """A small crest on a plain jersey: the encoder must not spread its colors over the whole 4x4 block."""
+    rng = np.random.default_rng(1)
+    a = np.full((64, 64, 3), (150, 20, 40), dtype=np.uint8)
+    a[20:44, 20:44] = rng.choice(np.array([[255, 255, 255], [0, 80, 190], [190, 30, 40]], dtype=np.uint8), (24, 24))
+    img = Image.fromarray(a).convert('RGBA')
+
+    def error(data):
+        t = {'fmt': 0, 'levels': [(0, len(data), 64, 64)]}
+        return ((np.asarray(rx3.to_image(data, t).convert('RGB')).astype(float) - a) ** 2).mean()
+    buf = io.BytesIO()
+    img.save(buf, 'DDS', pixel_format='DXT1')
+    assert error(teamkits._encode(img, 0, 64, 64)) < error(buf.getvalue()[128:]) * 0.8
 
 
 def test_paint_mask_keeps_what_is_not_red_or_green():

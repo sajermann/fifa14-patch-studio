@@ -338,21 +338,26 @@ function kitPrintUrl(team: TeamDetail, kit: TeamKit, config: KitConfig | null, p
   if (wearer?.name) query.set('name', wearer.name)
   const edited = pending && config && config.source !== 'keep' ? config : null
   if (edited) query.set('config', JSON.stringify(edited))
+  if (kit.pictures.crest) query.set('own', String(kit.pictures.crest)) // the kit's own crest changed: another picture
   const body: KitPrintBody = { part, values, number: wearer?.number ?? null, name: wearer?.name ?? null, config: edited }
   return { url: url(`/api/preview/kit-print/${team.id}/${kit.kind}.png?${query}`), body }
 }
 
-/** The layer's picture: the GET URL, or with a crest chosen on the Crest tab and not saved yet, the same layer posted
- * with that crest (a local URL of the answer; the previous one is kept while the new one loads). */
-function usePrintLayer(team: TeamDetail, kind: number, layer: { url: string; body: KitPrintBody } | null, crest: PendingPicture) {
+const pendingKey = (p: PendingPicture) => (p === null || p === 'remove' ? (p ?? '') : p.url)
+const pendingData = (p: PendingPicture) => (p === null ? undefined : p === 'remove' ? 'remove' : p.data)
+
+/** The layer's picture: the GET URL, or with a crest not saved yet (the team's, chosen on the Crest tab, or the kit's
+ * own), the same layer posted with it (a local URL of the answer; the previous one is kept while the new one loads). */
+function usePrintLayer(team: TeamDetail, kind: number, layer: { url: string; body: KitPrintBody } | null, crest: PendingPicture, kitCrest: PendingPicture) {
   const [posted, setPosted] = useState<{ key: string; url: string } | null>(null)
-  const key = layer && crest !== null ? `${layer.url}|${crest === 'remove' ? 'remove' : crest.url}` : null
+  const unsaved = crest !== null || kitCrest !== null
+  const key = layer && unsaved ? `${layer.url}|${pendingKey(crest)}|${pendingKey(kitCrest)}` : null
   useEffect(() => {
-    if (!key || !layer || crest === null) return
+    if (!key || !layer) return
     let alive = true
     let made: string | undefined
     api
-      .kitPrintPreview(team.id, kind, { ...layer.body, crest: crest === 'remove' ? 'remove' : crest.data })
+      .kitPrintPreview(team.id, kind, { ...layer.body, crest: pendingData(crest), kit_crest: pendingData(kitCrest) })
       .then((blob) => {
         made = URL.createObjectURL(blob)
         if (alive) setPosted({ key, url: made })
@@ -364,10 +369,10 @@ function usePrintLayer(team: TeamDetail, kind: number, layer: { url: string; bod
       // the 3D preview may still be loading it: let go a little later
       if (made) setTimeout(() => URL.revokeObjectURL(made!), 10_000)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- key covers layer and crest
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- key covers layer and crests
   }, [key])
   if (!layer) return null
-  return crest === null ? layer.url : (posted?.url ?? null)
+  return unsaved ? (posted?.url ?? null) : layer.url
 }
 
 /** One kit of the team: where it comes from (with a preview), its pictures when uploaded, and its name and numbers. */
@@ -423,7 +428,7 @@ function KitCard({
     }
   }
   const keepExtras = { ...(config?.collar !== undefined ? { collar: config.collar } : {}), ...(config?.print ? { print: config.print } : {}) }
-  const removeAll = () => update(null, Object.fromEntries((['jersey', 'shorts', 'mini'] as KitPart[]).map((p) => [p, kit.pictures[p] ? 'remove' : null])))
+  const removeAll = () => update(null, Object.fromEntries((['jersey', 'shorts', 'mini', 'crest'] as KitPart[]).map((p) => [p, kit.pictures[p] ? 'remove' : null])))
   const setSource = (value: Source) => {
     if (value === 'default' && extra && !kit.config && !kit.default) return setPending(undefined) // an extra not saved yet
     if (value === 'default') return config?.print || config?.collar !== undefined ? update({ source: 'keep', ...keepExtras }) : removeAll()
@@ -505,6 +510,15 @@ function KitCard({
             <KitFileBox label={t('kit.part.shorts')} hint="2048×1024" aspect="aspect-[2/1]" src={picture('shorts')} onPick={(f) => choosePicture('shorts', f)} onRemove={() => update(config, { ...pictures, shorts: kit.pictures.shorts ? 'remove' : null })} />
           </div>
           <p className="text-xs text-muted-foreground">{t('kit.uploadHint')}</p>
+          <div className={cn('grid items-start gap-3', config.crest && 'grid-cols-[3fr_1fr]')}>
+            <Field label={t('kit.crest')} hint={t(config.crest ? 'kit.crestDrawnHint' : 'kit.crestPaintedHint')}>
+              <Choice value={config.crest ? 'drawn' : 'painted'} onChange={(v) => update({ ...config, crest: v === 'drawn' || undefined })}>
+                <SelectItem value="painted">{t('kit.crestPainted')}</SelectItem>
+                <SelectItem value="drawn">{t('kit.crestDrawn')}</SelectItem>
+              </Choice>
+            </Field>
+            {config.crest && <KitFileBox label={t('kit.part.crest')} hint={t('kit.optional')} aspect="aspect-square" src={picture('crest')} onPick={(f) => choosePicture('crest', f)} onRemove={() => update(config, { ...pictures, crest: kit.pictures.crest ? 'remove' : null })} />}
+          </div>
         </>
       )}
       {exists && !removedExtra && <KitPrintEditor shown={shown} set={setPrint} fonts={fonts} />}
@@ -553,7 +567,7 @@ export function TeamKits({
   const kinds = [...new Set([...team.kits.map((k) => k.kind), ...Object.keys(pending).map(Number)])].sort((a, b) => a - b)
   const nextExtra = EXTRA_KITS.find((k) => !kinds.includes(k))
   const color = (n: number, fallback: number[]) => ((team.saved[`teamcolor${n}`] ?? team.values[`teamcolor${n}`]) as number[] | null) ?? fallback
-  const empty = (kind: number): TeamKit => ({ kind, config: null, pictures: { jersey: null, shorts: null, mini: null }, default: null, print: team.kits.find((k) => k.kind === 0)?.print ?? {} })
+  const empty = (kind: number): TeamKit => ({ kind, config: null, pictures: { jersey: null, shorts: null, mini: null, crest: null }, default: null, print: team.kits.find((k) => k.kind === 0)?.print ?? {} })
   const kitOf = (kind: number) => team.kits.find((k) => k.kind === kind) ?? empty(kind)
   const kindLabel = useKindLabel()
   const url = useImageUrl()
@@ -567,11 +581,12 @@ export function TeamKits({
   const wearerId = wearerOf(team, shownKind, '').id
   const token = useToken()
   const wearerLook = useQuery({ queryKey: ['preview-look', token, wearerId], queryFn: () => api.previewLook(wearerId), enabled: !!token, staleTime: Infinity }).data
+  const kitCrest = pending[shownKind]?.pictures.crest ?? null
   const previewKit = {
     jersey: kitImage(team, shown, pending[shownKind], url, 'jersey', 1024),
     shorts: kitImage(team, shown, pending[shownKind], url, 'shorts', 1024),
-    jerseyPrint: usePrintLayer(team, shownKind, hasKit ? kitPrintUrl(team, shown, shownConfig, !!pending[shownKind], 'jersey', url, t('kit.previewSampleName')) : null, pendingCrest),
-    shortsPrint: usePrintLayer(team, shownKind, hasKit ? kitPrintUrl(team, shown, shownConfig, !!pending[shownKind], 'shorts', url, t('kit.previewSampleName')) : null, pendingCrest),
+    jerseyPrint: usePrintLayer(team, shownKind, hasKit ? kitPrintUrl(team, shown, shownConfig, !!pending[shownKind], 'jersey', url, t('kit.previewSampleName')) : null, pendingCrest, kitCrest),
+    shortsPrint: usePrintLayer(team, shownKind, hasKit ? kitPrintUrl(team, shown, shownConfig, !!pending[shownKind], 'shorts', url, t('kit.previewSampleName')) : null, pendingCrest, kitCrest),
     collar: shownConfig?.collar ?? shown.print.collar ?? 0,
     goalkeeper: shownKind === 2,
   }

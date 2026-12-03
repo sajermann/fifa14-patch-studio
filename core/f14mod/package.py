@@ -281,6 +281,9 @@ class _Converter:
             config = {'source': 'upload', 'print': _kit_print(k)}
             if _int(k.get('collar')) and 0 <= k['collar'] <= 15:
                 config['collar'] = k['collar']
+            if crest_picture := self.file(k.get('crest')):  # the game draws it: not painted on the pictures
+                config['crest'] = True
+                pictures[f"kit{k['type']}_crest"] = crest_picture
             if positions := teamkits.positions_of(k.get('print_positions')):  # where the source kit has its print
                 config['positions'] = positions
             kits.append({'kind': k['type'], 'config': json.dumps(config, ensure_ascii=False)})

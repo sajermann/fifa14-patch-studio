@@ -54,6 +54,29 @@ def _package(path) -> str:
     return out
 
 
+def test_package_kit_crest_drawn_by_the_game(tmp_path):
+    """A kit with a `crest` picture: the game draws it. Null or left out (older packages): painted on the kit."""
+    path = _package(tmp_path)
+    with zipfile.ZipFile(path) as z:
+        files = {n: z.read(n) for n in z.namelist()}
+    manifest = json.loads(files['package.json'])
+    kit = manifest['teams'][0]['kits'][0]
+    manifest['teams'][0]['kits'] = [{**kit, 'crest': 'teams/1043/kits/0/crest.png'}, {**kit, 'type': 1, 'crest': None}]
+    files.update({'package.json': json.dumps(manifest).encode(), 'teams/1043/kits/0/crest.png': b'kit crest'})
+    with zipfile.ZipFile(path, 'w') as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    bundle = share.read(path)
+    dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
+    dest = FakeDest(dst)
+    ids = share.plan(bundle, dest)
+    share.apply(dst, bundle, ids, {k for k, v in ids.items() if v['default']}, dest)
+    kits = dst.kits(131001)
+    assert kits[0]['crest'] is True and 'crest' not in kits[1]
+    assert dst.picture('team', 131001, 'kit0_crest')[0] == b'kit crest'
+    assert dst.picture('team', 131001, 'kit1_crest') is None
+
+
 def test_package_comes_in_as_new_entities_linked_together(tmp_path):
     bundle = share.read(_package(tmp_path))
     assert bundle.origin == 'package'

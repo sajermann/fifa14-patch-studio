@@ -95,3 +95,16 @@ def test_the_build_refuses_items_over_the_limit_unless_the_user_picks_the_substi
     written = [c for c in free if os.path.isfile(os.path.join(
         str(tmp_path / 'patch'), *facefill.EYES_PATH.format(c).split('/')))]
     assert written == free  # every free code holds one of the project's eyes
+
+
+def test_a_code_without_files_the_field_cannot_hold_gets_the_substitute(tmp_path):
+    installed = fakegame.build_installed(str(tmp_path / 'game'))
+    files = catalog.open_game(installed)
+    p = Project(str(tmp_path / 'p.sqlite'))
+    p.save('player', fakegame.KEEPER, None, {'hairtypecode': 143})  # no hair 143 anywhere; the field holds 0-127
+    p.save('player', fakegame.STAR, None, {'hairtypecode': 127})  # no file either, but the field holds it
+    builder.build(files, p, str(tmp_path / 'patch'))
+    players = _players(str(tmp_path / 'patch'))
+    assert players[fakegame.KEEPER]['hairtypecode'] == builder.limit_fits(files, p)['hair'].substitute
+    assert players[fakegame.STAR]['hairtypecode'] == 127
+    assert p.fields('player', fakegame.KEEPER)['hairtypecode'] == 143  # nothing saved

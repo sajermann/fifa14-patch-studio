@@ -572,7 +572,8 @@ interface KitExtras {
 export type KitConfig =
   | ({ source: 'keep' } & KitExtras)
   | ({ source: 'game'; team: number; kind: number } & KitExtras)
-  | ({ source: 'upload' } & KitExtras)
+  /** crest: the game draws the crest over the kit (its own picture, else the team's); without it, the pictures have it */
+  | ({ source: 'upload'; crest?: boolean } & KitExtras)
   | ({ source: 'generic'; model: number; colors: number[][] } & KitExtras)
 
 /** The game's kit fonts: name fonts, number fonts with the colors each has, and the color each number color shows. */
@@ -582,7 +583,7 @@ export interface KitFonts {
   colors: { id: number; rgb: number[] }[]
 }
 
-export type KitPart = 'jersey' | 'shorts' | 'mini'
+export type KitPart = 'jersey' | 'shorts' | 'mini' | 'crest'
 
 /** Body of POST /api/preview/kit-print: the layer with a crest not saved yet (base64 picture, or 'remove'). */
 export interface KitPrintBody {
@@ -592,6 +593,8 @@ export interface KitPrintBody {
   name: string | null
   config: KitConfig | null
   crest?: string
+  /** The same for an uploaded kit's own crest. */
+  kit_crest?: string
 }
 
 export interface TeamKit {

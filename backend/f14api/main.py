@@ -1290,10 +1290,10 @@ def remove_team_crest(tid: int):
 
 class KitBody(BaseModel):
     config: Optional[dict] = None  # None = the game's kit (or the team it copies) again
-    pictures: dict[str, Optional[str]] = {}  # jersey / shorts / mini: base64 to set, null to remove, absent = kept
+    pictures: dict[str, Optional[str]] = {}  # jersey / shorts / mini / crest: base64 to set, null to remove, absent = kept
 
 
-KIT_PARTS = ('jersey', 'shorts', 'mini')
+KIT_PARTS = ('jersey', 'shorts', 'mini', 'crest')
 
 
 def _check_kit(con, config: dict) -> dict:
@@ -1321,6 +1321,8 @@ def _check_kit(con, config: dict) -> dict:
         out['collar'] = collar
     if config.get('print'):
         out['print'] = _check_print(con, config['print'])
+    if source == 'upload' and config.get('crest'):  # the game draws the crest (else it is painted on the pictures)
+        out['crest'] = True
     if source == 'upload' and config.get('positions') is not None:  # an imported kit: where its print goes
         positions = teamkits.positions_of(config['positions'])
         if positions is None:
@@ -1489,7 +1491,7 @@ def team_kit_image(tid: int, kind: int, part: str = 'mini', size: Optional[int] 
                 {**config, 'colors': [list(pics['jersey'].convert('RGB').resize((1, 1)).getpixel((0, 0)))]}
             img = images.decode_dds(teamkits.minikit(files, tint, kind, template, pics.get('mini')))
         elif config['source'] == 'upload':
-            img = pics.get(part if part in ('jersey', 'shorts') else 'jersey')
+            img = pics.get(part if part in ('jersey', 'shorts', 'crest') else 'jersey')
             if img is None:
                 raise ApiError(404, 'not_found')
         elif config['source'] == 'generic':
@@ -1513,6 +1515,7 @@ class KitPrintBody(BaseModel):
     number: Optional[int] = None
     name: Optional[str] = None
     crest: Optional[str] = None  # the crest chosen on the page and not saved yet: base64 picture, or 'remove'
+    kit_crest: Optional[str] = None  # the same for an uploaded kit's own crest
 
 
 @app.get('/api/preview/kit-print/{tid}/{kind}.png')
@@ -1535,18 +1538,19 @@ def preview_kit_print_pending(tid: int, kind: int, body: KitPrintBody):
     """The same layer with a crest not saved yet (too big for a query)."""
     import base64
     import binascii
-    crest = None
-    if body.crest == 'remove':
-        crest = 'remove'
-    elif body.crest:
+
+    def pending(value):
+        if not value or value == 'remove':
+            return value or None
         try:
-            crest = images.decode_png(images.normalize_picture(base64.b64decode(body.crest, validate=True)))
+            return images.decode_png(images.normalize_picture(base64.b64decode(value, validate=True)))
         except (binascii.Error, *images.UNREADABLE) as e:
             raise ApiError(400, 'bad_picture', str(e))
-    return _kit_print(tid, kind, body.part, body.config, body.values, body.number, body.name, crest)
+    return _kit_print(tid, kind, body.part, body.config, body.values, body.number, body.name, pending(body.crest),
+                      pending(body.kit_crest))
 
 
-def _kit_print(tid: int, kind: int, part: str, cfg, shown, number, name, crest):
+def _kit_print(tid: int, kind: int, part: str, cfg, shown, number, name, crest, kit_crest=None):
     if game.state != 'ready':
         raise ApiError(409, 'game_not_ready')
     if part not in ('jersey', 'shorts'):
@@ -1564,14 +1568,18 @@ def _kit_print(tid: int, kind: int, part: str, cfg, shown, number, name, crest):
     elif cfg['source'] == 'generic':
         data = files.read(teamkits.KIT_FILE.format(cfg.get('model'), 0))
         crest_picture = _team_crest(team, tid, crest) or teamkits.EMPTY
-    else:  # upload: the model kit's table (or the imported kit's own); the pictures already carry the crest
+    else:  # upload: the model kit's table (or the imported kit's own); the crest is drawn only when the kit says so
         data = next((d for t, k in ((template, kind), (template, 0), (teamkits.MODEL_TEAM, kind),
                                     (teamkits.MODEL_TEAM, 0)) if (d := files.read(teamkits.KIT_FILE.format(t, k)))),
                     None)
         if data is not None and (positions := teamkits.positions_of(cfg.get('positions'))):
             d = bytearray(rx3.unpack(data))
             data = bytes(d) if rx3.set_positions(d, positions) else data
-        crest_picture = teamkits.EMPTY
+        if cfg.get('crest') is True and kit_crest is None:
+            found = project().picture('team', tid, f'kit{kind}_crest')
+            kit_crest = images.decode_png(found[0]) if found else None
+        own = None if kit_crest == 'remove' else kit_crest
+        crest_picture = teamkits.uploaded_crest(cfg, own, _team_crest(team, tid, crest)) or teamkits.EMPTY
     size = (1024, 1024) if part == 'jersey' else (1024, 512)
     try:
         img = kitprint.decal(files, data, part, size, shown, number=number, name=name, crest_picture=crest_picture)

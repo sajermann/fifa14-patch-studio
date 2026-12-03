@@ -1219,7 +1219,7 @@ def team_files(files: GameFiles, db: Database, project: Project, builder: 'Patch
         kit_rows = {kits_table.get(r, 'teamkittypetechid'): r for r in kits_table.records
                     if kits_table.get(r, 'teamtechid') == tid and kits_table.get(r, 'year') == 0}
         for kind, config in sorted(configs.items()):
-            pics = {name: p for name in ('jersey', 'shorts')
+            pics = {name: p for name in ('jersey', 'shorts', 'crest')
                     if (p := _png(project, 'team', tid, f'kit{kind}_{name}')) is not None}  # PNG bytes
             keep = config.get('source') == 'keep'  # only the name and numbers change
             if not keep:

@@ -70,6 +70,19 @@ def test_team_from_scratch(client):
     team = client.put(f'/api/teams/{tid}/crest', json={'data': _b64((0, 150, 0))}).json()
     assert team['own_crest']
 
+    # an uploaded kit whose crest the game draws: its own picture, one not saved yet, else the team's crest
+    def printed(body):
+        r = client.post(f'/api/preview/kit-print/{tid}/1.png', json={'part': 'jersey', **body})
+        return {c[:3] for _, c in Image.open(io.BytesIO(r.content)).convert('RGBA').getcolors(1 << 20) if c[3] == 255}
+    assert printed({}) == set()  # painted on the pictures
+    team = client.put(f'/api/teams/{tid}/kits/1', json={
+        'config': {'source': 'upload', 'crest': True}, 'pictures': {'crest': _b64((200, 0, 0))}}).json()
+    assert team['kits'][1]['config'] == {'source': 'upload', 'crest': True} and team['kits'][1]['pictures']['crest']
+    assert client.get(f'/api/image/kit/{tid}/1?part=crest').status_code == 200
+    assert (200, 0, 0) in printed({})
+    assert (0, 0, 200) in printed({'kit_crest': _b64((0, 0, 200))})
+    assert (0, 150, 0) in printed({'kit_crest': 'remove'})
+
     job = _build(client)
     assert job['state'] == 'done', job
     assert job['result']['database']['created']['team'] == 1

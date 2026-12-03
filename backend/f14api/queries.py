@@ -640,7 +640,7 @@ def team_kits(con, tid: int, look_from: int | None, is_new: bool) -> list[dict]:
         'SELECT kind, print FROM kit_print WHERE team_id = ?', (row_of,))}
     out = []
     for kind in KIT_KINDS:
-        own = {part: pictures.get(f'kit{kind}_{part}') for part in ('jersey', 'shorts', 'mini')}
+        own = {part: pictures.get(f'kit{kind}_{part}') for part in ('jersey', 'shorts', 'mini', 'crest')}
         current = prints.get(kind) or prints.get(0) or {}
         if kind in saved:
             out.append({'kind': kind, 'config': saved[kind], 'pictures': own, 'default': None, 'print': current})

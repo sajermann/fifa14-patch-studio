@@ -13,7 +13,8 @@ Each build fits the visible items into those codes (`fit`):
     item in the project): the game's most used one, or, for a kind whose Limit says `nearest` (the hair), the game's
     item that looks closest to each one left out (Fit.substitutes; the most used when it cannot tell);
   - wearers of an item of the project left out of the patch (hidden, or still without its files) get the substitute
-    too; a code nobody keeps stays as it is (the build's own checks say so).
+    too; so do wearers of a code nobody keeps that the field cannot hold (a package of a patch with a wider field may
+    bring one without its files); a code nobody keeps that fits stays as it is (the issues say so).
 `FittedProject` is the project as the builder reads it with a fit applied (codes rewritten in the saved fields, the
 generic files under their patch codes).
 
@@ -58,6 +59,7 @@ class Fit:
     known: frozenset = frozenset()  # every item code of the project (visible or not)
     substitutes: dict[int, int] = field(default_factory=dict)  # item code -> the game's closest (a `nearest` limit)
     nearest: bool = False  # the limit's rule (Limit.nearest)
+    high: int | None = None  # the highest code the game's field holds (Limit.high; None = not checked)
 
     def substitute_of(self, code: int) -> int | None:
         """The game's item that takes the place of an item left out of the patch."""
@@ -81,12 +83,13 @@ class Fit:
 
     def patch_code(self, code, mapping: dict[int, int]):
         """The code a wearer gets in the patch: the game's own stay, the project's as mapped (an item left out of the
-        patch: the substitute), any other as it is."""
+        patch, or a code the field cannot hold: the substitute), any other as it is."""
         if not isinstance(code, int) or code in self.game:
             return code
         if code in mapping:
             return mapping[code]
-        if code in self.known and self.substitute_of(code) is not None:
+        outside = self.high is not None and code > self.high
+        if (code in self.known or outside) and self.substitute_of(code) is not None:
             return self.substitute_of(code)
         return code
 
@@ -113,7 +116,8 @@ def fit(limit: Limit, game_codes, items, uses: dict[int, int], known=(), nearest
             found = nearest(c)
             if found is not None and found in game:
                 substitutes[c] = found
-    return Fit(limit.kind, len(free), codes, over, substitute, game, known, substitutes, limit.nearest)
+    return Fit(limit.kind, len(free), codes, over, substitute, game, known, substitutes, limit.nearest,
+               limit.high)
 
 
 class FittedProject:

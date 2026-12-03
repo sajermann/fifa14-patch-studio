@@ -8,7 +8,10 @@ jersey_coeff, shorts_cm 1024x512 DXT1, shorts_coeff; the minikit `ui/imgassets/k
 A kit comes from one of (`config['source']`):
   - 'game'    a kit of a game team, as it is ({'team', 'kind'});
   - 'upload'  the user's jersey and shorts pictures (FIFA 14-16 layout, any size: scaled into the model kit file) and
-              optionally a minikit picture; crest_cm is left empty (the picture already has the crest: TN1 A);
+              optionally a minikit picture. The kits come in two ways, and only crest_cm tells which (no database
+              field does): the crest painted on the pictures and crest_cm empty (TN1 A, the default), or
+              `crest: true` = crest_cm holds the crest and the game draws it in the 'team' rectangles of the
+              position table: the kit's own crest picture, else the team's crest;
               `positions` (optional) = the position table of the kit the pictures came from (a package's
               print_positions), written over the model's so the name and numbers go where that kit has them;
   - 'keep'    the kit file stays (the game's, or the default of a created team): only `print`/`collar` change;
@@ -17,11 +20,12 @@ A kit comes from one of (`config['source']`):
               not paint the masks itself).
 """
 import io
+import struct
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from . import rx3
+from . import dxt, rx3
 
 KIT_FILE = 'data/sceneassets/kit/kit_{}_{}_0.rx3'  # team, type
 MINIKIT = 'data/ui/imgassets/kits/j{}_{}_0.dds'  # type, team
@@ -112,9 +116,12 @@ def _encode(img: Image.Image, fmt: int, w: int, h: int) -> bytes:
     if fmt not in rx3.DDS_FOURCC:  # plain 32-bit
         return img.convert('RGBA').resize((w, h), Image.LANCZOS).tobytes('raw', 'BGRA')
     pic = img.convert('RGBA').resize((max(4, w), max(4, h)), Image.LANCZOS)
+    if fmt == 0 and pic.getchannel('A').getextrema()[0] == 255:
+        return dxt.encode(pic)
     buf = io.BytesIO()
     pic.save(buf, 'DDS', pixel_format=rx3.DDS_FOURCC[fmt].decode())
-    return buf.getvalue()[128:]
+    data = buf.getvalue()[128:]
+    return dxt.encode_dxt5(pic, data) if fmt == 2 else data
 
 
 def set_texture(d: bytearray, name: str, img: Image.Image) -> None:
@@ -132,6 +139,54 @@ def write_texture(d: bytearray, t: dict, img: Image.Image) -> None:
     for q, n, w, h in t['levels']:
         b = _encode(img, t['fmt'], w, h)
         d[q:q + n] = b[:n].ljust(n, b'\0')
+
+
+CREST_SIDE = 256  # largest crest_cm (patches use it on kits the game shows right; the game's own is 128)
+TEXTURE_HEADERS = 0x6BD085DC  # list with a copy of every texture's 16-byte header
+
+
+def set_crest(d: bytearray, img: Image.Image) -> bytearray:
+    """The kit file with img in crest_cm, which grows from the game's 128 px to CREST_SIDE when img is bigger (DXT
+    only). Returns the (possibly new) file."""
+    try:
+        t = rx3.by_name(bytes(d), 'crest_cm')
+    except KeyError:
+        return d
+    side = max(img.size)
+    if img.width != img.height:  # kept in its proportions, centered
+        square = Image.new('RGBA', (side, side), (0, 0, 0, 0))
+        square.paste(img, ((side - img.width) // 2, (side - img.height) // 2))
+        img = square
+    if side > t['w'] and t['w'] < CREST_SIDE and t['fmt'] in rx3.DDS_FOURCC and d[:4] == b'RX3l':
+        d = _resized(bytes(d), t, CREST_SIDE)
+    set_texture(d, 'crest_cm', img)
+    return d
+
+
+def _resized(d: bytes, t: dict, side: int) -> bytearray:
+    """A copy of an RX3l with texture t (DXT) as side x side with every mip (zeroed, for write_texture to fill)."""
+    block, mips, body = 8 if t['fmt'] == 0 else 16, side.bit_length(), b''
+    for m in range(mips):
+        blocks = max(1, (side >> m) // 4)
+        size = blocks * blocks * block
+        body += struct.pack('<IIII', blocks * block, blocks, size, 0) + bytes(size)
+    body += bytes(-len(body) % 16)
+    old = d[t['off']:t['off'] + 16]
+    header = struct.pack('<I', 16 + len(body)) + old[4:8] + struct.pack('<HH', side, side) + old[12:14] + \
+        struct.pack('<H', mips)
+    sections = list(rx3._sections(d))
+    first = min(off for _, off, _, _ in sections)
+    table, out = b'', b''
+    for type_, off, size, extra in sections:
+        data = d[off:off + size]
+        if type_ == rx3.TEXTURE_SECTION and off == t['off']:
+            data = header + body
+        elif type_ == TEXTURE_HEADERS:
+            data = data.replace(old, header, 1)
+        table += struct.pack('<IIII', type_, first + len(out), len(data), extra)
+        out += data + bytes(-len(data) % 16)
+    start = d[:8] + struct.pack('<I', first + len(out)) + d[12:16] + table
+    return bytearray(start + d[len(start):first] + out)
 
 
 MASK_LEVEL = 230.0  # the masks' full red/green (230, 0, 0): a darker one is a shadow of the same color
@@ -172,10 +227,17 @@ def positions_of(value) -> list[list[float]] | None:
     return out
 
 
+def uploaded_crest(config: dict, own: Image.Image | None, team: Image.Image | None) -> Image.Image | None:
+    """The crest the game draws over an uploaded kit: the kit's own picture, else the team's crest; None = the kit's
+    pictures already have it."""
+    return (own if own is not None else team) if config.get('crest') is True else None
+
+
 def kit_file(files, config: dict, kind: int, template: int, crest: Image.Image | None,
              pictures: dict[str, Image.Image]) -> bytes:
     """The kit file of one kit of a team (see the module docstring); `template` = the team whose kit file is the
-    model of an uploaded kit; `pictures` = the user's {'jersey', 'shorts'} pictures of this kit."""
+    model of an uploaded kit; `pictures` = the user's {'jersey', 'shorts', 'crest'} pictures of this
+    kit."""
     source = config.get('source')
     if source == 'game':
         data = files.read(KIT_FILE.format(config['team'], config.get('kind', kind)))
@@ -187,7 +249,11 @@ def kit_file(files, config: dict, kind: int, template: int, crest: Image.Image |
         for name in ('jersey', 'shorts'):
             if name in pictures:
                 set_texture(d, f'{name}_cm', pictures[name])
-        set_texture(d, 'crest_cm', EMPTY)
+        drawn = uploaded_crest(config, pictures.get('crest'), crest)
+        if drawn is None:
+            set_texture(d, 'crest_cm', EMPTY)
+        else:
+            d = set_crest(d, drawn)
         if positions_of(config.get('positions')):
             rx3.set_positions(d, config['positions'])
         return bytes(d)

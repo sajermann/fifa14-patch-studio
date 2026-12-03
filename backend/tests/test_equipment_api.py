@@ -173,7 +173,7 @@ def test_issues_with_a_generic_code_nobody_has(client):
     main.project().save('player', fakegame.KEEPER, None, {'eyecolorcode': 500})
     r = client.get('/api/issues')
     assert r.status_code == 200, r.text
-    found = [i for i in r.json()['issues'] if i['code'] == 'generic_eyes_missing']
+    found = [i for i in r.json()['issues'] if i['code'] == 'generic_eyes_outside']  # 500: more than the field holds
     assert found and found[0]['params']['code'] == 500
     client.delete(f'/api/players/{fakegame.KEEPER}/edits')
 
