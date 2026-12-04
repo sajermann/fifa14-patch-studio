@@ -99,6 +99,7 @@ export function PlayerPage() {
   }
   const invalidate = ['players', 'team', 'teams', 'player-look']
   const entity = useEntityForm({
+    kind: 'player',
     data,
     queryKey,
     invalidate,

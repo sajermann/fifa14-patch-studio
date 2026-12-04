@@ -84,6 +84,7 @@ export function AdboardPage() {
   }
   const isNew = !!data?.is_new
   const entity = useEntityForm({
+    kind: 'adboard',
     data,
     queryKey,
     invalidate: ['adboards', 'team', 'league'],

@@ -192,6 +192,8 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
   const hasPending =
     filesPending || pending.remove.length > 0 || !!pending.picture;
   const entity = useEntityForm({
+    kind,
+    nameOf,
     data,
     queryKey,
     invalidate: ["equipment", "player", "team", "kit-fonts"],

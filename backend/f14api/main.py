@@ -1908,6 +1908,7 @@ from . import share_routes  # noqa: E402,F401 - import and export (before the in
 from . import cache_routes  # noqa: E402,F401 - the cache folder of the settings screen (before the catch-all)
 from . import menu_routes  # noqa: E402,F401 - the game's menus (before the interface's catch-all)
 from . import interface_routes  # noqa: E402,F401 - the interface's pictures (before the catch-all)
+from . import notification_routes  # noqa: E402,F401 - the notification center (before the interface's catch-all)
 from . import tournament_data, tournament_routes  # noqa: E402 - the tournaments (before the catch-all)
 
 

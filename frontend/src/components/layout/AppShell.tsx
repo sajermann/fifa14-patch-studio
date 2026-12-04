@@ -6,6 +6,7 @@ import { APP_NAME, APP_VERSION, AUTHOR_GITHUB, AUTHOR_NAME, DONATE_URL, REPO_URL
 import { cn } from '@/lib/utils'
 import { useStatus } from '@/state/queries'
 import { LoadingBlock } from './LoadingBlock'
+import { NotificationBell } from './NotificationBell'
 import { JobWatcher, PatchActions } from './PatchActions'
 import { PreferencesMenu } from './PreferencesMenu'
 
@@ -170,6 +171,7 @@ export function AppShell() {
             )}
           </span>
           <PatchActions />
+          <NotificationBell />
         </header>
         {warning && (
           <div className="space-y-1 border-b border-amber-500/40 bg-amber-500/10 px-6 py-2 text-sm text-amber-800 dark:text-amber-300">

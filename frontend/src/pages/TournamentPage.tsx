@@ -108,6 +108,7 @@ export function TournamentPage() {
     hide.clear()
   }
   const entity = useEntityForm({
+    kind: 'tournament',
     data,
     queryKey,
     invalidate: ['tournaments'],

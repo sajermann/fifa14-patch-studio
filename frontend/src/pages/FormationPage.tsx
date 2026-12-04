@@ -90,6 +90,7 @@ export function FormationPage() {
   const [deleting, setDeleting] = useState(false)
   const isNew = !!data?.is_new
   const entity = useEntityForm({
+    kind: 'formation',
     data,
     queryKey,
     invalidate: ['formations', 'team', 'issues'],

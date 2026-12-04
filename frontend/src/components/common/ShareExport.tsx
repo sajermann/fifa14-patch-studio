@@ -1,6 +1,6 @@
 import { Download, Loader2 } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/notify'
 import { api, ApiError, saveBlob } from '@/api/client'
 import type { ShareKind, ShareTree } from '@/api/types'
 import { ShareTreeView, TreeLegend, useTreeChoice } from '@/components/common/shareTree'
@@ -44,7 +44,7 @@ function ExportDialog({ tree, onClose }: { tree: ShareTree; onClose: () => void 
     try {
       const { name, blob } = await api.shareExportZip(tree.token, [...choice.picked])
       saveBlob(name, blob)
-      toast.success(t('share.downloaded', { count }))
+      toast.success(t('share.downloaded', { count }), { keep: true })
       onClose()
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : t('share.downloadFailed'))

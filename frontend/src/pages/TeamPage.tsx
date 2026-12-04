@@ -86,6 +86,7 @@ export function TeamPage() {
     hide.clear()
   }
   const entity = useEntityForm({
+    kind: 'team',
     data: team,
     queryKey,
     invalidate: ['teams', 'league', 'leagues', 'options', 'stadiums', 'stadium'],

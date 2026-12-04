@@ -120,9 +120,9 @@ export function BulkActions({ kind, selection, invalidate, split }: {
         skipped += out.skipped.length
         cancelled = !!out.cancelled
       }
-      if (cancelled) toast.info(t('bulkDelete.stopped', { count: done }))
-      else if (done) toast.success(t('share.deleted', { count: done }))
-      if (skipped) toast.warning(t(`share.deleteSkipped.${kind}` as MessageKey, { count: skipped }))
+      if (cancelled) toast.info(t('bulkDelete.stopped', { count: done }), { keep: true })
+      else if (done) toast.success(t('share.deleted', { count: done }), { keep: true })
+      if (skipped) toast.warning(t(`share.deleteSkipped.${kind}` as MessageKey, { count: skipped }), { keep: true })
       selection.clear()
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : t('share.deleteError'))

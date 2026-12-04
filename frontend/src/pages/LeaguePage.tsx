@@ -113,6 +113,7 @@ export function LeaguePage() {
     hide.clear()
   }
   const entity = useEntityForm({
+    kind: 'league',
     data,
     queryKey,
     invalidate: ['leagues', 'teams', 'team', 'options', 'country', 'countries'],

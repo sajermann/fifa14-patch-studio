@@ -1356,3 +1356,47 @@ export interface TournamentBody {
   picture?: string
   remove_picture?: boolean
 }
+
+export type NotificationKind = 'error' | 'warning' | 'success' | 'info'
+export type NotificationReadState = 'all' | 'read' | 'unread'
+
+/** A message of the interface kept by the backend (notification center). */
+export interface AppNotification {
+  id: number
+  kind: NotificationKind
+  title: string
+  description?: string | null
+  created_at: string // ISO 8601
+  read: boolean
+  language?: string | null // interface language it was written in
+}
+
+export interface NewNotification {
+  kind: NotificationKind
+  title: string
+  description?: string
+  created_at?: string
+  language?: string
+}
+
+export interface NotificationQuery {
+  offset?: number
+  limit?: number
+  kind?: NotificationKind
+  state?: NotificationReadState
+}
+
+export interface NotificationPage {
+  total: number // matching the filters
+  unread: number // all unread ones
+  items: AppNotification[]
+}
+
+/** The given ids, or (all) every notification matching the filters except `exclude`. */
+export interface NotificationSelection {
+  ids?: number[]
+  all?: boolean
+  kind?: NotificationKind
+  state?: NotificationReadState
+  exclude?: number[]
+}

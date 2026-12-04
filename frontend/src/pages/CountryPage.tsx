@@ -115,6 +115,7 @@ export function CountryPage() {
   const savedLeagues = data?.leagues.map((l) => l.id) ?? []
   const savedHidden = data?.leagues.filter((l) => l.hidden_in_countries.includes(id)).map((l) => l.id) ?? []
   const entity = useEntityForm({
+    kind: 'country',
     data,
     queryKey,
     invalidate: ['countries', 'leagues', 'league', 'options'],

@@ -7,6 +7,7 @@ import { api } from '@/api/client'
 import { AppShell, RequireGame } from '@/components/layout/AppShell'
 import { LoadingBlock } from '@/components/layout/LoadingBlock'
 import { I18nProvider, onLanguageChange, useI18n } from '@/i18n'
+import { flushNotifications, onNotificationsChanged } from '@/lib/notify'
 import { ThemeProvider } from '@/lib/theme'
 import { AdboardPage } from '@/pages/AdboardPage'
 import { AdboardsPage } from '@/pages/AdboardsPage'
@@ -37,6 +38,7 @@ import { TournamentsPage } from '@/pages/TournamentsPage'
 import { PatchPage } from '@/pages/PatchPage'
 import { PlayerPage } from '@/pages/PlayerPage'
 import { PlayersPage } from '@/pages/PlayersPage'
+import { NotificationsPage } from '@/pages/NotificationsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { SetupPage } from '@/pages/SetupPage'
 import { TeamPage } from '@/pages/TeamPage'
@@ -71,6 +73,16 @@ function LanguageSync() {
   return null
 }
 
+/** The bell and the notifications page refresh whenever a toast reaches the backend; the ones queued while the
+ * backend was down are sent as soon as the app talks to it again. */
+function NotificationsSync() {
+  useEffect(() => {
+    void flushNotifications()
+    return onNotificationsChanged(() => void queryClient.invalidateQueries({ queryKey: ['notifications'] }))
+  }, [])
+  return null
+}
+
 /** First run (no usable game, or the notice not accepted): nothing else opens before the setup screen. */
 function Gate() {
   const { data: status } = useStatus()
@@ -101,6 +113,7 @@ const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="/teams" replace /> },
           { path: 'settings', element: <SettingsPage /> },
+          { path: 'notifications', element: <NotificationsPage /> },
       {
         element: <RequireGame />,
         children: [
@@ -153,6 +166,7 @@ export default function App() {
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
             <LanguageSync />
+            <NotificationsSync />
             <RouterProvider router={router} />
             <Toaster richColors position="bottom-right" />
           </TooltipProvider>

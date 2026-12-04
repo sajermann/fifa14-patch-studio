@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { api, type ListParams } from '@/api/client'
-import type { ProjectIssue } from '@/api/types'
+import type { NotificationQuery, ProjectIssue } from '@/api/types'
 
 /** The backend status; polled while the game is being prepared or a job runs. */
 export function useStatus() {
@@ -50,3 +50,10 @@ export function useIssues(kind: 'league' | 'team' | 'player' | 'stadium' | 'adbo
     [issues, kind, id, field],
   )
 }
+
+// notification center: the screens show their own errors
+export const useUnreadNotifications = () =>
+  useQuery({ queryKey: ['notifications', 'unread'], queryFn: () => api.notifications({ state: 'unread', limit: 5 }) })
+
+export const useNotificationPage = (q: NotificationQuery) =>
+  useQuery({ queryKey: ['notifications', 'page', q], queryFn: () => api.notifications(q), placeholderData: keepPreviousData })

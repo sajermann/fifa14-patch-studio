@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { FileArchive, Loader2, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/notify'
 import { api, ApiError } from '@/api/client'
 import type { ShareInspect } from '@/api/types'
 import { Section } from '@/components/common/detail'

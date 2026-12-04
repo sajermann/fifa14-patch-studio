@@ -72,8 +72,13 @@ interface FormState {
   fields: Fields
 }
 
+/** The kinds with their own text for "saved" (edit.savedKind.<kind>). */
+type SavedKind = MessageKey extends infer K ? (K extends `edit.savedKind.${infer Kind}` ? Kind : never) : never
+
 /** The edit form of one entity: its state, dirty flag, save, discard and back-to-original. */
 export function useEntityForm<T extends EditForm & { saved_names?: NameTable }>({
+  kind,
+  nameOf,
   data,
   queryKey,
   invalidate,
@@ -83,6 +88,10 @@ export function useEntityForm<T extends EditForm & { saved_names?: NameTable }>(
   onDiscard,
   invalid,
 }: {
+  /** What is edited: the toasts name it ("Jogador X salvo com sucesso.", edit.savedKind.<kind>). */
+  kind: SavedKind
+  /** Its name as its screen shows it (default: the saved one's `name`, else its number). */
+  nameOf?: (saved: T) => string
   data: T | undefined
   queryKey: QueryKey
   invalidate: string[]
@@ -111,11 +120,15 @@ export function useEntityForm<T extends EditForm & { saved_names?: NameTable }>(
     qc.setQueryData(queryKey, saved)
     for (const k of [...invalidate, 'status']) void qc.invalidateQueries({ queryKey: [k] })
   }
+  const named = (saved: T) => {
+    const { name, id } = saved as { name?: string | null; id?: number }
+    return nameOf?.(saved) || name || `#${id ?? ''}`
+  }
   const saving = useMutation({
     mutationFn: () => save(cleaned),
     onSuccess: (saved) => {
       after(saved)
-      toast.success(t('edit.saved'))
+      toast.success(t(`edit.savedKind.${kind}`, { name: named(saved) }))
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -123,7 +136,7 @@ export function useEntityForm<T extends EditForm & { saved_names?: NameTable }>(
     mutationFn: reset,
     onSuccess: (saved) => {
       after(saved)
-      toast.success(t('edit.restored'))
+      toast.success(t(`edit.restoredKind.${kind}`, { name: named(saved) }))
     },
     onError: (e: Error) => toast.error(e.message),
   })

@@ -82,6 +82,7 @@ export function MenusPage() {
   const extraDirty = !!data && (Object.keys(pending).length > 0 || editsKey(clean) !== editsKey(cleanEdits(data, data.edits)))
   // the screen's own state (edits, pictures) goes through the common form for Save / Discard / back to the game's
   const entity = useEntityForm<MenuDetail & EditForm>({
+    kind: 'menu',
     data: data ? { ...data, values: {}, saved: {}, fields: [] } : undefined,
     queryKey,
     invalidate: ['menu'],

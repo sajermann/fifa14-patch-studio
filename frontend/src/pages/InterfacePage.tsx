@@ -46,6 +46,7 @@ export function InterfacePage() {
     })
   // the screen's own state (pictures) goes through the common form for Save / Discard / back to the game's
   const entity = useEntityForm<InterfaceDetail & EditForm>({
+    kind: 'interface',
     data: data ? { ...data, values: {}, saved: {}, fields: [] } : undefined,
     queryKey,
     invalidate: ['interface'],

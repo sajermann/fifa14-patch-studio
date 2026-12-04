@@ -222,10 +222,11 @@ export function JobWatcher() {
               </span>
             ),
             duration: Infinity,
+            keep: true,
             closeButton: true,
           })
-        else toast.success(t('share.imported', { count: r?.count ?? 0, what }))
-      } else if (job.code === 'import_cancelled') toast.info(t('import.stopped'))
+        else toast.success(t('share.imported', { count: r?.count ?? 0, what }), { keep: true })
+      } else if (job.code === 'import_cancelled') toast.info(t('import.stopped'), { keep: true })
       else toast.error(t('import.failed', { detail: job.error ?? '' }))
       void qc.invalidateQueries()
       return
@@ -236,17 +237,20 @@ export function JobWatcher() {
       const reused = Math.min(r.cache_reused_files ?? 0, count)
       toast.success(t('patch.built'), {
         description: t('patch.builtDetail', { count, made: count - reused, reused, time: duration(t, r.duration_s ?? 0) }),
+        keep: true,
       })
     } else if (job.state === 'done' && job.kind === 'install') {
       const r = (job.result ?? {}) as { copied?: number; kept?: number; restored?: number }
       toast.success(t('patch.done.install'), {
         description: t('patch.installedDetail', { copied: r.copied ?? 0, kept: r.kept ?? 0, restored: r.restored ?? 0 }),
+        keep: true,
       })
-    } else if (job.state === 'done') toast.success(t(`patch.done.${job.kind}` as MessageKey))
+    } else if (job.state === 'done') toast.success(t(`patch.done.${job.kind}` as MessageKey), { keep: true })
     else if (job.code === 'build_cancelled') {
       // stopped by the user: what was made is in the build cache, building again continues from there
       toast.info(t('patch.buildStopped'), {
         description: t('patch.buildStoppedDetail'),
+        keep: true,
         duration: 10000,
         action: {
           label: t('patch.buildContinue'),

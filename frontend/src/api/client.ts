@@ -1,5 +1,5 @@
 import { hasMessage, translate } from '@/i18n'
-import type { ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, FormationList, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InspectProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, CrowdSlot, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue, MenuBody, MenuDetail, MenuEdits, MenuNames, InterfaceDetail, TournamentBody, TournamentDetail, TournamentList, TournamentOptions, TournamentPreview, TournamentRules, TournamentSettings } from './types'
+import type { ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, FormationList, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InspectProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, CrowdSlot, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue, MenuBody, MenuDetail, MenuEdits, MenuNames, InterfaceDetail, TournamentBody, TournamentDetail, TournamentList, TournamentOptions, TournamentPreview, TournamentRules, TournamentSettings, AppNotification, NewNotification, NotificationPage, NotificationQuery, NotificationSelection } from './types'
 
 /** Error of the backend; `message` is in the interface language when the app knows its code. */
 export class ApiError extends Error {
@@ -77,6 +77,12 @@ export const api = {
   status: () => get<Status>('/api/status'),
   issues: () => get<{ issues: ProjectIssue[] }>('/api/issues'),
   saveSettings: (fields: Partial<Config>) => request<Config>('PUT', '/api/settings', fields),
+  /** One page of the notifications, newest first. */
+  notifications: (q: NotificationQuery) => get<NotificationPage>(`/api/notifications${query({ ...q })}`),
+  addNotification: (n: NewNotification) => post<AppNotification>('/api/notifications', n),
+  /** Marks the selection read (read=false: unread again). */
+  markNotifications: (sel: NotificationSelection, read = true) => post<{ changed: number; unread: number }>(`/api/notifications/read?read=${read}`, sel),
+  deleteNotifications: (sel: NotificationSelection) => post<{ deleted: number; unread: number }>('/api/notifications/delete', sel),
   pickFolder: (initial?: string | null, title?: string) => post<{ path: string | null }>('/api/dialog/folder', { initial, title }),
 
   checkGame: (path: string) => post<GameCheck>('/api/game/check', { path }),

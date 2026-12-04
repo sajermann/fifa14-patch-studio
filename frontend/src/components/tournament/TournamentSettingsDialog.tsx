@@ -27,7 +27,7 @@ export function TournamentSettingsDialog({ open, onOpenChange, list }: { open: b
     mutationFn: () => api.saveTournamentSettings({ year: form.year ?? 0, originals: form.originals, international_name: { ...settings?.international_name, '*': form.name } }),
     onSuccess: () => {
       for (const k of ['tournaments', 'tournament', 'status']) void qc.invalidateQueries({ queryKey: [k] })
-      toast.success(t('edit.saved'))
+      toast.success(t('tournaments.settingsSaved'))
       onOpenChange(false)
     },
     onError: (e: Error) => toast.error(e.message),
