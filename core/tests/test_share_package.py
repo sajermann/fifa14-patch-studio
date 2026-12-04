@@ -188,6 +188,22 @@ def test_a_package_with_names_of_every_language_imports_each_one(tmp_path):
     assert records['stadium:3']['names'] == {'full': {'*': 'S01', 'por_br': 'S01 BR'}}
 
 
+def test_a_package_stadium_brings_its_lights(tmp_path):
+    path = _package(tmp_path)
+
+    def add(manifest, files):
+        names = ('stadium/stadium_3.rx3', 'fx/glares_3_1.lnx', 'fx/glares_3_1.rx3', 'volumefx/volumefx_3_1.rx3')
+        given = {f'data/sceneassets/{n}': f'game/data/sceneassets/{n}' for n in names}
+        files.update({z: b'S01' for z in given.values()}, **{'stadiums/3/lighting.json': b'{}'})
+        manifest['stadiums'] = [{'source_id': 3, 'names': {'full': 'S01'}, 'files': given,
+                                 'lighting': 'stadiums/3/lighting.json', 'raw': {'stadiums': [{'stadiumid': 3}]}}]
+    _rewrite(path, add)
+    scene = share.read(path).by_key()['stadium:3']['tables']['stadium_scene']
+    assert [r['name'] for r in scene] == ['data/sceneassets/stadium/stadium_#.rx3', 'data/sceneassets/fx/glares_#_1.lnx',
+                                          'data/sceneassets/fx/glares_#_1.rx3',
+                                          'data/sceneassets/volumefx/volumefx_#_1.rx3', 'lighting.json']
+
+
 def _rewrite(path, change):
     with zipfile.ZipFile(path) as z:
         manifest = json.loads(z.read('package.json'))

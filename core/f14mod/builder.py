@@ -30,7 +30,7 @@ import re
 from PIL import Image
 
 from . import (adboards, bh, buildcache, compdata, crowd, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
-               interface, menus, patchlimits, rx3, stadium_files, t3db, teamkits,
+               interface, menus, patchlimits, rendercdb, rx3, stadium_files, t3db, teamkits,
                tournament_files, tournaments, workers)
 from .big import BigArchive, normalize, rebuild
 from .dbedit import Database, LanguageStrings, Table
@@ -1597,7 +1597,8 @@ def _trophy_files(oid: int, png_data: bytes) -> dict[str, bytes]:
 
 def write_stadiums(files: GameFiles, project: Project, builder: 'PatchBuilder') -> int:
     """The files of the stadiums the user created (f14mod.stadium_files): scene and menu pictures under their id;
-    and the game's stadiums the user changed: the folder given to them (their 3D) and their menu pictures."""
+    and the game's stadiums the user changed: the folder given to them (their 3D) and their menu pictures. The light and
+    sky of the new ones go in the game's rendering settings."""
     # each stadium in the picture pool (its scene is hundreds of MB to read and its menu pictures are drawn): the
     # 'images' step shows them; no build cache (the scene is the user's own files, read as they are)
     created = project.created('stadium')
@@ -1609,6 +1610,9 @@ def write_stadiums(files: GameFiles, project: Project, builder: 'PatchBuilder') 
     for sid in sorted(changed):
         builder.later('stadium', builder.name('stadium', sid, project), None,
                       functools.partial(stadium_files.game_stadium_files, files, project, sid))
+    lighting = stadium_files.lighting_patch(files, project)
+    if lighting is not None:
+        builder.put(rendercdb.PATCH, lighting)
     return len(created) + len(changed)
 
 

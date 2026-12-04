@@ -904,7 +904,8 @@ def stadium(con, lang: str, sid: int, files, project=None) -> dict | None:
     own_pictures = stadium_files.own_pictures(project, sid) if project is not None else []
     folder_stadium = project.stadium_folder_source(sid) if project is not None else None
     if (is_new or own_scene) and project is not None:
-        own_files = {stadium_files.own_name(n, sid): size for n, size in own_scene.items()}
+        own_files = {stadium_files.own_name(n, sid): size for n, size in own_scene.items()
+                     if n != stadium_files.LIGHTING}
         if own_scene:
             file_rows = [{'path': p, 'where': 'project', 'size': size} for p, size in sorted(own_files.items())
                          if not p.startswith('data/ui/')]

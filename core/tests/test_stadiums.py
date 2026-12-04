@@ -237,6 +237,97 @@ def test_game_stadium_takes_a_folder(installed, tmp_path):
     assert project.with_stadium_scene() == [] and project.stadium_folder_source(3) is None and not project.edited('stadium')
 
 
+def _lighting(patch_dir):
+    from f14mod import rendercdb
+    with open(os.path.join(patch_dir, *rendercdb.PATCH.split('/')), 'rb') as f:
+        data = f.read()
+    found = rendercdb.records(data)
+    assert int.from_bytes(data[8:10], 'big') == len(found)
+    return {key: rendercdb.fields(record) for key, record in found}
+
+
+def test_glares_take_the_name_of_their_own_file():
+    """Whatever stadium the effect was named after, and from a packed file too."""
+    import struct
+    import zlib
+
+    from f14mod import stadium_files
+    text = b'<particleEffect name="glares_34_1"><parameter name="iSpace" index="34"/>'
+    deflate = zlib.compressobj(9, zlib.DEFLATED, -15)
+    chunk = deflate.compress(text) + deflate.flush()
+    header = bytearray(0x28)
+    header[:8] = b'chunkzip'
+    struct.pack_into('>I', header, 12, len(text))
+    packed = bytes(header) + struct.pack('>II', len(chunk), 1) + chunk
+    for data in (text, packed):
+        assert stadium_files._glares_renamed(data, 'data/sceneassets/fx/glares_0_3.lnx', NEW) == \
+            b'<particleEffect name="glares_266_3"><parameter name="iSpace" index="34"/>'
+
+
+def test_created_stadium_gets_light_settings(installed, tmp_path):
+    """Without settings of its own (a downloaded folder) it takes the default ones: without any, its nights are dark."""
+    from f14mod import stadium_files
+    patch_dir = str(tmp_path / 'patch')
+    builder.build(catalog.open_game(installed), _created(tmp_path), patch_dir)
+    found = _lighting(patch_dir)
+    assert sorted(found) == [f'stadiumdb/stad_{NEW}_1', f'stadiumdb/stad_{NEW}_3']
+    night = found[f'stadiumdb/stad_{NEW}_3']
+    assert night['weather_dry'] == ['stad_night_1'] and night['env_rain'] == [0, 3, 1000, 3]
+    assert list(night) == list(stadium_files.DEFAULT_LIGHTING['3'])
+
+
+class _LitGame:
+    """Rendering settings: the game's stadium 3 at night, and a record of its patch file."""
+
+    def read(self, path):
+        from f14mod import rendercdb
+        night = rendercdb.record({'env_dry': [0, 3, 107, 3], 'weather_dry': ['stad_night_1']})
+        return {rendercdb.BASE: rendercdb.build([('stadiumdb/stad_3_3', night), ('stad_special_1/x', b'\0\0')]),
+                rendercdb.PATCH: rendercdb.build([('stad_night_1/crowd_3', b'\0\0')])}.get(path)
+
+
+def _patched(project):
+    from f14mod import rendercdb, stadium_files
+    data = stadium_files.lighting_patch(_LitGame(), project)
+    return data and {k: rendercdb.fields(r) for k, r in rendercdb.records(data)}
+
+
+def test_light_settings_of_a_copy_and_of_the_scene(tmp_path):
+    import json
+
+    from f14mod import stadium_files
+    project = _created(tmp_path, with_scene=False)
+    found = _patched(project)
+    assert found[f'stadiumdb/stad_{NEW}_3']['env_dry'] == [0, 3, 107, 3]  # the copied stadium's
+    assert found[f'stadiumdb/stad_{NEW}_1']['weather_dry'] == ['stad_dynamic_day_1']  # it has none of the day
+    assert 'stad_night_1/crowd_3' in found  # what the game's patch file had stays
+
+    scene = {'data/sceneassets/stadium/stadium_#.rx3': b'S01'}
+    own = {'1': {'weather_dry': ['stad_unknown_1']}, '3': {'env_dry': [0, 3, 1400, 3], 'weather_dry': ['stad_special_1']}}
+    project.set_stadium_scene(NEW, {**scene, stadium_files.LIGHTING: json.dumps(own).encode()})
+    found = _patched(project)
+    assert found[f'stadiumdb/stad_{NEW}_3'] == own['3']
+    assert found[f'stadiumdb/stad_{NEW}_1']['weather_dry'] == ['stad_dynamic_day_1']  # a light set the game lacks
+    project.set_stadium_scene(NEW, {**scene, stadium_files.LIGHTING: b'not json'})
+    assert _patched(project)[f'stadiumdb/stad_{NEW}_3']['weather_dry'] == ['stad_night_1']
+
+
+def test_light_settings_of_a_game_stadium(tmp_path):
+    """A game stadium has its own in the game: only the ones that came with a new scene are written."""
+    import json
+
+    from f14mod import stadium_files
+    project = Project(str(tmp_path / 'project.sqlite'))
+    assert _patched(project) is None
+    scene = {'data/sceneassets/stadium/stadium_#.rx3': b'S01'}
+    project.set_stadium_scene(3, scene)
+    assert _patched(project) is None
+    own = {'3': {'weather_dry': ['stad_special_1']}}
+    project.set_stadium_scene(3, {**scene, stadium_files.LIGHTING: json.dumps(own).encode()})
+    assert _patched(project)['stadiumdb/stad_3_3'] == own['3']
+    assert list(stadium_files.game_stadium_files(_LitGame(), project, 3)) == ['data/sceneassets/stadium/stadium_3.rx3']
+
+
 def test_created_stadium_deleted(tmp_path):
     project = _created(tmp_path)
     assert project.counts() == {'new_stadium': 1, 'team': 1}

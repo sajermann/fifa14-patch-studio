@@ -10,7 +10,7 @@ What is converted:
     f14mod.fontitems), the crowd's flags and banner (f14mod.crowd), squad (number and position), formation,
     stadium, ball, the first board picture and the leagues it is in;
   - player: names, every editable column of his row (fields.PLAYER), photo, his own face files and the teams he is in;
-  - stadium: names, columns, menu pictures and scene files;
+  - stadium: names, columns, menu pictures, scene files (with the lights' effects) and light settings;
   - board picked on its own: its picture;
   - boot, glove, ball: name, pack files (and the ball's picture).
 The source's values are the same game's (FIFA 14 PC), so nothing is scaled; a value out of the editor's range is
@@ -25,6 +25,7 @@ import zipfile
 from . import facefill, fields as fieldspecs
 from . import crowd, fifa14, formation, teamkits
 from .share import Bundle, ShareError, package_source as share_source
+from .stadium_files import LIGHTING
 
 FORMAT = 'fifa-patch-package'
 FORMAT_VERSION = 1
@@ -403,12 +404,15 @@ class _Converter:
         pictures = {f"menu_{p['variant']}": self.image(p) for p in s.get('pictures') or []
                     if isinstance(p, dict) and _int(p.get('variant'))}
         scene = []
-        mark = re.compile(rf'((?:specific)?stadium_|crowd_){sid}(?=[._])')
+        mark = re.compile(rf'((?:specific)?stadium_|crowd_|glares_|volumefx_){sid}(?=[._])')
         for game_path, zip_name in (s.get('files') or {}).items():
             if self.file(zip_name):
                 scene.append({'name': mark.sub(r'\g<1>#', game_path.lower()), 'data': zip_name})
         tables = {'stadium_sources': [{'template': None, 'folder_stadium': None}]}
         if scene:
+            lighting = s.get('lighting')  # absent in a package made before it
+            if isinstance(lighting, str) and self.file(lighting):
+                scene.append({'name': LIGHTING, 'data': lighting})
             tables['stadium_scene'] = scene
         self.record('stadium', sid, _names(names, fifa14.STADIUM_NAME_STRINGS, s.get('language_names')), values, pictures, tables)
 
