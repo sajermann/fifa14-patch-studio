@@ -80,13 +80,14 @@ export function GameHiddenBadge({ country = false }: { country?: boolean }) {
   )
 }
 
-type HideKind = 'country' | 'league' | 'team' | 'player' | 'stadium'
+type HideKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'tournament'
 const SETTERS: Record<HideKind, (id: number, hidden: boolean) => Promise<{ hidden: boolean }>> = {
   country: api.setCountryHidden,
   league: api.setLeagueHidden,
   team: api.setTeamHidden,
   player: api.setPlayerHidden,
   stadium: api.setStadiumHidden,
+  tournament: api.setTournamentHidden,
 }
 
 /** Saves the Hide button at once (list rows). */

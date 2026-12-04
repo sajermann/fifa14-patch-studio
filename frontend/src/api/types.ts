@@ -34,9 +34,9 @@ export interface PatchStatus {
 
 /** Steps of "Gerar patch" in order (f14mod.builder.BUILD_STEPS). */
 export type BuildStep = 'database' | 'images' | 'texts' | 'files'
-export type BuildItemKind = 'face' | 'kit' | 'crest' | 'photo' | 'league' | 'flag' | 'language' | 'adboard' | 'stadium' | 'boot' | 'glove' | 'ball' | 'interface' | 'part'
+export type BuildItemKind = 'face' | 'kit' | 'crest' | 'photo' | 'league' | 'flag' | 'language' | 'adboard' | 'stadium' | 'boot' | 'glove' | 'ball' | 'interface' | 'tournament' | 'part'
 /** What the 'database' step is doing (item kind 'part'; builder.DATABASE_PARTS). */
-export type BuildPart = 'check' | 'read' | 'created' | 'fields' | 'rosters' | 'kits' | 'faces' | 'links' | 'save' | 'adboards' | 'equipment' | 'interface' | 'stadiums'
+export type BuildPart = 'check' | 'read' | 'created' | 'fields' | 'rosters' | 'kits' | 'faces' | 'links' | 'save' | 'adboards' | 'equipment' | 'interface' | 'stadiums' | 'tournaments'
 
 /** Steps of installing / uninstalling the patch (GET /api/patch/install/progress). */
 export type InstallPhase = 'checking' | 'restoring' | 'copying' | 'verifying'
@@ -209,7 +209,7 @@ export interface CacheClearProgress {
 }
 
 /** what the lists' bulk delete takes */
-export type BulkKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | EquipmentKind
+export type BulkKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | 'tournament' | EquipmentKind
 
 /** Where the running (or last) bulk delete is: items gone through and how each ended. */
 export interface BulkDeleteProgress {
@@ -1219,4 +1219,140 @@ export interface InterfaceDetail {
   groups: InterfaceGroup[]
   edited: boolean
   updated_at: string | null
+}
+
+// ---- tournaments (backend f14mod.tournaments: the rules; f14api.tournament_routes) ---------------------------------
+
+export type TournamentFormat = 'league' | 'cup' | 'stages'
+
+/** One phase of a "groups and knockout" tournament. */
+export interface TournamentStage {
+  kind: 'groups' | 'knockout'
+  /** groups: teams of each one */
+  sizes?: number[]
+  turns?: 1 | 2
+  /** groups: teams of each one that go on */
+  qualify?: number
+  draw?: boolean
+  legs?: 1 | 2
+  final_legs?: 1 | 2
+  third_place?: boolean
+}
+
+export interface TournamentTeams {
+  mode: 'auto' | 'leagues' | 'teams'
+  leagues?: number[]
+  teams?: number[]
+}
+
+export interface TournamentCalendar {
+  first?: string
+  last?: string
+  /** weekdays: 0 = Sunday */
+  main?: number
+  mid?: number
+  spread?: boolean
+  pauses?: [string, string][]
+  /** one day per round, chosen by hand */
+  dates?: string[]
+}
+
+export interface TournamentRules {
+  format?: TournamentFormat
+  /** none = international */
+  country?: number
+  teams?: TournamentTeams
+  league?: { turns?: 1 | 2; table?: boolean; promoted?: number; relegated?: number; promotion?: number; relegation?: number }
+  cup?: { legs?: 1 | 2; first_legs?: 1 | 2; final_legs?: 1 | 2; third_place?: boolean; enter?: Record<string, number> }
+  stages?: TournamentStage[]
+  calendar?: TournamentCalendar
+  seed?: number
+  trophy_from?: number
+}
+
+export interface TournamentError {
+  code: string
+  detail: string
+}
+
+export interface TournamentPhase {
+  kind: 'league' | 'groups' | 'knockout' | 'third'
+  teams: number
+  sizes: number[]
+  legs: number
+  qualify: number
+  early: boolean
+  dates: string[]
+}
+
+export type TournamentPreset = 'groups_knockout' | 'two_group_phases' | 'final_group' | 'group_winners_final'
+
+/** What some rules give today (nothing is saved). */
+export interface TournamentPreview {
+  teams: number
+  leagues: { id: number; teams: number }[]
+  phases: TournamentPhase[] | null
+  error: TournamentError | null
+  /** the ready-made formats for this number of teams (null: it does not fit) */
+  presets: Partial<Record<TournamentPreset, TournamentStage[] | null>>
+}
+
+export interface TournamentRow extends Dated {
+  id: number
+  is_new: boolean
+  name: string
+  /** one of the game's may have other kinds (supercup, playoff) */
+  format: string | null
+  country_id: number | null
+  country: string | null
+  teams: number | null
+  leagues: number[]
+  first: string | null
+  last: string | null
+  error: TournamentError | null
+  hidden: boolean
+  /** one of the game's that leaves the patch: hidden, its leagues are not shown, or it depends on one that leaves */
+  out?: boolean
+  own_trophy: number | null
+  /** the trophy of the game it shows without a picture of its own */
+  trophy: number
+}
+
+export interface TournamentSettings {
+  year: number
+  originals: 'auto' | 'all' | 'keep'
+  international_name?: Record<string, string>
+}
+
+export interface TournamentList {
+  items: TournamentRow[]
+  settings: TournamentSettings
+  min_year: number
+  max_year: number
+  competitions: number
+  max_competitions: number
+}
+
+export interface TournamentOptions {
+  countries: { id: number; name: string }[]
+  leagues: { id: number; name: string; level: number | null; countries: number[]; teams: number }[]
+  year: number
+  default_trophy: number
+}
+
+export interface TournamentDetail extends TournamentRow, EditForm {
+  year: number
+  names: NameTable
+  original_names: NameTable
+  saved_names: NameTable
+  name_keys: string[]
+  languages: string[]
+}
+
+export interface TournamentBody {
+  names: NameTable
+  rules?: TournamentRules
+  copy_of?: number
+  picture?: string
+  remove_picture?: boolean
 }

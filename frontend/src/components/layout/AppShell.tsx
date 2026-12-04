@@ -1,4 +1,4 @@
-import { AlertTriangle, CaseSensitive, Eye, FileDown, Flag, Footprints, Hammer, Hand, Heart, Images, Landmark, LayoutGrid, LayoutPanelTop, Loader2, Megaphone, Scissors, Settings, Shield, Trophy, Users, Volleyball } from 'lucide-react'
+import { AlertTriangle, CaseSensitive, Eye, FileDown, Flag, Footprints, Hammer, Hand, Heart, Images, Landmark, LayoutGrid, LayoutPanelTop, Loader2, Medal, Megaphone, Scissors, Settings, Shield, Trophy, Users, Volleyball } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { useI18n, type MessageKey } from '@/i18n'
@@ -13,6 +13,7 @@ import { PreferencesMenu } from './PreferencesMenu'
 const NAV: { to: string; label: MessageKey; icon: typeof Trophy; kind: string }[] = [
   { to: '/countries', label: 'nav.countries', icon: Flag, kind: 'country' },
   { to: '/leagues', label: 'nav.leagues', icon: Trophy, kind: 'league' },
+  { to: '/tournaments', label: 'nav.tournaments', icon: Medal, kind: 'tournament' },
   { to: '/teams', label: 'nav.teams', icon: Shield, kind: 'team' },
   { to: '/players', label: 'nav.players', icon: Users, kind: 'player' },
   { to: '/stadiums', label: 'nav.stadiums', icon: Landmark, kind: 'stadium' },

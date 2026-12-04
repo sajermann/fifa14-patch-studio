@@ -29,8 +29,9 @@ import re
 
 from PIL import Image
 
-from . import (adboards, bh, buildcache, crowd, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
-               interface, menus, patchlimits, rx3, stadium_files, t3db, teamkits, workers)
+from . import (adboards, bh, buildcache, compdata, crowd, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
+               interface, menus, patchlimits, rx3, stadium_files, t3db, teamkits,
+               tournament_files, tournaments, workers)
 from .big import BigArchive, normalize, rebuild
 from .dbedit import Database, LanguageStrings, Table
 from .gamefs import DATABASE, GameFiles
@@ -45,7 +46,7 @@ BUILD_STEPS = ('database', 'images', 'texts', 'files')
 # the step (from a project of thousands of players: going through their faces is most of it)
 DATABASE_PARTS = {'check': 1, 'read': 1, 'created': 1, 'fields': 2, 'rosters': 2, 'kits': 4, 'faces': 50, 'links': 3,
                   'save': 2, 'adboards': 1, 'equipment': 1, 'interface': 1,
-                  'stadiums': 2}
+                  'stadiums': 2, 'tournaments': 1}
 DATABASE_SCALE = 1000  # the step's done / total (the bar): parts before the current one + its own share
 
 
@@ -193,7 +194,8 @@ def _write_hashed(out_dir: str, rel: str, data: bytes, hashes: dict[str, str]) -
 
 
 NAME_STRINGS = {'team': fifa14.TEAM_NAME_STRINGS, 'league': fifa14.LEAGUE_NAME_STRINGS,
-                'country': fifa14.COUNTRY_NAME_STRINGS, 'stadium': fifa14.STADIUM_NAME_STRINGS}
+                'country': fifa14.COUNTRY_NAME_STRINGS, 'stadium': fifa14.STADIUM_NAME_STRINGS,
+                'tournament': fifa14.TOURNAMENT_NAME_STRINGS}
 ID_COLUMNS = {'player': ('players', 'playerid'), 'team': ('teams', 'teamid'), 'league': ('leagues', 'leagueid'),
               'stadium': ('stadiums', 'stadiumid')}
 MAX_NAME_ID = (1 << 15) - 1  # playernames.nameid has 15 bits
@@ -205,10 +207,11 @@ def _initials(text: str, size: int) -> str:
     return letters[:size].upper()
 
 
-# a created league or country needs every name the game shows: the missing ones come from its full name
+# a created league, country or tournament needs every name the game shows: the missing ones come from its full name
 DERIVED_NAMES = {
     'league': {'abbr15': lambda t: t[:15].strip(), 'abbr': lambda t: _initials(t, 4), 'trophy': lambda t: t,
                'trophy_abbr15': lambda t: t[:15].strip()},
+    'tournament': {'abbr15': lambda t: t[:15].strip()},
     'country': {'abbr3': lambda t: _initials(t, 3) if len(t.split()) > 2 else t[:3].upper()},
     'team': {'abbr15': lambda t: t[:15].strip(), 'abbr10': lambda t: t[:10].strip(), 'abbr7': lambda t: t[:7].strip(),
              'abbr3': lambda t: _initials(t, 3) if len(t.split()) > 1 else t[:3].upper(), 'commentary': lambda t: t},
@@ -1547,6 +1550,51 @@ def write_database(files: GameFiles, project: Project, builder: 'PatchBuilder', 
     return result
 
 
+def _game_ids(files: GameFiles, table: str, column: str) -> set[int]:
+    meta, raw = files.read(fifa14.META), files.read(DATABASE)
+    if meta is None or raw is None:
+        raise ValueError('database not found')
+    rows = _table(Database(raw, t3db.load_meta(meta)), table)
+    return {rows.get(r, column) for r in rows.records} if rows is not None else set()
+
+
+def write_tournaments(files: GameFiles, project: Project, builder: 'PatchBuilder') -> dict | None:
+    """The competition files with the project's tournaments, the calendar's first year and the trophies, over the
+    database this patch has (its leagues and teams): the summary (written, skipped with the reason, hidden). None when
+    the project changes no tournament."""
+    if not tournament_files.changes(project):
+        return None
+    rows, ini = compdata.read(files), files.read(compdata.SETTINGS)
+    if rows is None or ini is None:  # an installation without the competition engine's files
+        return {'written': [], 'hidden': 0, 'skipped': [
+            {'id': oid, 'code': 'no_competition_files', 'detail': ''} for oid in project.created('tournament')]}
+    raw, meta = builder.entries.get(normalize(DATABASE)) or files.read(DATABASE), files.read(fifa14.META)
+    leagues, teams = tournaments.read_leagues(Database(raw, t3db.load_meta(meta)))
+    made = tournament_files.make(rows, project, leagues, teams, getattr(project, 'international', None))
+    for name, data in made.pop('files').items():
+        builder.put(compdata.COMPDATA + name, data)
+    year = tournaments.config(project)['year']
+    if (new_ini := tournament_files.with_year(ini, year)) != ini:
+        builder.put(compdata.SETTINGS, new_ini)
+    for oid in made['written']:
+        own = project.picture('tournament', oid, tournament_files.TROPHY)
+        source = project.fields('tournament', oid).get('trophy_from') or tournament_files.DEFAULT_TROPHY
+        for pattern in (*(() if own else tournament_files.TROPHY_PICTURES), *tournament_files.TROPHY_MODEL):
+            data = files.read(pattern.format(source)) or files.read(pattern.format(tournament_files.DEFAULT_TROPHY))
+            if data is not None:
+                builder.put(pattern.format(oid), data)
+        if own:
+            builder.later('tournament', builder.name('tournament', oid, project),
+                          builder.key('trophy', ('images',), oid, own[0], tournament_files.TROPHY_PICTURES),
+                          functools.partial(_trophy_files, oid, own[0]))
+    return made
+
+
+def _trophy_files(oid: int, png_data: bytes) -> dict[str, bytes]:
+    return {pattern.format(oid): images.league_from_picture(png_data, size)
+            for pattern, size in tournament_files.TROPHY_PICTURES.items()}
+
+
 def write_stadiums(files: GameFiles, project: Project, builder: 'PatchBuilder') -> int:
     """The files of the stadiums the user created (f14mod.stadium_files): scene and menu pictures under their id;
     and the game's stadiums the user changed: the folder given to them (their 3D) and their menu pictures."""
@@ -1808,6 +1856,9 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         project = patchlimits.apply(project, fits, actions)
     except patchlimits.LimitError as e:
         raise BuildError('patch_limit_over', ', '.join(e.kinds)) from e
+    if tournament_files.needs_international(project):  # its texts, flag and rows are made like the user's own ones
+        project = tournament_files.with_international(project, _game_ids(files, 'nations', 'nationid'),
+                                                      _game_ids(files, 'leagues', 'leagueid'))
     pool = ThreadPoolExecutor(max_workers=worker_count)
     builder = PatchBuilder(files, pool, cache, name_of)
     if cache is not None:
@@ -1854,6 +1905,8 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         screens = write_interface(files, project, builder)
         part('stadiums')
         stadiums = write_stadiums(files, project, builder)
+        part('tournaments')
+        cups = write_tournaments(files, project, builder)
         step('database', DATABASE_SCALE, DATABASE_SCALE)
         check()
         pictures = created_pictures(files, project, builder)
@@ -1912,4 +1965,6 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         summary['menus'] = menu
     if screens:
         summary['interface'] = screens
+    if cups:
+        summary['tournaments'] = cups
     return summary

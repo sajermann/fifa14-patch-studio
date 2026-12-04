@@ -619,7 +619,7 @@ def _takes(con, kind: str, oid: int) -> list[tuple[str, int]]:
 @app.post('/api/share/export')
 def start_export(body: ExportBody):
     """The tree of what an export of this entity takes (what the project created or changed)."""
-    if body.kind not in KINDS:
+    if body.kind not in KINDS or body.kind == 'tournament':  # tournaments are not exported yet
         raise ApiError(400, 'bad_request', 'kind')
     _forget_old()
     writer = share.Writer()

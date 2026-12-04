@@ -37,6 +37,7 @@ COUNTRY_NAME_STRINGS = {
     'abbr3': 'nationname_abbr3_',
 }
 STADIUM_NAME_STRINGS = {'full': 'StadiumName_'}
+TOURNAMENT_NAME_STRINGS = {'full': 'TrophyName_', 'abbr15': 'TrophyName_Abbr15_'}
 # stadium files (same layout as the extractor reads): the 3D scene (model, textures by time of day, the variants some
 # patches add per home team), where the crowd sits, and the menu pictures (Apt archives; the number = the variant)
 STADIUM_SCENE = re.compile(r'data/sceneassets/stadium/(?:specific)?stadium_(\d+)[._][^/]*$')
@@ -64,6 +65,9 @@ def stadium_conditions(row: dict) -> list[dict]:
 
 # limits measured in the game and in the database fields
 MAX_NATION_ID = 250        # nations.nationid has 8 bits and the meta allows up to 250
+# the user's tournaments; their names and trophies are numbered like the leagues', so leagues and tournaments of the
+# project must not share numbers (the game's own ones are below 1100)
+FIRST_OWN_TOURNAMENT, MAX_OWN_TOURNAMENT = 3001, 3999
 FIRST_FREE_LEAGUE = 400    # new leagues get the first free id from here (385-389 are hidden slots of the game)
 MAX_LEAGUE_ID = 4095
 RESERVED_LEAGUES = frozenset({2000, 2028, 385, 386, 387, 388, 389})

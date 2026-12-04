@@ -32,6 +32,8 @@ import { LeaguePage } from '@/pages/LeaguePage'
 import { StadiumPage } from '@/pages/StadiumPage'
 import { StadiumsPage } from '@/pages/StadiumsPage'
 import { LeaguesPage } from '@/pages/LeaguesPage'
+import { TournamentPage } from '@/pages/TournamentPage'
+import { TournamentsPage } from '@/pages/TournamentsPage'
 import { PatchPage } from '@/pages/PatchPage'
 import { PlayerPage } from '@/pages/PlayerPage'
 import { PlayersPage } from '@/pages/PlayersPage'
@@ -106,6 +108,8 @@ const router = createBrowserRouter([
           { path: 'countries/:id', element: <CountryPage /> },
           { path: 'leagues', element: <LeaguesPage /> },
           { path: 'leagues/:id', element: <LeaguePage /> },
+          { path: 'tournaments', element: <TournamentsPage /> },
+          { path: 'tournaments/:id', element: <TournamentPage /> },
           { path: 'stadiums', element: <StadiumsPage /> },
           { path: 'stadiums/:id', element: <StadiumPage /> },
           { path: 'adboards', element: <AdboardsPage /> },

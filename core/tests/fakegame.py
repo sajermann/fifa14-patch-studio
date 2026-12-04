@@ -601,6 +601,35 @@ ARCHIVES = ('data0', 'data1', 'data2', 'data3', 'data5', 'data6', 'data7', 'patc
 STRINGS_PT = [(sid, text + ' PT') for sid, text in STRINGS]
 
 
+COMPETITIONS = 'dlc/dlc_footballcompeng/dlc/footballcompeng/data/'
+
+
+def competition_files():
+    """The competition engine's files: country 54 with league tournament C13 (the teams of LEAGUE) and C14, a super cup
+    of its first two; country 52 with C20 (the teams of PLAIN_LEAGUE); C900 of national teams."""
+    out = {
+        'compobj': ['0,0,FIFA,World,-1', '1,1,UEFA,Conf,0', '2,2,NOWH,NationName_54,1', '3,3,C13,TrophyName_Abbr15_13,2',
+                    '4,4,S1,FCE_League_Stage,3', '5,5,G1, ,4', '6,3,C14,TrophyName_Abbr15_14,2', '7,4,S1,FCE_Final,6',
+                    '8,5,G1, ,7', '9,2,ELSE,NationName_52,1', '10,3,C20,TrophyName_Abbr15_20,9', '11,4,S1,FCE_Final,10',
+                    '12,5,G1, ,11', '13,1,OFC,Conf,0', '14,3,C900,TrophyName_Abbr15_900,13', '15,4,S1,FCE_Final,14',
+                    '16,5,G1, ,15'],
+        'compids': ['3', '6', '10', '14'],
+        'settings': ['2,nation_id,54', '2,rule_suspension,2', '3,comp_type,LEAGUE', '3,asset_id,13', '6,comp_type,CUP',
+                     '9,nation_id,52', '9,rule_suspension,9', '10,comp_type,CUP', '14,comp_type,INTERCUP'],
+        'tasks': [f'3,start,FillFromLeague,5,{LEAGUE},0,0', '3,end,UpdateTable,3,5,1,0',
+                  '6,start,FillFromCompTable,8,3,1,2', f'10,start,FillFromLeague,12,{PLAIN_LEAGUE},0,0'],
+        'schedule': ['4,60,1,1,1,1600', '7,40,1,1,1,1600', '11,90,1,1,1,1600', '15,90,1,1,1,1600'],
+        'standings': [f'{g},{i}' for g in (5, 8, 12, 16) for i in range(2)],
+        'advancement': [],
+        'initteams': ['3,0,7001'],
+        'weather': ['2,1,10,20,30,0,5,10,1700,1800'],
+    }
+    files = {f'{COMPETITIONS}compdata/{name}.txt': ''.join(x + '\r\n' for x in lines).encode()
+             for name, lines in out.items()}
+    files[f'{COMPETITIONS}cmsettings.ini'] = b'[General]\r\nCALSTART_YEAR = 2013\r\nOTHER = 1\r\n'
+    return files
+
+
 def build_installed(root):
     """A clean installation the way the game ships: the executable, every archive with its .bh index, nothing
     loose, and the language archive with two languages. Returns the game folder (root/Game)."""
@@ -627,7 +656,8 @@ def build_installed(root):
     entries['data/loc/eng_us_upd.db'] = open(upd, 'rb').read()
     os.remove(upd)
     write_big(os.path.join(game, 'patch.big'), entries)
-    for name in ARCHIVES:
+    write_big(os.path.join(game, 'data4.big'), competition_files())
+    for name in (*ARCHIVES, 'data4'):
         big = os.path.join(game, name + '.big')
         if not os.path.exists(big):
             write_big(big, {})

@@ -80,7 +80,7 @@ def get_issues():
     generic = {part: genericparts.game_codes(game.files(), part) | set(kept.get(part, {}))
                for part in genericparts.FIELD}
     with db() as con:
-        found = validation.issues(con, lang(), generic)
+        found = validation.issues(con, lang(), generic) + tournament_data.issues(con, lang(), project())
         return {'issues': patch_limits.issues(*patch_limits.fits(con, lang(), game.files(), project())) + found}
 
 
@@ -1908,6 +1908,7 @@ from . import share_routes  # noqa: E402,F401 - import and export (before the in
 from . import cache_routes  # noqa: E402,F401 - the cache folder of the settings screen (before the catch-all)
 from . import menu_routes  # noqa: E402,F401 - the game's menus (before the interface's catch-all)
 from . import interface_routes  # noqa: E402,F401 - the interface's pictures (before the catch-all)
+from . import tournament_data, tournament_routes  # noqa: E402 - the tournaments (before the catch-all)
 
 
 # ---- bulk delete (the lists' checkboxes) ----------------------------------------------------------------------------
@@ -1963,6 +1964,7 @@ def _bulk_delete(body: BulkDeleteBody):
     resets = {'country': reset_country, 'league': reset_league, 'team': reset_team,
               'player': player_routes.reset_player, 'stadium': reset_stadium,
               'adboard': adboard_routes.reset_adboard}  # a game board: its own picture again
+    deletes['tournament'] = resets['tournament'] = tournament_routes.delete_tournament  # the game's own ones are only hidden
     for gear in EQUIPMENT_KINDS:  # a created item leaves the project, a game item is restored
         deletes[gear] = resets[gear] = (lambda kind: lambda oid: equipment_routes.delete_equipment(kind, oid))(gear)
     if body.kind not in resets:

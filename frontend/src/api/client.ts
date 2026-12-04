@@ -1,5 +1,5 @@
 import { hasMessage, translate } from '@/i18n'
-import type { ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, FormationList, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InspectProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, CrowdSlot, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue, MenuBody, MenuDetail, MenuEdits, MenuNames, InterfaceDetail } from './types'
+import type { ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, FormationList, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InspectProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, CrowdSlot, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue, MenuBody, MenuDetail, MenuEdits, MenuNames, InterfaceDetail, TournamentBody, TournamentDetail, TournamentList, TournamentOptions, TournamentPreview, TournamentRules, TournamentSettings } from './types'
 
 /** Error of the backend; `message` is in the interface language when the app knows its code. */
 export class ApiError extends Error {
@@ -123,6 +123,15 @@ export const api = {
   deleteAdboard: (id: number) => request<{ deleted: number }>('DELETE', `/api/adboards/${id}`),
   resetAdboard: (id: number) => request<Adboard>('DELETE', `/api/adboards/${id}/edits`),
   setAdboardHidden: (id: number, hidden: boolean) => request<Adboard>('PUT', `/api/adboards/${id}/hidden`, { hidden }),
+  tournaments: () => get<TournamentList>('/api/tournaments'),
+  tournamentOptions: () => get<TournamentOptions>('/api/tournaments/options'),
+  previewTournament: (id: number, rules: TournamentRules) => post<TournamentPreview>('/api/tournaments/preview', { id, rules }),
+  saveTournamentSettings: (body: TournamentSettings) => request<TournamentList>('PUT', '/api/tournaments/settings', body),
+  tournament: (id: number) => get<TournamentDetail>(`/api/tournaments/${id}`),
+  createTournament: (body: TournamentBody) => post<TournamentDetail>('/api/tournaments', body),
+  saveTournament: (id: number, body: TournamentBody) => request<TournamentDetail>('PUT', `/api/tournaments/${id}`, body),
+  deleteTournament: (id: number) => request<{ deleted: number }>('DELETE', `/api/tournaments/${id}`),
+  setTournamentHidden: (id: number, hidden: boolean) => request<{ id: number; hidden: boolean }>('PUT', `/api/tournaments/${id}/hidden`, { hidden }),
   formations: () => get<FormationList>('/api/formations'),
   formation: (id: number) => get<FormationDetail>(`/api/formations/${id}`),
   createFormation: (body: FormationBody) => post<FormationDetail>('/api/formations', body),

@@ -104,6 +104,10 @@ Schema 21 (03/12/2026): the kit fonts become items of their own too (f14mod.font
 (`equipment_files` names '0'-'19' = the color codes it has) and 'namefont' (one file, 'font'); the screen Fonts lists,
 edits, hides and deletes them. Their field 'marks' says where their files came from. The number fonts an older project
 kept in `generic_files` (part 'kitnumbers') move there when it opens, under the same ids (the same files).
+Schema 22 (04/12/2026) adds the tournaments of the Tournament Mode (f14mod.tournaments): kind 'tournament', created by the
+user (rules in `fields`, names in `tournament_names`, the trophy in `pictures`) or one of the game's, only hidden. The
+choices for all of them (first year, what happens to the game's own ones) are kind TOURNAMENTS_KIND (id 0), fields only,
+not an entity of KINDS. Older files open as they are (the new table starts empty).
 The other pictures of the interface (f14mod.interface: backgrounds, menu items of the other screens) are kept the same
 way, as kind UI_KIND (id UI_ID), pictures only, slot = the game path; no table changes.
 """
@@ -116,11 +120,11 @@ import time
 from . import fifa14, formation as formations
 from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, GENERIC, PICTURES, STADIUMS, FileStore
 
-SCHEMA_VERSION = 21  # 21: the kit fonts are items of kinds 'numberfont' and 'namefont' (equipment_files)
+SCHEMA_VERSION = 22  # 22: tournaments (tournament_names)
 FILES_SUFFIX = '_files'  # project.sqlite keeps its files in project_files/ (f14mod.filestore)
 DEFAULT_LANG = '*'
 KINDS = ('team', 'league', 'player', 'country', 'stadium', 'adboard', 'boot', 'glove', 'ball', 'formation', 'eyes',
-         'hair', 'numberfont', 'namefont')
+         'hair', 'numberfont', 'namefont', 'tournament')
 EQUIPMENT_KINDS = ('boot', 'glove', 'ball', 'eyes', 'hair', 'numberfont', 'namefont')
 # the pack files a created item needs before it enters the patch (every glove wears the game's one glove mesh)
 EQUIPMENT_NEEDS = {'boot': ('mesh', 'texture'), 'glove': ('texture',), 'ball': ('mesh', 'texture'),
@@ -132,7 +136,8 @@ HAIR = 'hair'  # the generic hair: an equipment kind (files 'mesh', 'texture', '
 # the generic parts kept as items of the equipment kind of the same name: {kind: {item's file: genericparts' kind}}
 GENERIC_ITEMS = {EYES: {'texture': 'eyes'}, HAIR: {'mesh': 'hair', 'texture': 'hair_textures', 'lod': 'hairlod'}}
 NAME_TABLES = {'team': ('team_names', 'team_id'), 'league': ('league_names', 'league_id'),
-               'country': ('country_names', 'country_id'), 'stadium': ('stadium_names', 'stadium_id')}
+               'country': ('country_names', 'country_id'), 'stadium': ('stadium_names', 'stadium_id'),
+               'tournament': ('tournament_names', 'tournament_id')}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -163,6 +168,8 @@ CREATE TABLE IF NOT EXISTS dates (kind TEXT, id INTEGER, created_at INTEGER, upd
                                   PRIMARY KEY (kind, id));
 CREATE TABLE IF NOT EXISTS stadium_names (stadium_id INTEGER, key TEXT, lang TEXT, text TEXT,
                                           PRIMARY KEY (stadium_id, key, lang));
+CREATE TABLE IF NOT EXISTS tournament_names (tournament_id INTEGER, key TEXT, lang TEXT, text TEXT,
+                                             PRIMARY KEY (tournament_id, key, lang));
 CREATE TABLE IF NOT EXISTS team_stadiums (team_id INTEGER PRIMARY KEY, stadium_id INTEGER);
 CREATE TABLE IF NOT EXISTS team_adboards (team_id INTEGER PRIMARY KEY, adboard_id INTEGER);
 CREATE TABLE IF NOT EXISTS league_adboards (league_id INTEGER PRIMARY KEY, adboard_id INTEGER);
@@ -189,6 +196,7 @@ MENU_ANIMATED = 'anim/'  # + the item id: the picture of an item the game draws 
 MENU_PAGE = 'page/'  # + menus.page_ref: the picture of one page of an item (menus.PAGE_FILE)
 UI_KIND = 'ui'  # pictures of the interface (f14mod.interface), slot = the game path: not an entity of KINDS
 UI_ID = 0
+TOURNAMENTS_KIND, TOURNAMENTS_ID = 'tournaments', 0  # the choices for every tournament (f14mod.tournaments.config)
 EQUIPMENT_PICTURE = 'thumbnail'  # picture slot of a boot, glove or ball (the user's; none = drawn from its files)
 GAME_ADBOARD_MAX = 999  # the game's boards are numbered below this (teams.adboardid: 8 bits in the game)
 FIRST_OWN_ADBOARD = 1001  # the boards the user creates
@@ -220,6 +228,7 @@ OWN_TABLES = {
     'glove': (),
     'ball': (),
     'formation': (),
+    'tournament': (),
 }
 # where a team or a league keeps its board: (table, id column)
 ADBOARD_LINKS = {'team': ('team_adboards', 'team_id'), 'league': ('league_adboards', 'league_id')}
@@ -476,6 +485,8 @@ class Project:
             own = own or kind == 'stadium' and con.execute(  # a stadium's scene or menu picture too
                 "SELECT 1 FROM stadium_scene WHERE stadium_id = ? UNION "
                 "SELECT 1 FROM pictures WHERE kind = 'stadium' AND id = ?", (oid, oid)).fetchone()
+            own = own or kind == 'tournament' and con.execute(  # its trophy too
+                "SELECT 1 FROM pictures WHERE kind = 'tournament' AND id = ?", (oid,)).fetchone()
             if name_rows or field_rows or own:
                 con.execute('INSERT OR REPLACE INTO edited VALUES (?, ?, ?)', (kind, oid, int(time.time())))
             else:
@@ -1241,6 +1252,28 @@ class Project:
         try:
             r = con.execute("SELECT MAX(id) FROM created WHERE kind = 'adboard'").fetchone()
             return max(FIRST_OWN_ADBOARD, (r[0] or 0) + 1)
+        finally:
+            con.close()
+
+    # ---- tournaments (f14mod.tournaments) -----------------------------------------------------------------------
+
+    def next_tournament_id(self) -> int | None:
+        """The first free number for a new tournament, None when there is none left."""
+        taken = set(self.created('tournament'))
+        return next((i for i in range(fifa14.FIRST_OWN_TOURNAMENT, fifa14.MAX_OWN_TOURNAMENT + 1) if i not in taken), None)
+
+    def save_tournament_settings(self, values: dict | None) -> None:
+        """Keeps the choices for every tournament (None or {} = the game's)."""
+        rows = [(TOURNAMENTS_KIND, TOURNAMENTS_ID, name, json.dumps(value, ensure_ascii=False, sort_keys=True))
+                for name, value in (values or {}).items() if value is not None]
+        con = self.connect()
+        try:
+            con.execute('DELETE FROM fields WHERE kind = ? AND id = ?', (TOURNAMENTS_KIND, TOURNAMENTS_ID))
+            con.execute('DELETE FROM edited WHERE kind = ? AND id = ?', (TOURNAMENTS_KIND, TOURNAMENTS_ID))
+            con.executemany('INSERT INTO fields VALUES (?,?,?,?)', rows)
+            if rows:
+                con.execute('INSERT INTO edited VALUES (?, ?, ?)', (TOURNAMENTS_KIND, TOURNAMENTS_ID, int(time.time())))
+            con.commit()
         finally:
             con.close()
 

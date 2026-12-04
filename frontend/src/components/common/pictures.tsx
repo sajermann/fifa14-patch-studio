@@ -1,4 +1,4 @@
-import { Flag, ImageOff, Shield, User } from 'lucide-react'
+import { Flag, ImageOff, Shield, Trophy, User } from 'lucide-react'
 import { useState } from 'react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useToken } from '@/state/queries'
@@ -94,6 +94,13 @@ export function Photo({ id, size = 64, className, available }: { id: number; siz
 export function LeagueImage({ id, size, className, available, version, gameOnly }: { id: number; size?: number; className?: string; available?: boolean; version?: number | null; gameOnly?: boolean }) {
   const params = [size ? `size=${size}` : '', version ? `own=${version}` : '', gameOnly ? 'game_only=true' : ''].filter(Boolean).join('&')
   return <GameImage url={`/api/image/league/${id}${params ? `?${params}` : ''}`} alt="" className={className} available={available} fallback={<ImageOff className="size-1/2" />} />
+}
+
+/** A tournament's trophy (`version` = when the user's picture was saved, so a new one is fetched; `gameOnly` = the game's
+ * trophy with this number). */
+export function TrophyImage({ id, size = 64, className, version, gameOnly }: { id: number; size?: number; className?: string; version?: string | number | null; gameOnly?: boolean }) {
+  const url = `/api/image/trophy/${id}?size=${size}${version ? `&own=${version}` : ''}${gameOnly ? '&game_only=true' : ''}`
+  return <GameImage url={url} alt="" className={className} fallback={<Trophy className="size-1/2" />} />
 }
 
 /** A country's flag (`id` = the country whose flag is shown: a created country shows the one it copies). */

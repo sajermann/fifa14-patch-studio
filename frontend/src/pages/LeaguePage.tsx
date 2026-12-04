@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ImageOff, Loader2, Plus, RotateCcw, Trash2, Upload, UserMinus } from 'lucide-react'
+import { ImageOff, Loader2, Medal, Plus, RotateCcw, Trash2, Upload, UserMinus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { usePickerList } from '@/lib/pickerList'
@@ -32,6 +32,7 @@ import { CountryFlag, Crest, LeagueImage, readPicture } from '@/components/commo
 import { LoadingBlock } from '@/components/layout/LoadingBlock'
 import { useI18n } from '@/i18n'
 import { useOptions, useStatus, useToken } from '@/state/queries'
+import { useTournaments } from '@/components/tournament/rules'
 import { useConfederationName } from './CountriesPage'
 import { ExportButton } from '@/components/common/ShareExport'
 
@@ -44,7 +45,7 @@ type PendingLogo = { data: string; url: string } | 'remove' | null
 
 /** Dialog: every team not in the league, with a search; the team stays in its other leagues and also plays in
  * this one (the Street Studio's Add team). */
-function AddTeamDialog({ open, onOpenChange, chosen, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; chosen: number[]; onPick: (id: number) => void }) {
+export function AddTeamDialog({ open, onOpenChange, chosen, onPick, title, description }: { title?: string; description?: string; open: boolean; onOpenChange: (o: boolean) => void; chosen: number[]; onPick: (id: number) => void }) {
   const { t } = useI18n()
   const [q, setQ] = useState('')
   const { created, game, loading } = usePickerList({
@@ -60,8 +61,8 @@ function AddTeamDialog({ open, onOpenChange, chosen, onPick }: { open: boolean; 
     <PickerDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={t('league.addTeamTitle')}
-      description={t('league.addTeamDescription')}
+      title={title ?? t('league.addTeamTitle')}
+      description={description ?? t('league.addTeamDescription')}
       placeholder={t('teams.search')}
       query={q}
       onQuery={setQ}
@@ -92,6 +93,8 @@ export function LeaguePage() {
   const tabs = useTabParam(TABS[0])
   const back = useBack({ to: '/leagues', label: { key: 'nav.leagues' } })
   const from = useFrom(data?.name ?? { key: 'nav.leagues' })
+  // the user's league tournament with this league's teams, when there is one
+  const tournament = useTournaments().data?.items.find((r) => r.is_new && r.format === 'league' && r.leagues.length === 1 && r.leagues[0] === id)
   const [picking, setPicking] = useState(false)
   const [pickingCountry, setPickingCountry] = useState(false)
   const nations = useOptions().data?.nations ?? []
@@ -232,6 +235,13 @@ export function LeaguePage() {
           <div className="flex flex-wrap gap-2">
             <EditActions edited={data.edited && !data.is_new} entity={entity} />
             <ExportButton kind="league" id={id} dirty={entity.dirty} />
+            {!data.game_hidden && (
+              <Button variant="outline" size="sm" title={t(tournament ? 'tournament.ofLeagueHint' : 'tournament.createOfLeagueHint')} asChild>
+                <Link to={tournament ? `/tournaments/${tournament.id}` : `/tournaments?league=${id}`} state={from.state}>
+                  <Medal /> {t(tournament ? 'tournament.ofLeague' : 'tournament.createOfLeague')}
+                </Link>
+              </Button>
+            )}
             {!data.game_hidden && (
               <HideButton
                 variant="outline"

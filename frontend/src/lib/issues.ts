@@ -34,6 +34,7 @@ export function issueLink(t: TFunction, issue: ProjectIssue) {
     player: 'issues.linkPlayer',
     stadium: 'issues.linkStadium',
     adboard: 'issues.linkAdboard',
+    tournament: 'issues.linkTournament',
     boot: 'issues.linkBoot',
     glove: 'issues.linkGlove',
     ball: 'issues.linkBall',

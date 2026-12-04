@@ -30,11 +30,12 @@ export const ALL = '*'
 export type Fields = Record<string, FieldValue>
 
 /** Longest text the game shows for each name (the others have no fixed limit). */
-export const NAME_LIMITS: Record<'team' | 'league' | 'country' | 'stadium' | 'menu', Record<string, number | undefined>> = {
+export const NAME_LIMITS: Record<'team' | 'league' | 'country' | 'stadium' | 'tournament' | 'menu', Record<string, number | undefined>> = {
   team: { abbr15: 15, abbr10: 10, abbr7: 7, abbr3: 3 },
   league: { abbr15: 15, trophy_abbr15: 15 },
   country: { full: 40, abbr3: 3 },
   stadium: { full: 60 },
+  tournament: { full: 60, abbr15: 15 },
   menu: {}, // the game's menus: every name has the same limit (NamesGrid `limit`)
 }
 
@@ -312,7 +313,7 @@ export function NamesGrid({
   title,
   limit,
 }: {
-  kind: 'team' | 'league' | 'country' | 'stadium' | 'menu'
+  kind: 'team' | 'league' | 'country' | 'stadium' | 'tournament' | 'menu'
   columns: string[]
   languages: string[]
   original: NameTable
