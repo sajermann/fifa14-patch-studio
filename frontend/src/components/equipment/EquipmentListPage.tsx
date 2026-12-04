@@ -90,7 +90,6 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
   // the user's items can be deleted, the game's edited ones restored, in bulk
   const pickable = items.filter((e) => e.is_new || e.edited).map((e) => e.code);
   const selection = useListSelection(pickable, pickable);
-  const created = (data?.items ?? []).filter((e) => e.is_new).length;
   const [creating, setCreating] = useState(false);
   const create = useMutation({
     mutationFn: (n: { name: string; copyOf: number | null }) =>
@@ -109,7 +108,6 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
       void qc.invalidateQueries({ queryKey: ["equipment", kind] }),
     onError: (e: Error) => toast.error(e.message),
   });
-  const total = created + (data?.free ?? 0);
   return (
     <div className={LIST_PAGE}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -118,21 +116,10 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
           <p className="text-sm text-muted-foreground">{k("description")}</p>
         </div>
         <div className="flex items-center gap-3">
-          {data?.limit ? (
-            <PatchLimitCount limit={data.limit} />
-          ) : (
-            data && (
-              <span
-                className="text-sm text-muted-foreground tabular-nums"
-                title={k("slotsHint", { total })}
-              >
-                {k("slots", { used: created, total })}
-              </span>
-            )
-          )}
+          {data?.limit && <PatchLimitCount limit={data.limit} />}
           <Button
-            disabled={create.isPending || (!!data && !data.free)}
-            title={data && !data.free ? k("slotsFull", { total }) : undefined}
+            size="sm"
+            disabled={create.isPending}
             onClick={() => setCreating(true)}
           >
             {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />}{" "}

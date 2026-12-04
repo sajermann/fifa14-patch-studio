@@ -907,7 +907,7 @@ export interface Equipment extends EditForm, Dated {
   /** Players (boot, glove) or teams (ball) wearing it. */
   wearers: (Ref & { is_new: boolean })[]
   wearer_count: number
-  /** A limited kind (the eyes, the hair; backend f14mod.patchlimits): 'in' = goes in the patch (under patch_code),
+  /** A limited kind (backend f14mod.patchlimits): 'in' = goes in the patch (under patch_code),
    * 'over' = left out by the patch's limit; null = not limited, hidden or without its files. */
   patch: 'in' | 'over' | null
   patch_code: number | null
@@ -943,7 +943,7 @@ export interface PatchLimit {
   over: number[]
   /** The game's most used code (what the items over the limit become if the build dialog says so). */
   substitute: number | null
-  /** Players wearing the items over the limit. */
+  /** Players (the ball: teams; the fonts: kits) wearing the items over the limit. */
   over_uses: number
   /** What each item over the limit becomes ({code: the game's code}): the most used, or the closest one ('nearest',
    * the hair) */
@@ -1020,7 +1020,7 @@ export interface GenericOutcome {
   how: 'game' | 'same' | 'new' | 'full'
   code: number
   to: number
-  /** its node in the tree (picked like an item; left out, the player gets the game's `instead`); null = nothing new */
+  /** its node in the tree (picked like an item; left out, the player gets the game's `instead`); null = the game's */
   key: string | null
   instead: number | null
 }
@@ -1036,7 +1036,7 @@ export interface FontOutcome {
   uses: ('shirt' | 'shorts')[]
   colors: number[][]
   file: string | null
-  /** its node in the tree (picked like an item); null = nothing new comes in */
+  /** its node in the tree (picked like an item); null = the game's */
   key: string | null
   /** left out: the game's fonts the kits get and, for a number font, the color in the place of each of `colors`
    * (off = the eye sees another color) */

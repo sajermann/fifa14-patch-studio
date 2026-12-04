@@ -14,7 +14,7 @@ from typing import Optional
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from f14mod import appearance_thumbs, equipment, fontitems, gltf, images, patchlimits, rx3, rx3mesh, t3db
+from f14mod import appearance_thumbs, builder, equipment, fontitems, gltf, images, patchlimits, rx3, rx3mesh, t3db
 from f14mod.project import EQUIPMENT_KINDS, EQUIPMENT_NEEDS, EQUIPMENT_PICTURE, equipment_missing
 
 from . import kit_prints, limits, queries
@@ -84,20 +84,11 @@ def _exists(kind: str, code: int) -> bool:
 
 
 def _wearers(con, kind: str, codes: Optional[list[int]] = None) -> dict[int, list[dict]]:
-    """{code: [{id, name, is_new}]} of the players (boot, glove) or teams (ball) wearing it, as saved or the game's."""
+    """{code: [{id, name, is_new}]} of the players (boot, glove, eyes, hair) or teams (ball) wearing it, as saved or the
+    game's."""
     if kind in fontitems.KINDS:  # the teams with a kit that shows it
         return kit_prints.wearers(con, kind, lang(), set(codes) if codes is not None else None)
-    table, field = equipment.FIELDS[kind]
-    if kind in patchlimits.LIMITS:  # a generic head's code, or the one a real face's fill points at (eyes, hair)
-        sql = limits.wearers_sql(patchlimits.LIMITS[kind])
-    elif table == 'players':
-        sql = (f"SELECT pl.id, {queries._player_name('pl')} AS name, pl.is_new, "  # noqa: SLF001
-               f"COALESCE({queries._saved('player', 'pl', field)}, json_extract(pl.raw, '$.{field}')) AS code "  # noqa: SLF001
-               f'FROM v_players pl')
-    else:
-        sql = (f"SELECT t.id, {queries._team_name('full')} AS name, t.is_new, "  # noqa: SLF001
-               f"COALESCE({queries._saved('team', 't', field)}, json_extract(t.raw, '$.{field}')) AS code "  # noqa: SLF001
-               f'FROM v_teams t')
+    sql = limits.wearers_sql(patchlimits.LIMITS[kind])
     out: dict[int, list[dict]] = {}
     wanted = set(codes) if codes is not None else None
     for r in con.execute(f'SELECT * FROM ({sql}) WHERE code > 0 ORDER BY name', {'lang': lang()}):
@@ -180,11 +171,15 @@ def _patch_state(fit: Optional[patchlimits.Fit], code: int) -> Optional[str]:
     return 'in' if code in fit.codes else 'over' if code in fit.over else None
 
 
-def _fit(con, kind: str) -> tuple[Optional[patchlimits.Fit], dict]:
-    """(the fit of a limited kind, its uses); (None, {}) for the others."""
+def _fit(con, kind: str, wearers: Optional[dict[int, list]] = None) -> tuple[Optional[patchlimits.Fit], dict]:
+    """(the fit of a kind, its uses); (None, {}) for one without a limit. wearers: everyone's (_wearers), when the caller
+    has them (the uses are counted from them; the fonts' are counted by kit, not by team)."""
     if kind not in patchlimits.LIMITS:
         return None, {}
-    found, counted = limits.fits(con, lang(), game.files(), project())
+    if wearers is not None and patchlimits.LIMITS[kind].owner != patchlimits.KIT:
+        counted = {code: len(found) for code, found in wearers.items()}
+        return builder.limit_fits(game.files(), project(), {kind: counted}, (kind,))[kind], counted
+    found, counted = limits.fits(con, lang(), game.files(), project(), (kind,))
     return found[kind], counted.get(kind, {})
 
 
@@ -197,7 +192,7 @@ def list_equipment(kind: str):
     ids = p.created(kind) + _game_codes(kind)
     with db() as con:
         wearers = _wearers(con, kind)
-        fit, counted = _fit(con, kind)
+        fit, counted = _fit(con, kind, wearers)
     names = p.equipment_names(kind)
     items = [_detail(kind, c, wearers.get(c, []), fit, names, counted) for c in ids]
     free = equipment.free_codes(game.files(), kind, p.created(kind))
@@ -233,7 +228,7 @@ def _clean(kind: str, body: EquipmentBody, required: bool) -> dict:
 
 @app.post('/api/equipment/{kind}')
 def create_equipment(kind: str, body: EquipmentBody):
-    """A new item with the first free code of the game: blank (just its name: out of the patch until it gets its
+    """A new item with the first free code of the project (any number of them: only the patch is limited): blank (just its name: out of the patch until it gets its
     files) or a copy of an item (a created one: its files, picture and credits; one of the game's: its files)."""
     _kind(kind)
     p = project()

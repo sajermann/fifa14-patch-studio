@@ -329,11 +329,11 @@ class Incoming:
         if isinstance(font, int) and color in self.game[NUMBER].get(font, ()) \
                 and self._same_as_game(NUMBER, font, color, data, dig):
             return font, color
+        if (NUMBER, dig) in self.leave_out:
+            return self.instead(shown or ink(data, dig), color)
         if (NUMBER, dig) in self.found:
             known, name = self.found[NUMBER, dig]
             return known, int(name)
-        if (NUMBER, dig) in self.leave_out:
-            return self.instead(shown or ink(data, dig), color)
         for known in self.marked.get((NUMBER, mark), []):
             have = self.items[NUMBER].get(known)
             if have is None:
@@ -357,10 +357,10 @@ class Incoming:
         dig = digest(data)
         if font in self.game[NAME] and self._same_as_game(NAME, font, None, data, dig):
             return font
-        if (NAME, dig) in self.found:
-            return self.found[NAME, dig][0]
         if (NAME, dig) in self.leave_out:
             return self.default_name
+        if (NAME, dig) in self.found:
+            return self.found[NAME, dig][0]
         new = self._new(NAME, font)
         self._keep(NAME, new, NAME_FILE, data, dig, mark, title or kitfonts.family_name(data))
         return new

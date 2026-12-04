@@ -71,7 +71,7 @@ export function FormationsPage() {
           <h1 className="text-2xl font-semibold">{t('formations.title')}</h1>
           <p className="text-sm text-muted-foreground">{t('formations.subtitle', { max: data?.max ?? 899 })}</p>
         </div>
-        <Button disabled={create.isPending} onClick={() => setCreating(true)}>
+        <Button size="sm" disabled={create.isPending} onClick={() => setCreating(true)}>
           {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />} {t('formations.new')}
         </Button>
         <NewItemDialog

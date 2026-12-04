@@ -1691,13 +1691,16 @@ def language_files(lang: str, base: bytes | None, upd: bytes | None, wanted: dic
     return out
 
 
-def limit_fits(files: GameFiles, project: Project, uses: dict[str, dict[int, int]] | None = None
-               ) -> dict[str, patchlimits.Fit]:
+def limit_fits(files: GameFiles, project: Project, uses: dict[str, dict[int, int]] | None = None,
+               kinds=None) -> dict[str, patchlimits.Fit]:
     """The fit of each limited kind (f14mod.patchlimits) of the project's visible items. uses: {kind: {code: how
-    many wear it}} (the game's players too: f14api.validation); None = only what the project's fields say."""
+    many wear it}} (the game's players too: f14api.validation); None = only what the project's fields say.
+    kinds: only these (None = all)."""
     visible = project.visible()
     out = {}
     for name, limit in patchlimits.LIMITS.items():
+        if kinds is not None and name not in kinds:
+            continue
         counted = (uses or {}).get(name)
         if limit.owner == patchlimits.KIT:
             out[name] = _font_fit(files, project, visible, name, limit, counted)
@@ -1707,11 +1710,15 @@ def limit_fits(files: GameFiles, project: Project, uses: dict[str, dict[int, int
             for values in project.all_fields(limit.owner).values():
                 face = values.get('face') if isinstance(values.get('face'), dict) else {}
                 fill = face.get('fill') or {}
-                code = next((fill[k] for k in limit.fill_keys if k in fill), None) if face.get('source') == 'pack'                     else values.get(limit.column)
+                filled = limit.fill_keys and face.get('source') == 'pack'
+                code = next((fill[k] for k in limit.fill_keys if k in fill), None) if filled \
+                    else values.get(limit.column)
                 if isinstance(code, int):
                     counted[code] = counted.get(code, 0) + 1
-        kept = visible.generic_files((name,)).get(name) or {}
-        items = [c for c in visible.created(name) if c in kept]
+        items = visible.created(name)  # (without the ones still missing a file)
+        if name in GENERIC_ITEMS:
+            kept = visible.generic_files((name,)).get(name) or {}
+            items = [c for c in items if c in kept]
         game = equipment.game_codes(files, name)
         nearest = _nearest(files, project, name, game) if limit.nearest else None
         out[name] = patchlimits.fit(limit, game, items, counted, project.created(name), nearest)

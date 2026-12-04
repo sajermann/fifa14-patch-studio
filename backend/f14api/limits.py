@@ -1,5 +1,5 @@
 """The patch's limits (f14mod.patchlimits) seen from the project's database: who wears each limited item (the game's
-players and the project's), the fit of each limited kind, the issue that stops the build and the build actions the
+players and teams and the project's), the fit of each limited kind, the issue that stops the build and the build actions the
 user may pick for it. Used by the screens of the limited kinds (equipment_routes), the issues and the build."""
 import sqlite3
 
@@ -24,15 +24,21 @@ def wearer_code_sql(limit: patchlimits.Limit, alias: str = 'pl') -> str:
 
 
 def wearers_sql(limit: patchlimits.Limit) -> str:
-    """SQL: id, name, is_new and code (wearer_code_sql) of every player (:lang = the names' language)."""
+    """SQL: id, name, is_new and code (wearer_code_sql) of every player, or team (the ball) (:lang = the names'
+    language)."""
+    if limit.owner == 'team':
+        return (f"SELECT t.id, {queries._team_name('full')} AS name, t.is_new, "  # noqa: SLF001
+                f"{wearer_code_sql(limit, 't')} AS code FROM v_teams t")
     return (f"SELECT pl.id, {queries._player_name('pl')} AS name, pl.is_new, "  # noqa: SLF001
             f"{wearer_code_sql(limit)} AS code FROM v_players pl")
 
 
-def uses(con: sqlite3.Connection, lang: str) -> dict[str, dict[int, int]]:
-    """{kind: {code: how many wear it}} of every limited kind."""
+def uses(con: sqlite3.Connection, lang: str, kinds=None) -> dict[str, dict[int, int]]:
+    """{kind: {code: how many wear it}} of every limited kind (or only of `kinds`)."""
     out = {}
     for name, limit in patchlimits.LIMITS.items():
+        if kinds is not None and name not in kinds:
+            continue
         if limit.owner == patchlimits.KIT:
             out[name] = kit_prints.uses(con, name)
             continue
@@ -42,10 +48,10 @@ def uses(con: sqlite3.Connection, lang: str) -> dict[str, dict[int, int]]:
     return out
 
 
-def fits(con: sqlite3.Connection, lang: str, files, project) -> tuple[dict[str, patchlimits.Fit], dict]:
-    """(the fit of each limited kind, the uses it was made with)."""
-    counted = uses(con, lang)
-    return builder.limit_fits(files, project, counted), counted
+def fits(con: sqlite3.Connection, lang: str, files, project, kinds=None) -> tuple[dict[str, patchlimits.Fit], dict]:
+    """(the fit of each limited kind, or only of `kinds`; the uses it was made with)."""
+    counted = uses(con, lang, kinds)
+    return builder.limit_fits(files, project, counted, kinds), counted
 
 
 def issues(found: dict[str, patchlimits.Fit], counted: dict) -> list[dict]:

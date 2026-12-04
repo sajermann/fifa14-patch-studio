@@ -154,7 +154,7 @@ export function FontListPage() {
           {names.data?.limit && <PatchLimitCount limit={names.data.limit} />}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button disabled={create.isPending || isLoading}>
+              <Button size="sm" disabled={create.isPending || isLoading}>
                 {create.isPending ? (
                   <Loader2 className="animate-spin" />
                 ) : (

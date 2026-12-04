@@ -211,7 +211,7 @@ function IdNote({ n, picked, asNew }: { n: ShareNode; picked: boolean; asNew: bo
   return null
 }
 
-/** The checkbox of a part that comes in as something new (the others have nothing to leave out). */
+/** The checkbox of a part that is the project's, new or already there (the game's own has nothing to leave out). */
 function PartBox({ choice, partKey }: { choice: TreeChoice; partKey: string | null }) {
   const { t } = useI18n()
   if (!partKey) return <span className="w-4 shrink-0" />
@@ -224,8 +224,8 @@ function PartBox({ choice, partKey }: { choice: TreeChoice; partKey: string | nu
 function GenericRow({ g, depth, choice, owner }: { g: GenericOutcome; depth: number; choice: TreeChoice; owner: boolean }) {
   const { t } = useI18n()
   const out = !!g.key && !choice.picked.has(g.key)
-  const shown = out ? g.instead : g.how !== 'new' && !g.key ? g.to : null // the game's or the project's: its picture is there
-  const [failed, setFailed] = useState(false)
+  const shown = out ? g.instead : g.how !== 'new' ? g.to : null // the game's or the project's: its picture is there
+  const [failed, setFailed] = useState<number | null>(null) // the code without a picture (it comes in with this zip)
   const hair = g.part === 'hair'
   const text = (key: string) => (hair ? `share.generic.hair.${key}` : `share.generic.${key}`) as MessageKey
   const note =
@@ -244,13 +244,13 @@ function GenericRow({ g, depth, choice, owner }: { g: GenericOutcome; depth: num
       <span className="inline-flex w-16 shrink-0 justify-center rounded bg-teal-500/15 px-1.5 py-0.5 text-[11px] font-medium text-teal-700 dark:text-teal-300">
         {t(hair ? 'tree.kind.hair' : 'tree.kind.eyes')}
       </span>
-      {shown !== null && !failed ? (
+      {shown !== null && failed !== shown ? (
         <img
           src={`/api/appearance/${hair ? 'hairtypecode' : 'eyecolorcode'}/${shown}.png`}
           alt=""
           className={cn('size-6 shrink-0 object-cover', hair ? 'rounded' : 'rounded-full')}
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={() => setFailed(shown)}
         />
       ) : (
         <Icon className="size-4 shrink-0 text-muted-foreground" />

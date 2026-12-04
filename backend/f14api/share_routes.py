@@ -355,8 +355,9 @@ def _part_defaults(con) -> dict[str, int]:
     limit (f14api.limits). The hair has none: the game's closest one (share.apply)."""
     if game.state != 'ready':
         return {}
-    found, _ = limits.fits(con, lang(), game.files(), project())
-    return {k: found[k].substitute for k in ('eyes', fontitems.NAME) if found[k].substitute is not None}
+    kinds = ('eyes', fontitems.NAME)
+    found, _ = limits.fits(con, lang(), game.files(), project(), kinds)
+    return {k: found[k].substitute for k in kinds if found[k].substitute is not None}
 
 
 def _part_nodes(choices: dict[str, dict], ids: dict) -> dict[str, dict]:

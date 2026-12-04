@@ -205,6 +205,18 @@ def test_a_font_left_out_gives_the_game_s_closest_color_and_the_default_name_fon
     assert dst.created(NUMBER) == [201] and dst.created(NAME) == []
 
 
+def test_a_font_the_project_already_has_may_be_left_out(tmp_path):
+    dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
+    _leave_out(tmp_path, dst, 'a', _red_and_dark(), set())
+    assert dst.created(NUMBER) == [201, 202] and dst.created(NAME) == [9]
+    rows, shown, _ = _leave_out(tmp_path, dst, 'b', _red_and_dark(), {'part:numberfont:202', 'part:namefont:9'})
+    assert {k: r['how'] for k, r in rows.items()} == {'part:numberfont:201': 'same', 'part:numberfont:202': 'same',
+                                                      'part:namefont:9': 'same'}
+    assert (shown['number_font'], shown['number_color']) == (201, 0)
+    assert (shown['shorts_number_font'], shown['shorts_number_color'], shown['name_font']) == (1, 2, 3)
+    assert dst.created(NUMBER) == [201, 202] and dst.created(NAME) == [9]  # still the project's
+
+
 def test_a_font_comes_in_without_the_team_that_has_it(tmp_path):
     dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
     _, _, done = _leave_out(tmp_path, dst, 'a', _red_and_dark(), {'part:numberfont:202'}, teams=False)

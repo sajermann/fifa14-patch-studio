@@ -298,3 +298,38 @@ def test_name_fonts(client):
     assert client.delete(f'{url}/{code}').json() == {'deleted': True}
     assert not (client.get(f'/api/teams/{fakegame.TEAM}').json()['kits'][0]['config'].get('print') or {})
     client.put(kit, json={'config': None})
+
+
+def test_gear_has_no_limit_in_the_project(client):
+    """Boots, gloves and balls: the list says how they fit in the patch, and more than that can be created; the most
+    used go in and the build asks what to do with the others."""
+    from f14api import main
+    for kind, owner, oid, column in (('boot', 'player', fakegame.KEEPER, 'shoetypecode'),
+                                     ('glove', 'player', fakegame.KEEPER, 'gkglovetypecode'),
+                                     ('ball', 'team', fakegame.TEAM, 'balltype')):
+        listing = client.get(f'/api/equipment/{kind}').json()
+        capacity = listing['limit']['capacity']
+        assert listing['free'] > 1000 and listing['limit']['over'] == []
+        p, files = main.project(), {'mesh': b'm', 'texture': b't'}
+        before = {e['code'] for e in listing['items']}
+        codes = [c for c in range(1, 600) if c not in before][:capacity]
+        for code in codes:
+            p.create(kind, code, fields={'name': f'A{code}'})
+            p.set_equipment_files(kind, code, files)
+        r = client.post(f'/api/equipment/{kind}', json={'name': 'Z01'})  # one more than the patch holds
+        assert r.status_code == 200, r.text
+        last = r.json()['code']
+        assert last > max(codes)
+        p.set_equipment_files(kind, last, files)
+        url = f"/api/{owner}s/{oid}"
+        r = client.put(url, json={'fields': {column: last}})
+        assert r.status_code == 200, r.text
+        listing = client.get(f'/api/equipment/{kind}').json()
+        assert listing['limit']['over'] == [codes[-1]]
+        assert next(e for e in listing['items'] if e['code'] == last)['patch'] == 'in'
+        issue = next(i for i in client.get('/api/issues').json()['issues'] if i['code'] == 'patch_limit_over')
+        assert issue['field'] == kind and issue['params']['action'] == f'{kind}:substitute'
+        assert client.post('/api/patch/build', json={'actions': []}).json()['detail']['code'] == 'patch_limit_over'
+        client.delete(f'{url}/edits')
+        for code in (*codes, last):
+            p.delete(kind, code)

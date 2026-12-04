@@ -26,6 +26,7 @@ How the game uses them (validated in game):
          data/sceneassets/hairlod/hairlod_<code>_1_0.rx3 (the hair seen from afar: without it the player is bald
          from afar). Like the eyes: the project's codes come from packages or from the user, no name in the game.
   numberfont, namefont  the fonts of the kits' numbers and names (f14mod.fontitems): worn by the teams' kits.
+The project keeps any number of each; the patch holds the ones that fit in the codes above (f14mod.patchlimits).
 New files go loose under Game/data/... (new codes work there).
 
 Pack files of the newer games:
@@ -51,9 +52,8 @@ MENU_DIR = 'data/ui/artassets/settingsimg/'
 KINDS = ('boot', 'glove', 'ball', 'eyes', 'hair', *fontitems.KINDS)
 FIELDS = {'boot': ('players', 'shoetypecode'), 'glove': ('players', 'gkglovetypecode'), 'ball': ('teams', 'balltype'),
           'eyes': ('players', 'eyecolorcode'), 'hair': ('players', 'hairtypecode')}
-CODES = {'boot': range(1, 256), 'glove': range(1, 128), 'ball': range(1, 256),  # what the database fields hold
-         'eyes': range(1, patchlimits.PROJECT_MAX + 1),  # eyes, hair: the project's codes (the patch: patchlimits)
-         'hair': range(1, patchlimits.PROJECT_MAX + 1),
+# the project's codes (what the game's database fields hold, and so the patch: patchlimits)
+CODES = {**{kind: range(1, patchlimits.PROJECT_MAX + 1) for kind in (*patchlimits.GEAR, 'eyes', 'hair')},
          **{kind: range(0, patchlimits.PROJECT_MAX + 1) for kind in fontitems.KINDS}}  # the kit fonts too
 NO_MESH = ('glove', 'eyes', *fontitems.KINDS)  # kinds the user gives only a texture (every glove wears the game's one glove mesh)
 FILE_NAME = {'boot': re.compile(r'shoe_(\d+)\.rx3$'), 'glove': re.compile(r'gkglove_(\d+)\.rx3$'),
@@ -131,7 +131,7 @@ def game_codes(files, kind: str) -> list[int]:
     found = set()
     for path in files.list(DIRS[kind]):
         m = FILE_NAME[kind].search(path)
-        if m and path == mesh_path(kind, int(m.group(1))) and int(m.group(1)) in CODES[kind]:
+        if m and path == mesh_path(kind, int(m.group(1))) and int(m.group(1)) in patchlimits.LIMITS[kind].patch_codes():
             found.add(int(m.group(1)))
     if kind == 'boot':
         found = {c for c in found if files.exists(texture_path('boot', c))}

@@ -1,9 +1,9 @@
 """What the patch can hold of the items the project may keep more of than the game's database stores.
 
-The project keeps as many items of a limited kind as the user wants (generic eyes and hair today; boots next), each
-under a code of the project (any number up to PROJECT_MAX). The game's database field that points at them is small (the
-eyes' `eyecolorcode`: 1-8; the hair's `hairtypecode`: 0-127, of which the game itself uses 122), so the patch can only
-hold the items that fit in the codes the game does not use itself.
+The project keeps as many items of a limited kind as the user wants (generic eyes and hair, boots, goalkeeper gloves,
+balls), each under a code of the project (any number up to PROJECT_MAX). The game's database field that points at them
+is small (the eyes' `eyecolorcode`: 1-8; the hair's `hairtypecode`: 0-127, of which the game itself uses 122; boots and
+balls: 1-255; gloves: 1-127), so the patch can only hold the items that fit in the codes the game does not use itself.
 
 Each build fits the visible items into those codes (`fit`):
   - the most used items go in (who uses them: `uses`), each under a code the field holds (its own code when it is
@@ -26,7 +26,7 @@ The kit fonts (f14mod.fontitems) are worn by kits, not by players (owner KIT):
     something over the limit, and SUBSTITUTE gives each of those kits the file of the patch whose digits show the
     closest color, whatever its font.
 `FittedProject` is the project as the builder reads it with a fit applied (codes rewritten in the saved fields, the
-generic files under their patch codes).
+generic files and the boots, gloves and balls under their patch codes).
 
 To let the patch hold more (a wider database field), raise the limit's `high` in LIMITS: everything follows.
 """
@@ -36,6 +36,7 @@ from typing import Callable
 from . import fontitems
 
 PROJECT_MAX = 9999  # codes the project may give its own items (only the patch is limited)
+GEAR = ('boot', 'glove', 'ball')  # limited kinds whose items the builder reads one by one (FittedProject)
 KIT = 'kit'  # Limit.owner of the kit fonts: the teams' kits (their `print`) point at them
 SUBSTITUTE = 'substitute'  # build action: the items over the limit become the game's most used one, for one build
 
@@ -58,6 +59,9 @@ class Limit:
 LIMITS: dict[str, Limit] = {
     'eyes': Limit('eyes', 'player', 'eyecolorcode', 1, 8, fill_keys=('eyes',)),
     'hair': Limit('hair', 'player', 'hairtypecode', 1, 127, fill_keys=('hair', 'hairlod'), nearest=True),
+    'boot': Limit('boot', 'player', 'shoetypecode', 1, 255),
+    'glove': Limit('glove', 'player', 'gkglovetypecode', 1, 127),
+    'ball': Limit('ball', 'team', 'balltype', 1, 255),
     'numberfont': Limit('numberfont', KIT, 'numberfonttype', 0, 255),
     'namefont': Limit('namefont', KIT, 'jerseynamefonttype', 0, 255),
 }
@@ -261,12 +265,15 @@ def fit_numbers(game: dict[int, list[int]], items: dict[int, list[int]], uses: d
 
 class FittedProject:
     """A read view of the project with fits applied (`mappings`: {kind: {project code: patch code}}): the wearers'
-    saved codes rewritten, the generic files under their patch codes (the ones left out are not written)."""
+    saved codes rewritten, the generic files and the boots, gloves and balls under their patch codes (the ones left out
+    are not written)."""
 
     def __init__(self, project, fits: dict[str, Fit], mappings: dict[str, dict[int, int]]):
         self._project = project
         self._fits = fits
         self._mappings = mappings
+        # {kind: {patch code: project code}} of the boots, gloves and balls that go in
+        self._gear = {k: {patch: code for code, patch in fits[k].codes.items()} for k in GEAR if k in fits}
 
     def __getattr__(self, name):
         return getattr(self._project, name)
@@ -290,8 +297,26 @@ class FittedProject:
                         out = {**out, 'face': {**face, 'fill': {**face['fill'], key: code}}}
         return out
 
+    def _source(self, kind: str, oid: int) -> int:
+        """The project's code of the item a patch code holds (any other id as it is)."""
+        return self._gear.get(kind, {}).get(oid, oid)
+
+    def created(self, kind: str) -> list[int]:
+        if kind not in self._gear:
+            return self._project.created(kind)
+        return sorted(self._gear[kind])
+
+    def edited(self, kind: str) -> list[int]:
+        return [c for c in self._project.edited(kind) if c not in self._gear.get(kind, ())]
+
+    def picture(self, kind: str, oid: int, slot: str):
+        return self._project.picture(kind, self._source(kind, oid), slot)
+
+    def equipment_files(self, kind: str, oid: int) -> dict[str, bytes]:
+        return self._project.equipment_files(kind, self._source(kind, oid))
+
     def fields(self, kind: str, oid: int) -> dict:
-        return self._values(kind, self._project.fields(kind, oid))
+        return self._values(kind, self._project.fields(kind, self._source(kind, oid)))
 
     def all_fields(self, kind: str) -> dict[int, dict]:
         return {i: self._values(kind, v) for i, v in self._project.all_fields(kind).items()}

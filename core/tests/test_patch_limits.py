@@ -5,7 +5,8 @@ import os
 import fakegame
 import pytest
 
-from f14mod import builder, catalog, facefill, patchlimits, t3db
+from f14mod import builder, catalog, equipment, facefill, patchlimits, t3db
+from f14mod.dbedit import LanguageStrings
 from f14mod.project import Project
 
 EYES = patchlimits.LIMITS['eyes']
@@ -108,3 +109,57 @@ def test_a_code_without_files_the_field_cannot_hold_gets_the_substitute(tmp_path
     assert players[fakegame.KEEPER]['hairtypecode'] == builder.limit_fits(files, p)['hair'].substitute
     assert players[fakegame.STAR]['hairtypecode'] == 127
     assert p.fields('player', fakegame.KEEPER)['hairtypecode'] == 143  # nothing saved
+
+
+@pytest.mark.parametrize('kind,owner,wearer,column', [('boot', 'player', fakegame.KEEPER, 'shoetypecode'),
+                                                      ('glove', 'player', fakegame.KEEPER, 'gkglovetypecode'),
+                                                      ('ball', 'team', fakegame.TEAM, 'balltype')])
+def test_gear_over_the_limit(tmp_path, kind, owner, wearer, column):
+    """Boots, gloves and balls: any number in the project; the most used go in under the codes the game has free, the
+    others' wearers get the game's most used one when the user picks it."""
+    files = catalog.open_game(fakegame.build(str(tmp_path / 'game')))
+    limit = patchlimits.LIMITS[kind]
+    game = equipment.game_codes(files, kind)
+    free = [c for c in limit.patch_codes() if c not in game]
+    p = Project(str(tmp_path / 'p.sqlite'))
+    mesh = None if kind == 'glove' else files.read(equipment.mesh_path(kind, game[0]))
+    texture = fakegame.equipment_textures(kind, (1, 2, 3))
+    codes = [c for c in equipment.CODES[kind] if c not in game][:len(free) + 1]
+    assert codes[-1] > limit.high
+    for code in codes:
+        p.create(kind, code, fields={'name': f'A{code}'})
+        p.set_equipment_files(kind, code, {'texture': texture, **({'mesh': mesh} if mesh else {})})
+    used, unused = codes[-1], codes[-2]
+    p.save(owner, wearer, None, {column: used})
+    with pytest.raises(builder.BuildError) as e:
+        builder.build(files, p, str(tmp_path / 'patch'), worker_count=1)
+    assert e.value.code == 'patch_limit_over' and e.value.detail == kind
+
+    fits = builder.limit_fits(files, p)
+    assert fits[kind].over == [unused]  # the only one worn goes in, though its code does not fit in the field
+    place = fits[kind].codes[used]
+    assert place == unused  # the code left free
+    fitted = patchlimits.apply(p.visible(), fits, [f'{kind}:substitute'])
+    assert fitted.created(kind) == free and fitted.fields(kind, place)['name'] == f'A{used}'
+    out = str(tmp_path / 'patch')
+    summary = builder.build(files, p, out, worker_count=1, actions=[f'{kind}:substitute'])
+    assert summary['equipment'] == {kind: len(free)}
+    assert os.path.isfile(os.path.join(out, *equipment.texture_path(kind, place).split('/')))
+    assert not os.path.exists(os.path.join(out, *equipment.texture_path(kind, used).split('/')))
+    with open(os.path.join(out, 'data', 'loc', 'eng_us.db'), 'rb') as f:
+        assert LanguageStrings(f.read()).get(equipment.NAME_STRING[kind].format(place)) == f'A{used}'
+    assert _row(out, owner, wearer)[column] == place
+
+    p.save(owner, wearer, None, {column: unused})  # worn and hidden: the game's most used
+    p.set_hidden(kind, unused, True)
+    builder.build(files, p, out, worker_count=1)
+    assert _row(out, owner, wearer)[column] == game[0]
+    assert p.fields(owner, wearer)[column] == unused  # nothing saved
+
+
+def _row(patch_dir, owner, oid):
+    with open(os.path.join(patch_dir, 'data', 'db', 'fifa_ng_db-meta.xml'), 'rb') as f:
+        meta = t3db.load_meta(f.read())
+    with open(os.path.join(patch_dir, 'data', 'db', 'fifa_ng_db.db'), 'rb') as f:
+        rows = t3db.read_tables(f.read(), meta)[f'{owner}s']['rows']
+    return next(r for r in rows if r[f'{owner}id'] == oid)

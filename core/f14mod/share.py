@@ -862,11 +862,10 @@ def generic_preview(bundle: Bundle, kept: dict[str, dict[int, str]], game_files,
                     defaults: dict[str, int] | None = None) -> dict[str, list[dict]]:
     """{record key: [{'part', 'how', 'code', 'to', 'key', 'instead'}]}: what the import will do with the generic parts
     of each player (GenericParts), in the order the import goes. kept = Project.generic_kept(). progress(done, total):
-    the players gone through. key = the part's own in `choices` (PART_KEY; None = nothing new comes in), instead = the
+    the players gone through. key = the part's own in `choices` (PART_KEY; None = the game's), instead = the
     game's code the player gets when the part is left out (_instead)."""
     state = GenericParts(kept, game_files, game)
     choices = {} if choices is None else choices
-    new: dict[tuple[str, str], str] = {}  # (part, mark) -> its key in choices
     instead: dict[str, int | None] = {}
     out: dict[str, list[dict]] = {}
 
@@ -886,11 +885,13 @@ def generic_preview(bundle: Bundle, kept: dict[str, dict[int, str]], game_files,
                     continue
                 if got['how'] == 'new':
                     state.taken(part, got['to'], got['mark'])
-                    key = new[part, got['mark']] = PART_KEY.format(part, got['to'])
-                    choices[key] = {'kind': part, 'id': got['to'], 'marks': {(part, got['mark'])}, 'refs': []}
-                    instead[key] = _instead(state, part, got, defaults)
-                key = new.get((part, got['mark'])) if got['how'] != 'game' else None
-                if key:
+                key = None
+                if got['how'] in ('new', 'same'):  # the project's (from now on, or already): may be left out
+                    key = PART_KEY.format(part, got['to'])
+                    if key not in choices:
+                        choices[key] = {'kind': part, 'id': got['to'], 'marks': set(), 'refs': []}
+                        instead[key] = _instead(state, part, got, defaults)
+                    choices[key]['marks'].add((part, got['mark']))
                     choices[key]['refs'].append((bundle.key(rec), part))
                 out.setdefault(bundle.key(rec), []).append(
                     {'part': part, 'how': got['how'], 'code': got['code'], 'to': got['to'], 'key': key,
@@ -988,7 +989,7 @@ def font_preview(bundle: Bundle, con: sqlite3.Connection, game_files, progress=N
     'to', 'name', 'uses' ('shirt', 'shorts'), 'colors' ([r, g, b] each number or name shows), 'file' (a file of it)}.
     how: 'game' = the game's (it looks the same), 'same' = one the project keeps, 'closest' = the package has no file,
     the game's closest, 'color' = new colors of a font the project keeps, 'new' = a new item.
-    'key' = the font's own in `choices` (PART_KEY; None = nothing new comes in). When it is left out: 'instead' = the
+    'key' = the font's own in `choices` (PART_KEY; None = the game's). When it is left out: 'instead' = the
     game's fonts the kits get, 'swaps' = for each of 'colors' {'to' ([r, g, b]), 'off' (the eye sees another color)}
     (a number font; the color of a name stays)."""
     fonts = fontitems.Incoming(con, None, game_files)
@@ -1035,12 +1036,11 @@ def font_preview(bundle: Bundle, con: sqlite3.Connection, game_files, progress=N
                 row = rows.setdefault((part, to), {'part': part, 'how': how, 'code': item.get('font'), 'to': to,
                                                    'name': item.get('name'), 'uses': [], 'colors': [], 'file': file,
                                                    'key': None, 'instead': [], 'swaps': []})
-                key, mark = PART_KEY.format(part, to), (part, digest(fontitems.plain(data)) if data else None)
-                if len(fonts.kept) > before:
-                    choices.setdefault(key, {'kind': part, 'id': to, 'marks': set(), 'refs': []})['marks'].add(mark)
-                if mark in choices.get(key, {}).get('marks', ()):
-                    row['key'] = key
-                    choices[key]['refs'].append((bundle.key(rec), n))
+                if data and to not in fonts.game[part]:  # the project's (from now on, or already): may be left out
+                    row['key'] = key = PART_KEY.format(part, to)
+                    choice = choices.setdefault(key, {'kind': part, 'id': to, 'marks': set(), 'refs': []})
+                    choice['marks'].add((part, digest(fontitems.plain(data))))
+                    choice['refs'].append((bundle.key(rec), n))
                 row['how'] = max(row['how'], how, key=FONT_OUTCOMES.index)
                 use = 'shorts' if item['key'].startswith('shorts') else 'shirt'
                 if use not in row['uses']:

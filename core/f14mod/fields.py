@@ -96,8 +96,10 @@ PLAYER = [
              ('hasseasonaljersey', 0, 7)], 'body'),
     *_codes([(f'{kind}{n}', 0, hi) for n in (1, 2, 3, 4)
              for kind, hi in (('accessorycode', 31), ('accessorycolourcode', 15))], 'accessories'),
-    # the boot and the goalkeeper glove (f14mod.equipment): a boot code > 0 also writes the licensed colors 30/31
-    *_codes([('shoetypecode', 0, 255), ('gkglovetypecode', 0, 127)], 'equipment'),
+    # the boot and the goalkeeper glove (f14mod.equipment): a boot code > 0 also writes the licensed colors 30/31; any
+    # code of the project's (f14mod.patchlimits: only the patch is limited to the field's bits)
+    *_codes([('shoetypecode', 0, patchlimits.PROJECT_MAX), ('gkglovetypecode', 0, patchlimits.PROJECT_MAX)],
+            'equipment'),
     *_codes([('runningcode1', 0, 127), ('runningcode2', 0, 127), ('finishingcode1', 0, 127),
              ('finishingcode2', 0, 127), ('animfreekickstartposcode', 0, 15), ('animpenaltieskickstylecode', 0, 3),
              ('animpenaltiesmotionstylecode', 0, 7), ('animpenaltiesstartposcode', 0, 15), ('gkkickstyle', 0, 3),
@@ -157,7 +159,7 @@ TEAM = [
     # Project.absorb_formation_shapes turns it into a formation of the project and points `formation` at it
     FieldSpec('formation_shape', 'lineup', 'formation_shape', optional=True),
     # the ball of the team's home matches (f14mod.equipment)
-    FieldSpec('balltype', 'equipment', 'code', 0, 255),
+    FieldSpec('balltype', 'equipment', 'code', 0, patchlimits.PROJECT_MAX),
     # a copied team whose copied crest was removed: the plain crest (short name and colors) instead; edited on the
     # crest tab, not with the other fields
     FieldSpec('plain_crest', 'crest', 'select', options=(0, 1)),

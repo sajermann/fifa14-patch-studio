@@ -70,7 +70,7 @@ export function AdboardsPage() {
           <h1 className="text-2xl font-semibold">{t('adboards.title')}</h1>
           <p className="text-sm text-muted-foreground">{t('adboards.subtitle')}</p>
         </div>
-        <Button disabled={create.isPending} onClick={() => setCreating(true)}>
+        <Button size="sm" disabled={create.isPending} onClick={() => setCreating(true)}>
           {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />} {t('adboards.new')}
         </Button>
         <NewItemDialog

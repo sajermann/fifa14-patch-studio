@@ -457,6 +457,14 @@ def test_eyes_and_hair_left_out_give_the_game_s(tmp_path):
             player = dst.fields('player', ids['player:9002']['id'])
             assert player['eyecolorcode'] == 3 and player['hairtypecode'] in codes['hair']
             assert dst.generic_files() == {}
+            # the project has them already: left out, he gets the game's all the same
+            dst.create('eyes', 8, fields={'name': 'A08'})
+            dst.set_equipment_files('eyes', 8, {'texture': b'EYES P01'})
+            again = {}
+            share.generic_preview(bundle, dst.generic_kept(), game, codes, choices=again, defaults=defaults)
+            assert list(again) == ['part:eyes:8']
+            share.apply(dst, bundle, ids, {'player:9002'}, dest, game_files=game, choices=again, defaults=defaults)
+            assert dst.fields('player', ids['player:9002']['id'])['eyecolorcode'] == 3
         else:  # the eyes come in without him
             done = share.apply(dst, bundle, ids, {'part:eyes:8'}, dest, game_files=game, choices=choices, defaults=defaults)
             assert done == {'eyes': [8]} and dst.created('eyes') == [8] and dst.created('player') == []
@@ -483,4 +491,5 @@ def test_the_import_tree_says_what_happens_to_the_eyes(tmp_path):
     assert dst.generic_files() == {}  # only a preview
     dst.create('eyes', 8, fields={'name': 'A08'})
     dst.set_equipment_files('eyes', 8, {'texture': b'EYES P01'})
-    assert preview(b'EYES P01') == [[{'part': 'eyes', 'how': 'same', 'code': 3, 'to': 8, 'key': None, 'instead': None}]]
+    # the project has them already: they may still be left out
+    assert preview(b'EYES P01') == [[{**got, 'how': 'same'}]]

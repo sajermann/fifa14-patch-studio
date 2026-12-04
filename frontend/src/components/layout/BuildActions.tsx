@@ -16,7 +16,9 @@ import { issueLink, issueText } from '@/lib/issues'
 // build applies it and saves nothing. A new kind only needs its texts (buildActions.<kind>.*) and its page here.
 
 /** The page of each kind's items (the "see them" link of its action). */
-const KIND_PAGES: Record<string, string> = { eyes: '/eyes', hair: '/hair', numberfont: '/fonts', namefont: '/fonts' }
+const KIND_PAGES: Record<string, string> = {
+  boot: '/boots', glove: '/gloves', ball: '/balls', eyes: '/eyes', hair: '/hair', numberfont: '/fonts', namefont: '/fonts',
+}
 
 /** The build action an issue offers, or null (an error that must be fixed). */
 export function buildActionOf(issue: ProjectIssue): string | null {
