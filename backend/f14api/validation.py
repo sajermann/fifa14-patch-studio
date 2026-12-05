@@ -154,6 +154,16 @@ def _leagues(con, out, hidden, created, saved, states):
             out.append(_issue('league_without_country', 'warning', 'league', lid, 'countryid'))
         if not teams.get(lid):
             out.append(_issue('league_without_teams', 'warning', 'league', lid, 'teams'))
+    # national teams the user marked play only in the national teams' league (builder.write_national_teams)
+    marked: dict[int, list[int]] = {}
+    for (kind, oid), values in sorted(saved.items()):
+        if kind == 'team' and values.get('national_of') and (kind, oid) not in hidden:
+            marked.setdefault(values['national_of'], []).append(oid)
+    for country, team_ids in sorted(marked.items()):  # the lowest id is the national team (builder.national_teams)
+        for tid in team_ids[1:]:
+            out.append(_issue('national_team_taken', 'warning', 'team', tid, 'national_of', team=team_ids[0]))
+    if marked and states.get(fifa14.NATIONAL_LEAGUE, 'shown') != 'shown':
+        out.append(_issue('national_league_hidden', 'warning', 'league', fifa14.NATIONAL_LEAGUE, 'countryid'))
     # left out of every country it shows in: the league does not enter the game
     for lid, state in sorted(states.items()):
         if state == 'countries':

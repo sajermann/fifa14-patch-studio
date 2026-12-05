@@ -490,3 +490,24 @@ def test_a_drawing_is_checked():
                 {'name': 'X', 'base': 8, 'columns': {**_shape()['columns'], 'attackingrole_1': 9}}):
         with pytest.raises(fields.FieldError):
             fields.clean('team', {'formation_shape': bad}, {})
+
+
+def test_a_team_marked_as_a_national_team_plays_only_in_the_national_teams_league(installed, tmp_path):
+    """The country points at it (nations.teamid and its row of internationals.txt), it leaves its other leagues for
+    the national teams' league and stops being a Rest of World club; the country the game gave it no team keeps -1."""
+    project = Project(str(tmp_path / 'p.sqlite'))
+    project.save('team', fakegame.TEAM, fields={'national_of': 54})
+    summary, tables, patch_dir = _build(installed, tmp_path, project)
+    assert {r['nationid']: r['teamid'] for r in tables['nations']} == {54: fakegame.TEAM, 52: -1}
+    assert {r['leagueid'] for r in tables['leagueteamlinks'] if r['teamid'] == fakegame.TEAM} ==         {fifa14.NATIONAL_LEAGUE}
+    assert {r['leagueid'] for r in tables['leagueteamlinks'] if r['teamid'] == fakegame.SMALL_TEAM} ==         {fakegame.PLAIN_LEAGUE}
+    text = _file(patch_dir, builder.INTERNATIONALS).decode('latin1')
+    assert text.startswith(f'[TIER_AND_OBJECTIVES]\r\n1,54,{fakegame.TEAM},2,SEMI,')
+    assert '3,52,' not in text and '[LEAGUE_RANKINGS]\r\n13,1,2,3,4,5' in text
+
+
+def test_the_game_national_team_a_marked_team_replaces_is_hidden():
+    game = {1362: 45, 1318: 14}  # team: country
+    assert builder.national_teams(game, {120197: 45}) == {45: 120197, 14: 1318}
+    assert builder.national_teams(game, {120198: 45, 120197: 45}) == {45: 120197, 14: 1318}
+    assert builder.national_teams(game, {1362: 14}) == {14: 1362}  # moved to another country: 45 has none

@@ -211,21 +211,21 @@ export function JobWatcher() {
         const changed = genericLines(t, r?.generic ?? [])
         // a part replaced by the game's closest is a warning; new codes are what the import is meant to do
         const notify = changed.some((l) => l.warn) ? toast.warning : toast.success
-        if (changed.length) notify(t('share.imported', { count: r?.count ?? 0, what }), {
-            description: (
-              <span className="block space-y-1">
-                {changed.map((line) => (
-                  <span key={line.text} className="block">
-                    {line.text}
-                  </span>
-                ))}
-              </span>
-            ),
-            duration: Infinity,
-            keep: true,
-            closeButton: true,
-          })
-        else toast.success(t('share.imported', { count: r?.count ?? 0, what }), { keep: true })
+        // title = the total; description = what came in per kind and what changed (the whole text stays in the
+        // notification center, so the toast closes by itself like the others)
+        const lines = [...(what ? [what] : []), ...changed.map((l) => l.text)]
+        notify(t('share.imported', { count: r?.count ?? 0 }), {
+          description: lines.length ? (
+            <span className="block space-y-1">
+              {lines.map((line) => (
+                <span key={line} className="block">
+                  {line}
+                </span>
+              ))}
+            </span>
+          ) : undefined,
+          keep: true,
+        })
       } else if (job.code === 'import_cancelled') toast.info(t('import.stopped'), { keep: true })
       else toast.error(t('import.failed', { detail: job.error ?? '' }))
       void qc.invalidateQueries()

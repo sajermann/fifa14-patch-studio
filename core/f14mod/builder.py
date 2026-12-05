@@ -489,17 +489,111 @@ def _renumber_links(links) -> None:
             links.set(row, 'artificialkey', i)
 
 
-def write_visibility(db: Database, project: Project) -> dict:
+INTERNATIONALS = compdata.FOLDER + 'internationals.txt'  # [TIER_AND_OBJECTIVES]: tier,country,national team,...
+
+
+def national_teams(game: dict[int, int], marked: dict[int, int]) -> dict[int, int]:
+    """{country: its national team} in the patch. game = {team: country} of the game's national teams (nations.teamid),
+    marked = {team: country} the user set (field national_of): a marked team takes its country from the team it had
+    (two marked for one country: the lowest id); a game team the user marked for another country leaves its own."""
+    out = {nid: tid for tid, nid in game.items() if tid not in marked}
+    for tid, nid in sorted(marked.items(), reverse=True):
+        out[nid] = tid
+    return out
+
+
+def _drop_rows(table, gone) -> int:
+    raws = table.raw_records + [bytes(table.rec_size)] * (len(table.records) - len(table.raw_records))
+    kept = [(r, raw) for r, raw in zip(table.records, raws) if not gone(r)]
+    dropped = len(table.records) - len(kept)
+    if dropped:
+        table.records, table.raw_records = [r for r, _ in kept], [raw for _, raw in kept]
+    return dropped
+
+
+def write_national_teams(files: GameFiles, db: Database, project: Project, builder: 'PatchBuilder') -> dict | None:
+    """The national teams the user marked (team field national_of): each country points at its team
+    (nations.teamid), and so does the national teams' tier list (internationals.txt); a national team plays only in
+    the national teams' league (fifa14.NATIONAL_LEAGUE), and a game team that stopped being one leaves it. Returns the
+    summary, with `lost`: those game teams (write_visibility hides them, as the game had them only there)."""
+    marked = {tid: v['national_of'] for tid, v in project.all_fields('team').items() if v.get('national_of')}
+    if not marked:
+        return None
+    nations, teams, links = db.table('nations'), db.table('teams'), db.table('leagueteamlinks')
+    present = {teams.get(r, 'teamid') for r in teams.records}
+    marked = {tid: nid for tid, nid in marked.items() if tid in present}
+    game = {nations.get(r, 'teamid'): nations.get(r, 'nationid') for r in nations.records
+            if nations.get(r, 'teamid') >= 0}
+    claims = national_teams(game, marked)
+    countries = 0
+    for r in nations.records:
+        team = claims.get(nations.get(r, 'nationid'), -1)
+        if nations.get(r, 'teamid') != team:
+            nations.set(r, 'teamid', team)
+            countries += 1
+    national = set(claims.values())
+    lost = set(game) - national
+    raws = links.raw_records + [bytes(links.rec_size)] * (len(links.records) - len(links.raw_records))
+    kept, kept_raw, placed = [], [], set()
+    for row, raw in zip(links.records, raws):
+        tid, lid = links.get(row, 'teamid'), links.get(row, 'leagueid')
+        if (tid in national and lid != fifa14.NATIONAL_LEAGUE) or (tid in lost and lid == fifa14.NATIONAL_LEAGUE):
+            continue
+        placed.update({tid} if lid == fifa14.NATIONAL_LEAGUE else ())
+        kept.append(row)
+        kept_raw.append(raw)
+    model = next((r for r in links.records if links.get(r, 'leagueid') == fifa14.NATIONAL_LEAGUE), links.records[0])
+    for tid in sorted(national - placed):
+        row = list(model)
+        for f in links.fields:  # the table's counters start at zero for a new link
+            if f.type == 3 and f.name not in ('teamid', 'leagueid', 'prevleagueid', 'artificialkey'):
+                links.set(row, f.name, max(0, f.rangelow))
+        for column, value in (('teamid', tid), ('leagueid', fifa14.NATIONAL_LEAGUE),
+                              ('prevleagueid', fifa14.NATIONAL_LEAGUE)):
+            if _has(links, column):
+                links.set(row, column, value)
+        kept.append(row)
+        kept_raw.append(bytes(links.rec_size))
+    links.records, links.raw_records = kept, kept_raw
+    _renumber_links(links)
+    row_links = _table(db, 'rowteamnationlinks')  # a national team is not a Rest of World club
+    if row_links is not None:
+        _drop_rows(row_links, lambda r: row_links.get(r, 'teamid') in national)
+    tiers = 0
+    raw_file = files.read(INTERNATIONALS)
+    if raw_file is not None:
+        lines, section, out = raw_file.decode('latin1').split('\r\n'), None, []
+        for line in lines:
+            if line.startswith('['):
+                section = line
+            cells = line.split(',')
+            if section == '[TIER_AND_OBJECTIVES]' and len(cells) > 2 and cells[1].isdigit():
+                team = claims.get(int(cells[1]))
+                if team is None:  # the country has no national team any more
+                    tiers += 1
+                    continue
+                if cells[2] != str(team):
+                    cells[2] = str(team)
+                    tiers += 1
+                line = ','.join(cells)
+            out.append(line)
+        if tiers:
+            builder.put(INTERNATIONALS, '\r\n'.join(out).encode('latin1'))
+    return {'marked': len(marked), 'countries': countries, 'tiers': tiers, 'lost': sorted(lost)}
+
+
+def write_visibility(db: Database, project: Project, lost: set[int] = frozenset()) -> dict:
     """Countries, leagues and teams hidden in the game, and leagues shown in several countries (tests OC1/OC2/LC1):
     - a league is listed under its country: one `leagues` row per country, all with the league's id (the team links
       stay once), none for a country where the user hid it (`hidden_in_countries`); a league hidden in the game, or
       whose countries are all hidden, gets one row with country 0;
     - a team hidden in the game keeps only its links to hidden leagues (or gets one to HIDDEN_LEAGUE);
     - a league the user changed or created that is left without any team is hidden too (the game would fill an empty
-      list with a random team)."""
+      list with a random team).
+    lost: game national teams another team took the place of (write_national_teams): hidden like the user's."""
     hidden_countries = project.hidden_in_game('country')
     hidden_leagues = project.hidden_in_game('league')
-    hidden_teams = project.hidden_in_game('team')
+    hidden_teams = project.hidden_in_game('team') | set(lost)
     league_fields = project.all_fields('league')
     if not (hidden_countries or hidden_leagues or hidden_teams
             or any(f.get('extra_countries') or f.get('hidden_in_countries') for f in league_fields.values()))             and not project.all_members():
@@ -1484,9 +1578,28 @@ def _adboard_files(model: bytes, path: str, png: bytes) -> dict[str, bytes]:
     return {path: adboards.board_file(model, png)}
 
 
-def write_database(files: GameFiles, project: Project, builder: 'PatchBuilder', part=None) -> dict | None:
+def shift_birthdates(db: Database, project: Project, years: int) -> int:
+    """The birth dates the user typed or imported (players with a saved birthdate) moved `years` earlier, so the game,
+    which counts ages from fifa14.GAME_AGE_YEAR, sees today's ages; the game's own players keep theirs."""
+    if years <= 0:
+        return 0
+    typed = {pid for pid, values in project.all_fields('player').items() if values.get('birthdate')}
+    if not typed:
+        return 0
+    players = db.table('players')
+    count = 0
+    for r in players.records:
+        if players.get(r, 'playerid') in typed:
+            players.set(r, 'birthdate', fifa14.years_earlier(players.get(r, 'birthdate'), years))
+            count += 1
+    return count
+
+
+def write_database(files: GameFiles, project: Project, builder: 'PatchBuilder', part=None,
+                   birthdate_years: int = 0) -> dict | None:
     """The database with the project's fields, created entities and league teams, loose (with its meta file).
-    part(code, done=0, total=0): what it is doing (DATABASE_PARTS; 'faces' also counts the players)."""
+    part(code, done=0, total=0): what it is doing (DATABASE_PARTS; 'faces' also counts the players).
+    birthdate_years: how many years earlier the typed birth dates go (shift_birthdates; 0 = as typed)."""
     part = part or (lambda *_, **__: None)
     has_created = bool(project.created('country') or project.created('league') or project.created('team')
                        or project.created('player') or project.created('stadium'))
@@ -1511,6 +1624,8 @@ def write_database(files: GameFiles, project: Project, builder: 'PatchBuilder', 
     part('fields')
     result = apply_database(db, project)
     result['created'] = created
+    if aged := shift_birthdates(db, project, birthdate_years):
+        result['birthdates_moved'] = aged
     pointed: dict[int, list] = {}
 
     def formations_and_links() -> int:
@@ -1539,8 +1654,11 @@ def write_database(files: GameFiles, project: Project, builder: 'PatchBuilder', 
     if rows := write_equipment_rows(db, project):
         result['equipment'] = rows
     result['league_links'] = write_members(db, project)
+    national = write_national_teams(files, db, project, builder)
+    if national:
+        result['national_teams'] = national
     write_created_adboard_ids(db, project)
-    visibility = write_visibility(db, project)
+    visibility = write_visibility(db, project, set((national or {}).get('lost', ())))
     if visibility:
         result['visibility'] = visibility
     compact_formations(db, project, (visibility or {}).get('hidden_leagues', ()))
@@ -1821,7 +1939,7 @@ def _nearest(files: GameFiles, project: Project, part: str, game: list[int]):
 
 def build(files: GameFiles, project: Project, out_dir: str, progress=None, worker_count: int | None = None,
           cache: buildcache.BuildCache | None = None, cancel=None, log=None, name_of=None,
-          fits: dict[str, patchlimits.Fit] | None = None, actions=()) -> dict:
+          fits: dict[str, patchlimits.Fit] | None = None, actions=(), birthdate_years: int = 0) -> dict:
     """The patch of the project over the clean game.
     progress(step, done, total, kind=None, name=None): step of BUILD_STEPS; the 'images' step also says what it waits
     for (kind: kit, crest, photo, league, flag, adboard; name: the team, player...). worker_count: processes for the language
@@ -1830,7 +1948,8 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
     did not use are deleted at the end. cancel: a threading.Event; once set, the build stops (BuildCancelled) at the
     next check and leaves out_dir as it was. log(line): what the build is doing. name_of(kind, id): shown names.
     fits: the limited kinds' fits (limit_fits; None = made here); actions: the build actions the user picked for them
-    ('eyes:substitute': for this build only, f14mod.patchlimits). Items over a limit without one: BuildError."""
+    ('eyes:substitute': for this build only, f14mod.patchlimits). Items over a limit without one: BuildError.
+    birthdate_years: the typed birth dates go this many years earlier (shift_birthdates; 0 = as typed)."""
     step = progress or (lambda *_, **__: None)
     say = log or (lambda _line: None)
 
@@ -1897,7 +2016,7 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         check()
 
         # ---- database (its pictures go to the thread pool)
-        database = write_database(files, project, builder, part)
+        database = write_database(files, project, builder, part, birthdate_years)
         part('adboards')
         boards = write_adboards(files, project, builder)
         part('equipment')

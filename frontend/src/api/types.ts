@@ -11,6 +11,7 @@ export interface Config {
   build_cores?: number | null // processor cores the build may use (null = all but one)
   build_memory_percent?: number | null // percent of the machine's memory the build may use (null = 50)
   terms_version?: number | null // version of the first-run notice the user accepted
+  adjust_birthdates?: boolean | null // the build writes the typed birth dates years earlier (null = on)
 }
 
 /** What the build may use on this machine (GET /api/machine); cores / memory_mb null when the system does not tell. */
@@ -165,6 +166,8 @@ export interface Status {
   folders?: { project: string; default_project: string; backups: string | null; patch: string; logs: string }
   /** the first-run screen: nothing else opens while it is required (no usable game, or the notice not accepted) */
   setup: { required: boolean; reasons: ('game_dir' | 'terms')[]; terms_version: number }
+  /** how many years earlier the build writes the typed birth dates when adjust_birthdates is on */
+  birthdate_years?: number
 }
 
 /** POST /api/setup/apply: the first-run choices. */

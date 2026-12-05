@@ -143,6 +143,9 @@ TEAM = [
     FieldSpec('internationalprestige', 'club', 'int', 0, 20),
     FieldSpec('rivalteam', 'club', 'team', 1, fifa14.MAX_TEAM_ID),
     FieldSpec('transferbudget', 'club', 'int', 0, 500_000_000),
+    # the country the team is the national team of (no column: builder.write_national_teams puts it in the national
+    # teams' league and points the country at it; the team the country had before stops being its national team)
+    FieldSpec('national_of', 'club', 'nation', 1, fifa14.MAX_NATION_ID, optional=True),
     *(FieldSpec(column, 'takers', 'roster', 1, 524287) for column in
       ('captainid', *fifa14.TAKERS.values())),
     *(FieldSpec(c, 'tactics', 'int', 1, 100) for c in ('busbuildupspeed', 'buspassing', 'busdribbling')),
@@ -181,7 +184,7 @@ LEAGUE = [
     FieldSpec('hidden_in_countries', 'countries', 'nations', 1, 255),
 ]
 NO_COLUMN = {'extra_countries', 'hidden_in_countries', 'flag_from', 'copy_of', 'formation', 'formation_shape',
-             'traits', 'face', 'plain_crest'}  # fields the builder uses itself (not written as columns)
+             'traits', 'face', 'plain_crest', 'national_of'}  # fields the builder uses itself (not written as columns)
 
 COUNTRY = [
     FieldSpec('flag_from', 'info', 'nation', 1, fifa14.MAX_NATION_ID, optional=True),  # whose flag is copied

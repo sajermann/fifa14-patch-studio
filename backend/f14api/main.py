@@ -103,10 +103,10 @@ def get_status():
     # while an import writes, the project file changes all the time: hashing it (patch_info) would read it whole
     # on every poll; it is not up to date anyway
     patch = {'built': built, 'up_to_date': False} if importing and built else (
-        patch_info.status(settings.PATCH_DIR, project().path))
+        patch_info.status(settings.PATCH_DIR, project().path, cfg.build_variant()))
     return {'version': settings.APP_VERSION, 'config': cfg.model_dump(), 'names_language': cfg.shown_language(),
             'game': game.status(), 'project': _last_counts, 'job': job, 'patch_built': built, 'patch': patch,
-            'folders': _folders(cfg), 'setup': _setup_state(cfg)}
+            'folders': _folders(cfg), 'setup': _setup_state(cfg), 'birthdate_years': fifa14.birthdate_years()}
 
 
 def _setup_state(cfg: settings.Config) -> dict:
@@ -139,6 +139,7 @@ class SettingsBody(BaseModel):
     face_pack_dirs: Optional[list[str]] = None
     build_cores: Optional[int] = None  # null = the default
     build_memory_percent: Optional[int] = None
+    adjust_birthdates: Optional[bool] = None  # null = the default (on)
     project_dir: Optional[str] = None  # null or empty = the default folder
 
 
@@ -453,7 +454,25 @@ def _reset(kind: str, oid: int):
 
 @app.put('/api/teams/{tid}')
 def save_team(tid: int, body: EntityBody):
-    return _save('team', tid, body)
+    """Saves the team; one the user just made a national team (field national_of) takes its country from the team
+    the user had marked for it, and plays only in the national teams' league (the only one the game takes as
+    national teams)."""
+    before = project().fields('team', tid).get('national_of')
+    out = _save('team', tid, body)
+    country = project().fields('team', tid).get('national_of')
+    if not country or country == before:
+        return out
+    for other, values in project().all_fields('team').items():
+        if other != tid and values.get('national_of') == country:
+            project().save('team', other, project().names('team', other),
+                           {k: v for k, v in values.items() if k != 'national_of'})
+    with db() as con:
+        has_league = con.execute('SELECT 1 FROM v_leagues WHERE id = ?', (fifa14.NATIONAL_LEAGUE,)).fetchone()
+        current = {r[0] for r in con.execute('SELECT league_id FROM v_league_teams WHERE team_id = ?', (tid,))}
+    if has_league and current != {fifa14.NATIONAL_LEAGUE}:
+        save_team_leagues(tid, TeamLeaguesBody(league_ids=[fifa14.NATIONAL_LEAGUE]))
+    with db() as con:
+        return DETAILS['team'](con, lang(), tid)
 
 
 @app.delete('/api/teams/{tid}/edits')
@@ -1718,7 +1737,8 @@ def build_patch(body: Optional[BuildBody] = None):
 
     def work(job_progress):
         name_of, close = _name_lookup()
-        built_from = patch_info.project_hash(proj.path)  # changes saved during the build leave it "not up to date"
+        # changes saved during the build leave it "not up to date"; so does building with other settings
+        built_from = patch_info.build_key(proj.path, cfg.build_variant())
         steps = builder.BUILD_STEPS
 
         def progress(step, done, total, kind=None, name=None, count=None):
@@ -1736,7 +1756,7 @@ def build_patch(body: Optional[BuildBody] = None):
             summary = builder.build(files, proj, settings.PATCH_DIR, progress,
                                     worker_count=workers.plan(cfg.build_cores, cfg.build_memory_percent),
                                     cache=cache, cancel=build_cancel, log=log_line, name_of=name_of,
-                                    fits=fits, actions=actions)
+                                    fits=fits, actions=actions, birthdate_years=cfg.birthdate_years())
             patch_info.write(settings.PATCH_DIR, built_from, summary.pop('hashes', None))
         except builder.BuildCancelled:
             prog['cancelled'] = True
@@ -1747,7 +1767,7 @@ def build_patch(body: Optional[BuildBody] = None):
         finally:
             close()
             prog.update(running=False, finished_at=time.time())
-        status = patch_info.status(settings.PATCH_DIR, proj.path)
+        status = patch_info.status(settings.PATCH_DIR, proj.path, cfg.build_variant())
         # for "N files, X new and Y reused from the cache, in T"
         return {**summary, 'cache_reused_files': summary['reused_files'], 'files': len(status.get('files', [])),
                 'duration_s': round(prog['finished_at'] - prog['started_at'], 1)}
@@ -1867,7 +1887,7 @@ def logs_report():
 
     def patch_lines():
         last = {k: v for k, v in build_progress.items() if k != 'steps'}
-        return [f'folder: {settings.PATCH_DIR}', f'status: {patch_info.status(settings.PATCH_DIR, project().path)}',
+        return [f'folder: {settings.PATCH_DIR}', f'status: {patch_info.status(settings.PATCH_DIR, project().path, settings.load().build_variant())}',
                 f'last build: {last}', f'last job: {jobs.view()}']
 
     return Response(diagnostics.report({

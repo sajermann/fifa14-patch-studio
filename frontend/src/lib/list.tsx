@@ -160,8 +160,16 @@ export function Pager({ page, pages, total, size, onPage }: { page: number; page
 export const LIST_PAGE = 'flex h-full min-h-[24rem] flex-col gap-4'
 
 /** Table that fills the rest of the page and scrolls inside (the header sticks). */
+/** Where a row goes whatever the sort (as the server's lists): the created ones (`is_new`), then the game's the
+ * project edited (`edited`, "was original"), then the untouched ones. */
+function rank(row: unknown): number {
+  const r = row as { is_new?: boolean; edited?: boolean } | null
+  return r?.is_new ? 0 : r?.edited ? 1 : 2
+}
+
 /** The sort of a list the page has whole (the server sorts the others): the state for SortHead and the rows sorted.
- * Unsorted, the rows keep their order; texts by name (any case), empty values last. */
+ * Created first, then edited, then the untouched (rank); inside each, unsorted rows keep their order; texts by name
+ * (any case), empty values last. */
 export function useLocalSort<T>(rows: T[], keys: Record<string, (row: T) => string | number | null | undefined>) {
   const [sort, setSort] = useState('')
   const [dir, setDir] = useState('')
@@ -176,10 +184,11 @@ export function useLocalSort<T>(rows: T[], keys: Record<string, (row: T) => stri
     currentDir: sort ? dir || 'asc' : '',
   }
   const key = keys[sort]
-  if (!key) return { state, rows }
   const sign = state.currentDir === 'desc' ? -1 : 1
   const empty = (v: unknown) => v === null || v === undefined || v === ''
   const sorted = [...rows].sort((a, b) => {
+    const group = rank(a) - rank(b)
+    if (group || !key) return group
     const x = key(a)
     const y = key(b)
     if (empty(x) || empty(y)) return empty(x) ? (empty(y) ? 0 : 1) : -1

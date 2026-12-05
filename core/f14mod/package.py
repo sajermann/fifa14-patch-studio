@@ -146,6 +146,9 @@ class _Converter:
             ('team', 'teams'), ('player', 'players'), ('league', 'leagues'), ('country', 'nations'),
             ('stadium', 'stadiums'))}
         self.ids.update({kind: {i['source_id'] for i in _list(manifest, key)} for key, kind in EQUIPMENT_LISTS.items()})
+        # national teams: {team: its country}; they play in the game's national teams' league, not in one of the zip
+        self.national = {t['source_id']: t['national_team_of'] for t in _list(manifest, 'teams')
+                         if _int(t.get('national_team_of')) and 1 <= t['national_team_of'] <= fifa14.MAX_NATION_ID}
 
     def file(self, name) -> str | None:
         """A file of the package (its name), or None when it is missing."""
@@ -215,6 +218,9 @@ class _Converter:
         self.record('country', n['source_id'], names, pictures={'flag': self.image(n.get('flag'))})
 
     def league(self, lg: dict) -> None:
+        team_ids = [x for x in lg.get('team_ids') or [] if _int(x)]
+        if team_ids and all(t in self.national for t in team_ids):
+            return  # the source's national teams' league: they go to the game's (the national team field)
         names = lg.get('names') or {}
         values = _values('league', _first_row(lg, 'leagues'))
         values.pop('countryid', None)
@@ -292,6 +298,9 @@ class _Converter:
         if kits:
             tables['team_kits'] = kits
         links = {'leagues': [x for x in t.get('league_ids') or [] if _int(x)]}
+        if tid in self.national:
+            values['national_of'] = self.national[tid]
+            links = {'game_leagues': [fifa14.NATIONAL_LEAGUE]}
         rec = self.record('team', tid, _names(t.get('names') or {}, fifa14.TEAM_NAME_STRINGS, t.get('language_names')),
                           values, pictures, tables, links)
         if fonts:

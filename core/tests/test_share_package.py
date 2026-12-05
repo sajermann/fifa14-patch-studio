@@ -1,6 +1,7 @@
 """A package of the extractor imported: every item a new entity, linked together, ids of the game left alone."""
 import json
 import os
+import sqlite3
 import zipfile
 
 from f14mod import share
@@ -509,3 +510,39 @@ def test_the_import_tree_says_what_happens_to_the_eyes(tmp_path):
     dst.set_equipment_files('eyes', 8, {'texture': b'EYES P01'})
     # the project has them already: they may still be left out
     assert preview(b'EYES P01') == [[{**got, 'how': 'same'}]]
+
+
+def test_a_national_team_of_the_package_comes_marked_and_in_the_game_national_teams_league(tmp_path):
+    """The source's league of national teams does not come in (the game has one); its team is the national team of
+    its country (field national_of) and joins the game's league of national teams."""
+    path = _package(tmp_path)
+
+    def add(manifest, files):
+        manifest['leagues'].append({'source_id': 78, 'names': {'full': 'L02'}, 'team_ids': [1050], 'images': {},
+                                    'adboards': [], 'raw': {'leagues': [{'leagueid': 78}]}})
+        manifest['teams'].append({'source_id': 1050, 'names': {'full': 'T02'}, 'league_ids': [78],
+                                  'national_team_of': 54, 'raw': {'teams': [{'teamid': 1050}]}})
+    _rewrite(path, add)
+    bundle = share.read(path)
+    assert 'league:78' not in bundle.by_key()
+    dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
+
+    class WithNationalLeague(FakeDest):
+        def in_game(self, kind, oid):
+            return (kind, oid) == ('league', 78) or super().in_game(kind, oid)
+
+        def league_members(self, lid):
+            # read through a connection of its own, as the app's: during the import's write it would be locked out
+            check = sqlite3.connect(self.p.path, timeout=0)
+            try:
+                check.execute('BEGIN IMMEDIATE')
+                check.rollback()
+            finally:
+                check.close()
+            return self.p.members(lid) or [383]
+    dest = WithNationalLeague(dst)
+    ids = share.plan(bundle, dest)
+    share.apply(dst, bundle, ids, {k for k, v in ids.items() if v['default']}, dest)
+    tid = ids['team:1050']['id']
+    assert dst.fields('team', tid)['national_of'] == 54
+    assert dst.members(78) == [383, tid]

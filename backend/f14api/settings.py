@@ -41,7 +41,7 @@ APP_VERSION = _version()
 if CORE_DIR not in sys.path:
     sys.path.insert(0, CORE_DIR)
 
-from f14mod import workers  # noqa: E402 - after the core folder is on the path
+from f14mod import fifa14, workers  # noqa: E402 - after the core folder is on the path
 
 Language = Literal['pt-BR', 'en']
 GAME_LANGUAGE_OF = {'pt-BR': 'por_br', 'en': 'eng_us'}
@@ -63,6 +63,10 @@ class Config(BaseModel):
     # version of the first-run notice the user accepted (TERMS_VERSION). Added 20/11/2026, optional: older files
     # load unchanged and show the first-run screen once
     terms_version: Optional[int] = None
+    # the build writes the typed birth dates as many years earlier as today is after the game's year, so the game
+    # (which counts ages from 2013) sees today's ages (f14mod.builder.shift_birthdates). Added 05/12/2026, optional:
+    # None = on (older files get it); False = the dates go as typed
+    adjust_birthdates: Optional[bool] = None
 
     @field_validator('build_cores', mode='after')
     @classmethod
@@ -73,6 +77,15 @@ class Config(BaseModel):
     @classmethod
     def _memory_in_range(cls, v):
         return workers.clamp_memory_percent(v)
+
+    def birthdate_years(self) -> int:
+        """How many years the build moves the typed birth dates back (0 when the option is off)."""
+        return 0 if self.adjust_birthdates is False else fifa14.birthdate_years()
+
+    def build_variant(self) -> str:
+        """The settings that change what the build writes: a patch built with others is not up to date."""
+        years = self.birthdate_years()
+        return f'birthdates-{years}' if years else ''
 
     def project_folder(self) -> str:
         return self.project_dir or PROJECT_DIR

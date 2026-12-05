@@ -626,6 +626,8 @@ def competition_files():
     }
     files = {f'{COMPETITIONS}compdata/{name}.txt': ''.join(x + '\r\n' for x in lines).encode()
              for name, lines in out.items()}
+    files[f'{COMPETITIONS}internationals.txt'] = (b'[TIER_AND_OBJECTIVES]\r\n1,54,1,2,SEMI,SEMI,N/A,N/A\r\n'
+                                                b'3,52,2,2,N/A,N/A,N/A,N/A\r\n\r\n[LEAGUE_RANKINGS]\r\n13,1,2,3,4,5\r\n')
     files[f'{COMPETITIONS}cmsettings.ini'] = b'[General]\r\nCALSTART_YEAR = 2013\r\nOTHER = 1\r\n'
     return files
 

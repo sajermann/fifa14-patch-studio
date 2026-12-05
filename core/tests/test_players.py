@@ -1,5 +1,6 @@
 """Players the user creates or changes: rows, traits, face (another player's or a pack's), photo, teams and the player
 hidden in one team (fake installation only)."""
+import datetime
 import io
 import json
 import os
@@ -317,3 +318,32 @@ def test_blank_player_out_until_complete_then_neutral(installed, tmp_path):
     for column, value in fields.player_blank_columns().items():
         if value is not None and column in row and column not in ('nationality', 'preferredposition1'):
             assert row[column] == value, column
+
+
+def test_birth_dates_the_user_typed_go_earlier_when_the_build_asks(installed, tmp_path):
+    """The game counts ages from 2013: the typed dates move back the years asked for, the game's own players keep
+    theirs; 29 Feb becomes 28 Feb when the year has none."""
+    assert fifa14.birthdate_years(datetime.date(2026, 12, 5)) == 13
+    assert fifa14.birthdate_years(datetime.date(2012, 1, 1)) == 0
+    leap = (datetime.date(2004, 2, 29) - fifa14.DATE_ZERO).days
+    assert fifa14.to_date(fifa14.years_earlier(leap, 13)) == '1991-02-28'
+    project = Project(str(tmp_path / 'project.sqlite'))
+    project.save('player', fakegame.STAR, fields={'birthdate': '2000-07-21'})
+    game = 8002
+    before = _row(_build(installed, tmp_path, project)[1], game)['birthdate']
+
+    def built(years):
+        patch_dir = str(tmp_path / f'patch{years}')
+        summary = builder.build(catalog.open_game(installed), project, patch_dir, birthdate_years=years)
+        with open(os.path.join(patch_dir, 'data', 'db', 'fifa_ng_db-meta.xml'), 'rb') as f:
+            meta = t3db.load_meta(f.read())
+        with open(os.path.join(patch_dir, 'data', 'db', 'fifa_ng_db.db'), 'rb') as f:
+            players = {r['playerid']: r for r in t3db.read_tables(f.read(), meta)['players']['rows']}
+        return summary, players
+
+    _, as_typed = built(0)
+    assert fifa14.to_date(as_typed[fakegame.STAR]['birthdate']) == '2000-07-21'
+    summary, moved = built(13)
+    assert fifa14.to_date(moved[fakegame.STAR]['birthdate']) == '1987-07-21'
+    assert moved[game]['birthdate'] == before  # never typed: the game's date
+    assert summary['database']['birthdates_moved'] == 1

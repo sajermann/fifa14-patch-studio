@@ -673,6 +673,13 @@ def test_build_progress_cache_and_up_to_date(client):
     assert second['files'] > 0 and second['duration_s'] >= 0
     patch = client.get('/api/status').json()['patch']
     assert patch['built'] and patch['up_to_date'] and patch['files']
+    status = client.get('/api/status').json()
+    assert status['config'].get('adjust_birthdates') is None and status['birthdate_years'] >= 13  # on by default
+    # the age setting changes what the build writes: the patch built with the other one is not up to date
+    assert client.put('/api/settings', json={'adjust_birthdates': False}).json()['adjust_birthdates'] is False
+    assert client.get('/api/status').json()['patch']['up_to_date'] is False
+    client.put('/api/settings', json={'adjust_birthdates': None})
+    assert client.get('/api/status').json()['patch']['up_to_date'] is True
     client.put(f'/api/teams/{fakegame.TEAM}', json={'names': {'full': {'*': 'Changed FC'}}})
     assert client.get('/api/status').json()['patch']['up_to_date'] is False
     assert client.post('/api/patch/build/cancel').json() == {'stopping': False}  # nothing running
@@ -785,3 +792,17 @@ def test_stadiums_list_detail_save_and_team_stadium(client):
     back = client.put(f'/api/teams/{fakegame.SMALL_TEAM}/stadium', json={'stadium': None}).json()
     assert back['stadium_ids'] == [] and not back['stadium_changed']
     assert client.delete('/api/stadiums/3/edits').json()['saved'] == {}
+
+
+def test_a_team_marked_as_national_team_moves_to_the_national_teams_league(client, monkeypatch):
+    """The team leaves its leagues for the national teams' league; a second team marked for the same country takes
+    the mark from the first."""
+    from f14mod import fifa14
+    monkeypatch.setattr(fifa14, 'NATIONAL_LEAGUE', fakegame.PLAIN_LEAGUE)  # the fake game has no league 78
+    team = client.put(f'/api/teams/{fakegame.TEAM}', json={'fields': {'national_of': 54}}).json()
+    assert team['saved'] == {'national_of': 54} and team['national_of'] == 54
+    leagues = client.get(f'/api/teams/{fakegame.TEAM}').json()['leagues']
+    assert [lg['id'] for lg in leagues] == [fakegame.PLAIN_LEAGUE]
+    client.put(f'/api/teams/{fakegame.SMALL_TEAM}', json={'fields': {'national_of': 54}})
+    assert client.get(f'/api/teams/{fakegame.TEAM}').json()['saved'] == {}
+    assert client.get(f'/api/teams/{fakegame.SMALL_TEAM}').json()['national_of'] == 54

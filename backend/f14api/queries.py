@@ -20,6 +20,14 @@ def _saved_sql(kind: str, alias: str, field: str) -> str:
             f"AND field = '{field}')")
 
 
+def _national_of_sql() -> str:
+    """The country a game team is the national team of: the user's mark, else the game's, unless the user marked
+    another team for that country (builder.national_teams)."""
+    return (f"COALESCE({_saved_sql('team', 'teams', 'national_of')}, CASE WHEN EXISTS (SELECT 1 FROM p.fields f "
+            "WHERE f.kind = 'team' AND f.field = 'national_of' AND f.id <> teams.id "
+            "AND json_extract(f.value, '$') = teams.national_of) THEN NULL ELSE teams.national_of END)")
+
+
 def _team_colors_sql() -> str:
     """The three kit colors of a team (the project's value, else the game's), one JSON [r, g, b] column each."""
     return ', '.join(
@@ -80,15 +88,16 @@ VIEWS = [
     # a created team shows the values of the team it starts from (its row is a copy of that one in the patch); one
     # made from scratch (a source without template) shows its fields blank and no ratings until it has players
     f"""CREATE TEMP VIEW v_teams AS
-        SELECT id, db_name, overall, attack, midfield, defense, color, national_of, has_crest, search, raw,
-               0 AS is_new FROM teams
+        SELECT id, db_name, overall, attack, midfield, defense, color, {_national_of_sql()} AS national_of, has_crest,
+               search, raw, 0 AS is_new FROM teams
         UNION ALL
         SELECT c.id, COALESCE(
                    (SELECT text FROM p.team_names WHERE team_id = c.id AND key = 'full' AND lang = '*'),
                    (SELECT text FROM p.team_names WHERE team_id = c.id AND key = 'full' ORDER BY lang LIMIT 1),
                    'Team ' || c.id),
                {', '.join(f"CASE WHEN {BLANK} THEN NULL ELSE t.{c} END" for c in ('overall', 'attack', 'midfield', 'defense'))},
-               COALESCE({_saved_sql('team', 'c', 'teamcolor1')}, CASE WHEN {BLANK} THEN NULL ELSE t.color END), NULL,
+               COALESCE({_saved_sql('team', 'c', 'teamcolor1')}, CASE WHEN {BLANK} THEN NULL ELSE t.color END),
+               {_saved_sql('team', 'c', 'national_of')},
                1, '', CASE WHEN {BLANK} THEN {_blank_team_raw('t.raw')} ELSE t.raw END, 1
         FROM p.created c LEFT JOIN p.team_sources s ON s.team_id = c.id
              LEFT JOIN teams t ON t.id = COALESCE(s.template, {MODEL_TEAM})
@@ -265,7 +274,7 @@ def _search(column: str, q: str, params: dict) -> str:
 def _page(con, select: str, where: list[str], params: dict, sorts: dict[str, str], sort: str | None,
           direction: str | None, default: tuple[str, str], page_no: int, size: int, new_first: bool = False) -> dict:
     """One page of `select`. With `new_first` (the select has an `is_new` column) the user's created items come
-    before the game's, whatever the sort, and `own_ids` lists, across every page, the ones of the project (created, or
+    before the game's, and the game's edited ones (with an `edited` column) before the untouched, whatever the sort, and `own_ids` lists, across every page, the ones of the project (created, or
     edited when the select has an `edited` column): what the list's checkboxes can pick."""
     key, default_dir = default
     if sort in sorts:
@@ -278,7 +287,8 @@ def _page(con, select: str, where: list[str], params: dict, sorts: dict[str, str
     pages = max(1, math.ceil(total / size))
     page_no = min(max(1, page_no), pages)
     order = sorts[key]
-    first = 'is_new DESC, ' if new_first else ''
+    # created first, then the game's the project edited ("was original"), then the untouched ones
+    first = ('is_new DESC, edited DESC, ' if ' AS edited' in select else 'is_new DESC, ') if new_first else ''
     rows = con.execute(
         f'SELECT * FROM ({select} {clause}) ORDER BY {first}({order}) IS NULL, {order} {"DESC" if desc else "ASC"}, id '
         f'LIMIT :limit OFFSET :offset', {**params, 'limit': size, 'offset': (page_no - 1) * size}).fetchall()
@@ -541,6 +551,8 @@ def team(con, lang: str, tid: int) -> dict | None:
         'SELECT stadium_id, custom_name FROM v_team_stadiums WHERE team_id = ? ORDER BY stadium_id', (tid,))]
     own = con.execute('SELECT base FROM formations WHERE team_id = ? AND generic = 0', (template,)).fetchone()
     form['values']['formation'] = own['base'] if own else None
+    game_national = con.execute('SELECT national_of FROM teams WHERE id = ?', (tid,)).fetchone()
+    form['values']['national_of'] = game_national[0] if game_national else None  # the game's (nations.teamid)
     return {**head, 'db_name': row['db_name'], 'name_keys': TEAM_NAME_KEYS, 'languages': languages(con),
             'stadium_ids': [r['stadium_id'] for r in stadium_links],
             'stadium_changed': con.execute('SELECT 1 FROM p.team_stadiums WHERE team_id = ?', (tid,)).fetchone() is not None,

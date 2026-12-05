@@ -23,7 +23,9 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useI18n, type MessageKey } from '@/i18n'
 import { rich } from '@/i18n/rich'
@@ -202,6 +204,49 @@ function BuildCard({ status }: { status: Status }) {
   )
 }
 
+/** What the build changes only in the patch (saved as soon as it is ticked): the birth dates moved to the game's
+ * calendar. */
+function BuildOptionsCard({ status }: { status: Status }) {
+  const { t } = useI18n()
+  const qc = useQueryClient()
+  const save = useMutation({
+    mutationFn: (fields: Partial<Config>) => api.saveSettings(fields),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['status'] })
+      toast.success(t('settings.saved'))
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+  const checked = status.config.adjust_birthdates !== false
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t('settings.buildOptions')}</CardTitle>
+        <CardDescription>{t('settings.buildOptionsHint')}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex items-start gap-2">
+          <Checkbox
+            id="adjust-birthdates"
+            checked={checked}
+            disabled={save.isPending}
+            onCheckedChange={(v) => save.mutate({ adjust_birthdates: v === true })}
+            className="mt-0.5"
+          />
+          <div className="space-y-1">
+            <Label htmlFor="adjust-birthdates" className="cursor-pointer leading-snug">
+              {t('settings.adjustBirthdates')}
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              {t('settings.adjustBirthdatesHint', { years: status.birthdate_years ?? 0 })}
+            </p>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
 /** Which game language the lists show the names in. */
 function NamesCard({ status }: { status: Status }) {
   const { t } = useI18n()
@@ -372,6 +417,7 @@ export function SettingsPage() {
       <GameCard status={status} />
       <FoldersCard status={status} />
       <BuildCard status={status} />
+      <BuildOptionsCard status={status} />
       <NamesCard status={status} />
       <CacheCard />
       <Card>

@@ -51,6 +51,13 @@ def project_hash(path: str) -> str | None:
     return h.hexdigest()
 
 
+def build_key(path: str, variant: str = '') -> str | None:
+    """What a patch is built from: the project's hash, plus the settings that change the build (Config.build_variant;
+    empty = none, the key of the patches built before there were any)."""
+    current = project_hash(path)
+    return f'{current}:{variant}' if current and variant else current
+
+
 def patch_files(patch_dir: str) -> list[str]:
     """['data/db/fifa_ng_db.db', 'patch.bh', ...]: what the patch copies over the game folder."""
     return sorted(os.path.relpath(os.path.join(root, n), patch_dir).replace(os.sep, '/')
@@ -105,8 +112,8 @@ def _write_json(path: str, data, indent=None) -> None:
     os.replace(tmp, path)
 
 
-def status(patch_dir: str, project_path: str) -> dict:
-    """Whether a patch was built and from the saved project. Never fails: a patch without a record (built by an
+def status(patch_dir: str, project_path: str, variant: str = '') -> dict:
+    """Whether a patch was built and from the saved project with the same build settings (variant). Never fails: a patch without a record (built by an
     older version) or a record that cannot be read count as "not up to date"."""
     if not os.path.isdir(patch_dir) or not os.listdir(patch_dir):
         return {'built': False, 'up_to_date': False}
@@ -120,6 +127,6 @@ def status(patch_dir: str, project_path: str) -> dict:
         log.warning('patch record %s could not be read (%s: %s): build the patch again', record_path(),
                     type(e).__name__, e)
         return {'built': True, 'up_to_date': False}
-    current = project_hash(project_path)
+    current = build_key(project_path, variant)
     return {'built': True, 'built_at': built_at, 'files': files,
             'up_to_date': current is not None and built_from == current}

@@ -1134,6 +1134,23 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
         records.append((ids[bundle.key(r)]['id'], rec))
     done: dict[str, list[int]] = {}
     imported = {(rec['kind'], new) for new, rec in records}
+    # the lists the links join, read before writing: the destination reads them through a connection of its own,
+    # which a long write transaction locks out ("database is locked")
+    members: dict[int, list[int]] = {}
+    rosters: dict[int, list[dict]] = {}
+    for _, rec in records:
+        links = rec.get('links') or {}
+        if rec['kind'] == 'team':
+            for lid in links.get('leagues', []):
+                if ('league', lid) not in imported and lid not in members:
+                    members[lid] = dest.league_members(lid)
+            for lid in links.get('game_leagues', []):
+                if dest.in_game('league', lid) and lid not in members:
+                    members[lid] = dest.league_members(lid)
+        if rec['kind'] == 'player':
+            for t in links.get('teams', []):
+                if ('team', t['team']) not in imported and t['team'] not in rosters:
+                    rosters[t['team']] = dest.team_roster(t['team'])
     con = project.connect()
     columns: dict[str, list[str]] = {}
     try:
@@ -1171,11 +1188,14 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
             if rec['kind'] == 'team':
                 for lid in links.get('leagues', []):
                     if ('league', lid) not in imported:
-                        _join_league(con, dest, lid, new)
+                        _join_league(con, members[lid], lid, new)
+                for lid in links.get('game_leagues', []):  # a package's national team: the game's league of them
+                    if dest.in_game('league', lid):
+                        _join_league(con, members[lid], lid, new)
             if rec['kind'] == 'player':
                 for t in links.get('teams', []):
                     if ('team', t['team']) not in imported:
-                        _join_team(con, dest, t, new)
+                        _join_team(con, rosters[t['team']], t, new)
         check()
         report('save')
         con.commit()
@@ -1301,7 +1321,8 @@ def _clear(con: sqlite3.Connection, kind: str, oid: int) -> None:
         con.execute('DELETE FROM equipment_files WHERE kind = ? AND id = ?', (kind, oid))
 
 
-def _join_league(con, dest: Destination, league_id: int, team_id: int) -> None:
+def _join_league(con, now: list[int], league_id: int, team_id: int) -> None:
+    """now: the league's teams before the import (Destination.league_members)."""
     if con.execute('SELECT 1 FROM league_members_set WHERE league_id = ?', (league_id,)).fetchone():
         if con.execute('SELECT 1 FROM league_members WHERE league_id = ? AND team_id = ?',
                        (league_id, team_id)).fetchone():
@@ -1311,14 +1332,15 @@ def _join_league(con, dest: Destination, league_id: int, team_id: int) -> None:
         con.execute('INSERT INTO league_members (league_id, team_id, ord, hidden) VALUES (?, ?, ?, 0)',
                     (league_id, team_id, last + 1))
     else:
-        teams = [t for t in dest.league_members(league_id) if t != team_id] + [team_id]
+        teams = [t for t in now if t != team_id] + [team_id]
         con.execute('INSERT INTO league_members_set VALUES (?)', (league_id,))
         con.executemany('INSERT OR IGNORE INTO league_members (league_id, team_id, ord, hidden) VALUES (?, ?, ?, 0)',
                         [(league_id, t, i) for i, t in enumerate(teams)])
     _touch(con, 'league', league_id)
 
 
-def _join_team(con, dest: Destination, link: dict, player_id: int) -> None:
+def _join_team(con, now: list[dict], link: dict, player_id: int) -> None:
+    """now: the team's squad before the import (Destination.team_roster)."""
     team_id = link['team']
     row = (link.get('jersey'), link.get('slot') if _int(link.get('slot')) else 29)
     if con.execute('SELECT 1 FROM team_rosters_set WHERE team_id = ?', (team_id,)).fetchone():
@@ -1330,7 +1352,7 @@ def _join_team(con, dest: Destination, link: dict, player_id: int) -> None:
         con.execute('INSERT INTO team_rosters (team_id, player_id, ord, jersey, slot, hidden) VALUES (?, ?, ?, ?, ?, 0)',
                     (team_id, player_id, last + 1, *row))
     else:
-        squad = [r for r in dest.team_roster(team_id) if r['player'] != player_id]
+        squad = [r for r in now if r['player'] != player_id]
         squad.append({'player': player_id, 'jersey': row[0], 'slot': row[1]})
         con.execute('INSERT INTO team_rosters_set VALUES (?)', (team_id,))
         con.executemany('INSERT OR IGNORE INTO team_rosters (team_id, player_id, ord, jersey, slot, hidden) '

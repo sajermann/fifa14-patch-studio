@@ -90,6 +90,9 @@ TABLE_POSITIONS = 64       # leagueteamlinks.currenttableposition has 6 bits (1-
 CREST = 'data/ui/imgassets/crest/l{}.dds'
 PHOTO = 'data/ui/imgassets/heads/p{}.dds'
 HIDDEN_COUNTRY = 0  # a league with country 0 is not listed by the game (Kick-off, tournaments; tests OC1/LC1)
+# the national teams' league: the game takes a team as a national team only in this one (test TF1: in another league,
+# its players' screens took it for their club); the country's own national team is `nations.teamid`
+NATIONAL_LEAGUE = 78
 HIDDEN_LEAGUE = 111  # league the game never lists (country 0): a team hidden in the game is linked only to it
 UNLISTED_NATIONS = (209, 210, 216)  # countries the game never lists (Create Player, Free Agents, Creation Zone)
 LEAGUE_IMAGES = {'logo': 'data/ui/imgassets/league/l{}.dds', 'banner': 'data/ui/imgassets/league512x128/l{}.dds'}
@@ -212,6 +215,11 @@ KIT_CODE_VALUES = {'jerseysleevelengthcode': (0, 1), 'socklengthcode': (0, 1, 2)
 
 DATE_ZERO = datetime.date(1582, 10, 14)  # database dates are days since this day
 SUSPECT_SHARE = 0.20  # a birth date shared by more than this share of the players is a placeholder
+# The year the game counts the players' ages from outside the Career, whatever the calendar's first year
+# (CALSTART_YEAR): Edit teams > Transfers lists only players of 16 or more, so a player born after 1997 is missing
+# there. The build can write the birth dates this many years earlier than today's (birthdate_years) so the game sees
+# today's ages.
+GAME_AGE_YEAR = 2013
 
 
 def to_date(days) -> str | None:
@@ -221,6 +229,21 @@ def to_date(days) -> str | None:
         return (DATE_ZERO + datetime.timedelta(days=int(days))).isoformat()
     except (ValueError, OverflowError):
         return None
+
+
+def birthdate_years(today: datetime.date | None = None) -> int:
+    """How many years the build moves the birth dates back: from the game's year to today's (0 before it)."""
+    return max(0, (today or datetime.date.today()).year - GAME_AGE_YEAR)
+
+
+def years_earlier(days: int, years: int) -> int:
+    """A database date (days since DATE_ZERO) the given years earlier, same day and month (29 Feb -> 28 Feb)."""
+    day = DATE_ZERO + datetime.timedelta(days=int(days))
+    try:
+        day = day.replace(year=day.year - years)
+    except ValueError:
+        day = day.replace(year=day.year - years, day=28)
+    return (day - DATE_ZERO).days
 
 
 def position_name(code) -> str | None:
