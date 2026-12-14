@@ -26,6 +26,10 @@ How the game uses them (validated in game):
          data/sceneassets/hairlod/hairlod_<code>_1_0.rx3 (the hair seen from afar: without it the player is bald
          from afar). Like the eyes: the project's codes come from packages or from the user, no name in the game.
   numberfont, namefont  the fonts of the kits' numbers and names (f14mod.fontitems): worn by the teams' kits.
+  beard  players.facialhairtypecode (the game has 0-7, 0 = none; 8-15 seen working: f14mod.patchlimits) of a player with
+         a generic head -> data/sceneassets/faces/face_0_1_0_<eyebrow>_<sideburns>_<beard color>_<code>_<skin type>_
+         <tone>_textures.rx3: the whole skin with the beard drawn in, one file per combination (f14mod.genericparts).
+         Only packages bring them (hundreds of files each): the user names, hides or deletes them.
 The project keeps any number of each; the patch holds the ones that fit in the codes above (f14mod.patchlimits).
 New files go loose under Game/data/... (new codes work there).
 
@@ -49,19 +53,20 @@ from . import chunk, facefill, fontitems, genericparts, images, patchlimits, rx3
 
 SHOE_DIR, GLOVE_DIR, BALL_DIR = 'data/sceneassets/shoe/', 'data/sceneassets/gkglove/', 'data/sceneassets/ball/'
 MENU_DIR = 'data/ui/artassets/settingsimg/'
-KINDS = ('boot', 'glove', 'ball', 'eyes', 'hair', *fontitems.KINDS)
+KINDS = ('boot', 'glove', 'ball', 'eyes', 'hair', *fontitems.KINDS, 'beard')
 FIELDS = {'boot': ('players', 'shoetypecode'), 'glove': ('players', 'gkglovetypecode'), 'ball': ('teams', 'balltype'),
-          'eyes': ('players', 'eyecolorcode'), 'hair': ('players', 'hairtypecode')}
+          'eyes': ('players', 'eyecolorcode'), 'hair': ('players', 'hairtypecode'),
+          'beard': ('players', 'facialhairtypecode')}
 # the project's codes (what the game's database fields hold, and so the patch: patchlimits)
-CODES = {**{kind: range(1, patchlimits.PROJECT_MAX + 1) for kind in (*patchlimits.GEAR, 'eyes', 'hair')},
+CODES = {**{kind: range(1, patchlimits.PROJECT_MAX + 1) for kind in (*patchlimits.GEAR, 'eyes', 'hair', 'beard')},
          **{kind: range(0, patchlimits.PROJECT_MAX + 1) for kind in fontitems.KINDS}}  # the kit fonts too
-NO_MESH = ('glove', 'eyes', *fontitems.KINDS)  # kinds the user gives only a texture (every glove wears the game's one glove mesh)
+NO_MESH = ('glove', 'eyes', *fontitems.KINDS, 'beard')  # kinds the user gives only a texture (every glove wears the game's one glove mesh)
 FILE_NAME = {'boot': re.compile(r'shoe_(\d+)\.rx3$'), 'glove': re.compile(r'gkglove_(\d+)\.rx3$'),
              'ball': re.compile(r'ball_(\d+)\.rx3$')}
 DIRS = {'boot': SHOE_DIR, 'glove': GLOVE_DIR, 'ball': BALL_DIR}
 TEXTURES = {'boot': ('shoe_cm', 'shoe_nm', 'shoe_coeff'), 'glove': ('gkglove_cm', 'gkglove_nm', 'gkglove_coeff'),
             'ball': ('ball_cm', 'ball_nm'), 'eyes': (),  # eyes: one texture named after its code (eyes_<code>_cm)
-            'hair': ('hair_cm', 'hair_coeff')}
+            'hair': ('hair_cm', 'hair_coeff'), 'beard': ()}
 HAIR_FILES = ('mesh', 'texture', 'lod')  # a hair's files (the lod is optional: bald from afar without it)
 NAME_STRING = {'boot': 'CreatePlayerBoot_{}', 'glove': 'GkGlovePattern_{}', 'ball': 'BallName_{}'}
 # the other spellings of a glove's name in the game's texts (the same list, written by other tools)
@@ -124,8 +129,9 @@ def game_codes(files, kind: str) -> list[int]:
     """The codes the game has a mesh for (boots: also a texture file of design 0; eyes: their texture)."""
     if kind == 'eyes':  # the game's own: only codes its database field holds (a patch keeps faces' eyes there too)
         return [c for c in facefill.eyes_codes(files) if c in patchlimits.LIMITS['eyes'].patch_codes()]
-    if kind == 'hair':  # model and texture (the lod may be missing); only codes its database field holds
-        return sorted(c for c in genericparts.game_codes(files, 'hair') if c in patchlimits.LIMITS['hair'].patch_codes())
+    if kind in ('hair', 'beard'):  # hair: model and texture (the lod may be missing); beard: any of its skins (0 = none
+        # is no item); only codes its database field holds
+        return sorted(c for c in genericparts.game_codes(files, kind) if c in patchlimits.LIMITS[kind].patch_codes())
     if kind in fontitems.KINDS:
         return sorted(c for c in fontitems.game_fonts(files, kind) if c in patchlimits.LIMITS[kind].patch_codes())
     found = set()
@@ -145,6 +151,8 @@ def file_codes(files, kind: str) -> set[int]:
         return set(facefill.eyes_codes(files))
     if kind == 'hair':
         return set(genericparts.game_codes(files, 'hair')) | set(facefill.hairlod_codes(files))
+    if kind == 'beard':
+        return set(genericparts.game_codes(files, 'beard'))
     return set(game_codes(files, kind))
 
 

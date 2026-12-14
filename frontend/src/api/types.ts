@@ -356,6 +356,8 @@ export interface StadiumDetail extends StadiumInfo, EditForm, Dated {
   own_scene: boolean
   /** the menu pictures (variants) the user replaced, on any stadium */
   own_pictures: number[]
+  /** the user gave the stadium a dressing (the picture of its "tournament" part) */
+  own_dressing: boolean
   /** the game stadium the files of the stadium's folder were made for (its data fit them), or null */
   folder_stadium: number | null
   folder_stadium_name: string | null
@@ -882,7 +884,7 @@ export interface AdboardBody {
 }
 
 /** Boots, goalkeeper gloves and balls (f14mod.equipment). */
-export type EquipmentKind = 'boot' | 'glove' | 'ball' | 'eyes' | 'hair' | 'numberfont' | 'namefont'
+export type EquipmentKind = 'boot' | 'glove' | 'ball' | 'eyes' | 'hair' | 'numberfont' | 'namefont' | 'beard'
 
 /** A boot, glove or ball: one the user created (is_new, its own code) or one of the game's (edited = a new name, files
  * or picture). Players wear one (their boot and glove), teams play with one (their ball). */
@@ -918,6 +920,9 @@ export interface Equipment extends EditForm, Dated {
   substitute?: number | null
   /** a hair without its hair seen from afar (the player is bald from afar) */
   lod_missing?: boolean
+  /** a beard: how many skins it has (one file per eyebrow, sideburns, beard color, skin type and tone); null = another
+   * kind */
+  skins?: number | null
   /** A number font: its color codes (each one is a file, the digits painted in that color); null = another kind. */
   colors: FontColor[] | null
 }
@@ -1019,7 +1024,7 @@ export interface ShareNode {
  * (the same picture), 'same' = one the project keeps (`to`), 'new' = comes in as new eyes under `to`, 'full' = no
  * code left, the game's closest (`to`). */
 export interface GenericOutcome {
-  part: 'eyes' | 'hair'
+  part: 'eyes' | 'hair' | 'beard'
   how: 'game' | 'same' | 'new' | 'full'
   code: number
   to: number

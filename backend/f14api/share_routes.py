@@ -41,6 +41,7 @@ MAX_TEAM_ID = fifa14.MAX_TEAM_ID  # the highest team id the game takes
 PICTURE_SLOTS = {'country': ('flag',), 'league': ('logo',), 'team': ('crest',), 'player': ('photo',),
                  'adboard': ('board',), 'boot': ('thumbnail',), 'glove': ('thumbnail',), 'ball': ('thumbnail',),
                  'eyes': ('thumbnail',), 'hair': ('thumbnail',), 'numberfont': ('thumbnail',), 'namefont': ('thumbnail',),
+                 'beard': ('thumbnail',),
                  'stadium': ('menu_0', 'menu_1', 'menu_3', 'menu_4')}
 
 _staged: dict[str, dict] = {}
@@ -355,7 +356,7 @@ def _part_defaults(con) -> dict[str, int]:
     limit (f14api.limits). The hair has none: the game's closest one (share.apply)."""
     if game.state != 'ready':
         return {}
-    kinds = ('eyes', fontitems.NAME)
+    kinds = ('eyes', 'beard', fontitems.NAME)
     found, _ = limits.fits(con, lang(), game.files(), project(), kinds)
     return {k: found[k].substitute for k in kinds if found[k].substitute is not None}
 

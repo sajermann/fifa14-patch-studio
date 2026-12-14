@@ -582,13 +582,16 @@ def game_face_thumb(pid: int):
 # ---- options of the look codes, thumbnails --------------------------------------------------------------------
 
 _options_cache: dict[tuple, dict] = {}  # (game token, the project's generic parts) -> options
-_faces_cache: dict[str, list] = {}
+_faces_cache: dict[tuple, list] = {}
 
 
 def _generic_faces() -> list[tuple[int, ...]]:
-    if game.token not in _faces_cache:
-        _faces_cache[game.token] = preview.generic_faces(game.files())
-    return _faces_cache[game.token]
+    """The generic face textures of the game and of the project's beards (f14mod.genericparts)."""
+    key = (game.token, project().generic_stamp())
+    if key not in _faces_cache:
+        _faces_cache.clear()
+        _faces_cache[key] = preview.generic_faces(_files())
+    return _faces_cache[key]
 
 
 def _file_codes(folder: str, pattern: str) -> list[int]:
@@ -601,7 +604,7 @@ _overlays_lock = threading.Lock()
 
 
 def _files():
-    """The game's files with the generic eyes and hair the project keeps (f14mod.genericparts): what the look screen
+    """The game's files with the generic eyes, hair and beards the project keeps (f14mod.genericparts): what the look screen
     and the preview see. The same object while neither changes (the preview's caches key on it)."""
     base, stamp = game.files(), project().generic_stamp()
     key = (id(base), stamp)
@@ -653,6 +656,8 @@ def player_options():
         game_field = patchlimits.LIMITS['hair'].patch_codes()
         own = set(project().created('hair'))
         codes['hairtypecode'] = [0, *(c for c in hairs if c in game_field or c in own)]
+    # the beards: the game's and the project's (f14mod.patchlimits fits them; the faces below drop a code without files)
+    codes['facialhairtypecode'] = sorted({*codes.get('facialhairtypecode', []), *project().created('beard')})
     for field, values in fifa14.KIT_CODE_VALUES.items():
         codes[field] = list(values)
     for spec in fields.PLAYER:  # what the database can store (the game has hair files it cannot point to)

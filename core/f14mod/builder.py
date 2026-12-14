@@ -29,7 +29,7 @@ import re
 
 from PIL import Image
 
-from . import (adboards, bh, buildcache, compdata, crowd, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
+from . import (adboards, bh, buildcache, compdata, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
                interface, menus, patchlimits, rendercdb, rx3, stadium_files, t3db, teamkits,
                tournament_files, tournaments, workers)
 from .big import BigArchive, normalize, rebuild
@@ -318,6 +318,7 @@ def apply_database(db: Database, project: Project) -> dict:
     changed: dict[str, int] = {}
     skipped: list[str] = []
     names_table = None
+    created_players = set(project.created('player'))
     for kind, (table_name, id_column) in ID_COLUMNS.items():
         saved = project.all_fields(kind)
         if not saved:
@@ -340,8 +341,13 @@ def apply_database(db: Database, project: Project) -> dict:
                     continue
                 table.set(row, column, value)
             if kind == 'player':
+                names = {field: values.get(field) for field in fields.NAME_FIELDS}
+                if not names['name.jersey'] and oid in created_players:
+                    # a created player's row has no names of its own (add_created_players): the shirt shows his
+                    # common name, else his last name, as the game's players have it
+                    names['name.jersey'] = names['name.common'] or names['name.last'] or names['name.first']
                 for field, column in fields.NAME_FIELDS.items():
-                    text = values.get(field)
+                    text = names[field]
                     if text:
                         if names_table is None:
                             names_table = PlayerNameTable(db.table('playernames'))
@@ -1137,7 +1143,8 @@ def add_created_players(db: Database, project: Project) -> int:
             raise BuildError('player_id_taken', str(pid))
         template = sources.get(pid) or fifa14.MODEL_PLAYER
         model = by_id.get(template) or by_id.get(fifa14.MODEL_PLAYER) or players.records[0]
-        by_id[pid] = _clone(players, model, playerid=pid)
+        # never the names of the row it starts from (the model player's, or the copied player's): only his own
+        by_id[pid] = _clone(players, model, playerid=pid, **{c: 0 for c in fields.NAME_FIELDS.values()})
         if pid in blank:
             for column, value in neutral.items():
                 players.set(by_id[pid], column, value)
@@ -1478,6 +1485,48 @@ def write_adboards(files: GameFiles, project: Project, builder: 'PatchBuilder') 
     return {'boards': len(own), 'game_boards': len(edited_game), 'teams': len(teams), 'leagues': len(leagues)}
 
 
+def write_dressings(files: GameFiles, project: Project, builder: 'PatchBuilder') -> dict | None:
+    """The stadium dressings (f14mod.dressing): the fallbacks in the stadium script (after the boards, which may have
+    written it already), the transparent dressing and the dressing of every stadium with a picture of the user's. Only
+    when the patch brings stadiums (created ones, or a game stadium with another 3D: models made for other patches use
+    the dressing part where the game's stadiums do not) or a dressing. A script without the game's dressing path is
+    left alone, unless a stadium has a dressing to show."""
+    stadiums = sorted(project.with_picture('stadium', dressing.SLOT))
+    if not stadiums and not project.created('stadium') and not project.with_stadium_scene():
+        return None
+    current = builder.entries.get(normalize(dressing.SCRIPT)) or files.read(dressing.SCRIPT)
+    if current is None:
+        if stadiums:
+            raise BuildError('dressing_script', dressing.SCRIPT)
+        return None
+    try:
+        changed = dressing.script(current)
+    except dressing.DressingError as e:
+        if stadiums:
+            raise BuildError('dressing_script', str(e)) from e
+        return None
+    try:
+        model = dressing.model_file(files)
+    except (FileNotFoundError, ValueError) as e:
+        raise BuildError('dressing_model', str(e)) from e
+    builder.put(dressing.SCRIPT, changed)
+    builder.put(dressing.NONE_FILE, dressing.none_file(model))
+    for sid in stadiums:
+        found = project.picture('stadium', sid, dressing.SLOT)
+        if found is None:
+            continue
+        png = found[0]
+        path = dressing.FILE.format(sid)
+        builder.later('stadium', builder.name('stadium', sid, project),
+                      builder.key('dressing', ('dressing', 'teamkits'), path, png, model),
+                      functools.partial(_dressing_files, model, path, png))
+    return {'stadiums': len(stadiums)}
+
+
+def _dressing_files(model: bytes, path: str, png: bytes) -> dict[str, bytes]:
+    return {path: dressing.dressing_file(model, png)}
+
+
 def write_menus(files: GameFiles, project: Project, builder: 'PatchBuilder') -> dict | None:
     """The game's menus (f14mod.menus): the layout with the user's changes and the pictures of its items. Their names
     go with the language texts (language_edits). What was written, or None."""
@@ -1758,7 +1807,7 @@ def write_equipment_rows(db: Database, project: Project) -> dict:
 
 
 def write_generic(project: Project, builder: 'PatchBuilder') -> int:
-    """The project's generic eyes and hair (items of their kinds, project.GENERIC_ITEMS: new codes and the game's given
+    """The project's generic eyes, hair and beards (items of their kinds, project.GENERIC_ITEMS: new codes and the game's given
     new files; f14mod.genericparts), at the game's generic paths (a patch of the source game adds them the same way);
     how many files."""
     found = genericparts.game_paths(project.generic_files())
@@ -1886,9 +1935,9 @@ def limit_fits(files: GameFiles, project: Project, uses: dict[str, dict[int, int
                 if isinstance(code, int):
                     counted[code] = counted.get(code, 0) + 1
         items = visible.created(name)  # (without the ones still missing a file)
-        if name in GENERIC_ITEMS:
-            kept = visible.generic_files((name,)).get(name) or {}
-            items = [c for c in items if c in kept]
+        if name in GENERIC_ITEMS:  # the ones with their files (by name: a beard is hundreds of files, never read here)
+            kept = project.equipment_names(name)
+            items = [c for c in items if kept.get(c)]
         game = equipment.game_codes(files, name)
         nearest = _nearest(files, project, name, game) if limit.nearest else None
         out[name] = patchlimits.fit(limit, game, items, counted, project.created(name), nearest)
@@ -2019,6 +2068,7 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         database = write_database(files, project, builder, part, birthdate_years)
         part('adboards')
         boards = write_adboards(files, project, builder)
+        dressings = write_dressings(files, project, builder)
         part('equipment')
         gear = write_equipment(files, project, builder)
         generic = write_generic(project, builder)
@@ -2076,6 +2126,8 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
     summary['pictures'] = pictures
     if boards:
         summary['adboards'] = boards
+    if dressings and dressings['stadiums']:
+        summary['dressings'] = dressings
     if gear:
         summary['equipment'] = gear
     if generic:

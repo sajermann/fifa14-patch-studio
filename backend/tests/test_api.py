@@ -782,6 +782,11 @@ def test_stadiums_list_detail_save_and_team_stadium(client):
     assert renamed['name'] == 'A01 Ground'
     row = next(s for s in client.get('/api/stadiums').json()['items'] if s['id'] == 3)
     assert (row['name'], row['language_name']) == ('A01 Ground', 'A01 Arena')
+    # the search finds a name of any language, not only the shown one
+    client.put('/api/stadiums/3', json={'names': {'full': {'*': 'A01 Arena', 'por_br': 'B02 Estadio'}},
+                                            'fields': {'name': 'A01 Ground', 'capacity': 50000}})
+    found = client.get('/api/stadiums', params={'q': 'b02 estadio'}).json()['items']
+    assert [s['id'] for s in found] == [3] and 'all_names' not in found[0]
     assert client.put('/api/stadiums/3', json={'fields': {'timeofday1': 2}}).status_code == 400
     assert client.get('/api/stadiums', params={'origin': 'project'}).json()['items'][0]['capacity'] == 50000
     # a team moved to the stadium: listed there, and the team's stadium tab shows it

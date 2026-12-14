@@ -1,4 +1,4 @@
-"""Boots, goalkeeper gloves, balls, generic eyes, generic hair and kit fonts (f14mod.equipment, f14mod.fontitems): the
+"""Boots, goalkeeper gloves, balls, generic eyes, generic hair, generic beards and kit fonts (f14mod.equipment, f14mod.fontitems): the
 game's own (edit name, files, picture; restore) and the user's (create, save, files, picture, hide, delete), and who
 wears or plays with each. A player wears one through his fields shoetypecode / gkglovetypecode / eyecolorcode /
 hairtypecode (eyes and hair: only a player with a generic head), a team plays with one through balltype (saved with the
@@ -14,7 +14,8 @@ from typing import Optional
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from f14mod import appearance_thumbs, builder, equipment, fontitems, gltf, images, patchlimits, rx3, rx3mesh, t3db
+from f14mod import (appearance_thumbs, builder, equipment, fontitems, genericparts, gltf, images, patchlimits, rx3,
+                    rx3mesh, t3db)
 from f14mod.project import EQUIPMENT_KINDS, EQUIPMENT_NEEDS, EQUIPMENT_PICTURE, equipment_missing
 
 from . import kit_prints, limits, queries
@@ -23,6 +24,8 @@ from .main import ApiError, app, db, game, lang, number_inks, number_missing, ow
 NAME_MAX = 60
 TEXT_MAX = 200
 THUMB_WIDTH = 256
+BEARD = 'beard'
+BEARD_COLOR = 1  # the beard color (facialhaircolorcode) its picture is drawn in: a dark one
 _thumbs: dict[tuple, bytes] = {}  # (kind, code, version) -> PNG (drawn pictures take ~0.5 s)
 _thumbs_lock = threading.Lock()
 
@@ -120,7 +123,10 @@ def _detail(kind: str, code: int, wearers: Optional[list[dict]] = None,
         'credits': saved.get('credits') or '', 'credits_url': saved.get('credits_url'),
         'hidden': created and code in p.hidden(kind),
         'edited': not created and bool(saved or files or own_picture),
-        'files': sorted(files), 'needs': list(needs), 'complete': (not created) or not equipment_missing(kind, files),
+        # a beard: hundreds of files (one skin per combination), only counted (`skins`)
+        'files': [] if kind == BEARD else sorted(files), 'needs': list(needs),
+        'complete': (not created) or not equipment_missing(kind, files),
+        'skins': len(files) if kind == BEARD else None,
         # a hair without its hair seen from afar (sent, or the game's of its code): the player is bald from afar
         'lod_missing': kind == 'hair' and 'lod' not in files and (created or not game.files().exists(
             equipment.lod_path(code))),
@@ -231,6 +237,8 @@ def create_equipment(kind: str, body: EquipmentBody):
     """A new item with the first free code of the project (any number of them: only the patch is limited): blank (just its name: out of the patch until it gets its
     files) or a copy of an item (a created one: its files, picture and credits; one of the game's: its files)."""
     _kind(kind)
+    if kind == BEARD:  # only packages bring beards (hundreds of files each)
+        raise ApiError(400, 'beard_import_only')
     p = project()
     if body.copy_of is not None and not _exists(kind, body.copy_of):
         raise ApiError(404, 'not_found')
@@ -310,6 +318,8 @@ def set_equipment_files(kind: str, code: int, body: FilesBody):
         raise ApiError(404, 'not_found')
     if kind in fontitems.KINDS:
         return _set_font_files(kind, code, body)
+    if kind == BEARD:
+        raise ApiError(400, 'beard_import_only')
     out: dict[str, Optional[bytes]] = {n: None for n in body.remove if n in equipment.HAIR_FILES}
     try:
         if body.mesh is not None:
@@ -407,6 +417,17 @@ def _drawn(kind: str, code: int) -> bytes:
         img = fontitems.thumbnail(kind, data, THUMB_WIDTH) if data else None
         buf = io.BytesIO()
         (img or equipment.placeholder(THUMB_WIDTH)).save(buf, 'PNG')
+        return buf.getvalue()
+    if kind == BEARD:  # the model head with it (as the player's Look tab draws the game's beards)
+        own = project().equipment_files(kind, code)
+        files = genericparts.Overlay(game.files(), genericparts.game_paths({BEARD: {code: own}}) if own else {},
+                                     f'beard:{code}')
+        try:
+            img = appearance_thumbs.thumbnail(files, 'facialhairtypecode', code, BEARD_COLOR)
+        except Exception:  # noqa: BLE001 (a file the drawing cannot read: the plain picture)
+            img = equipment.placeholder(THUMB_WIDTH)
+        buf = io.BytesIO()
+        img.save(buf, 'PNG')
         return buf.getvalue()
     own = project().equipment_files(kind, code)
     files = game.files()
@@ -527,7 +548,7 @@ def set_equipment_hidden(kind: str, code: int, body: HiddenBody):
 
 def _preview_files(kind: str, code: int) -> tuple[bytes | None, bytes | None]:
     """(mesh, textures) the item is drawn from: the project's files, else the game's."""
-    if kind in fontitems.KINDS:  # their preview is sample.png
+    if kind in fontitems.KINDS or kind == BEARD:  # their preview is sample.png / picture.png
         return None, None
     own = project().equipment_files(kind, code)
     files = game.files()

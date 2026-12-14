@@ -40,10 +40,11 @@ export function issueLink(t: TFunction, issue: ProjectIssue) {
     ball: 'issues.linkBall',
     eyes: 'issues.linkEyes',
     hair: 'issues.linkHair',
+    beard: 'issues.linkBeard',
     numberfont: 'issues.linkNumberFont',
     namefont: 'issues.linkNameFont',
   }[issue.kind] as MessageKey
-  const own: Record<string, string> = { eyes: 'eyes', hair: 'hair', numberfont: 'fonts/number', namefont: 'fonts/name' }
+  const own: Record<string, string> = { eyes: 'eyes', hair: 'hair', beard: 'beards', numberfont: 'fonts/number', namefont: 'fonts/name' }
   const page = own[issue.kind] ?? `${issue.kind}s`
   return { label: t(label, { name }), to: `/${page}/${issue.id}` }
 }

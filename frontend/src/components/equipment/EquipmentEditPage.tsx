@@ -29,6 +29,7 @@ import {
   isFont,
   KINDS,
   OverLimitBadge,
+  IMPORT_ONLY,
   TEXTURE_ONLY,
   useEquipmentName,
   useEquipmentWarnings,
@@ -60,6 +61,8 @@ import { useToken } from "@/state/queries";
 import { ExportButton } from "@/components/common/ShareExport";
 import { MODEL_LOOK } from "@/components/team/KitPreview";
 
+// the beard is drawn in this beard color (a dark one, as its picture: backend equipment_routes.BEARD_COLOR)
+const BEARD_COLOR = 1;
 // the hair is seen on the generic player of the kit preview (three.js only loads on that page)
 const KitPreview = lazy(() => import("@/components/team/KitPreview"));
 const NO_KIT = {
@@ -333,7 +336,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
         <div className="flex flex-col items-end justify-between">
           <div className="flex flex-wrap gap-2">
             <EditActions edited={!isNew && data.edited} entity={entity} />
-            {kind !== "eyes" && kind !== "hair" && !isFont(kind) && (
+            {kind !== "eyes" && kind !== "hair" && kind !== "beard" && !isFont(kind) && (
               <ExportButton kind={kind} id={code} dirty={entity.dirty} />
             )}
             {isNew && (
@@ -414,6 +417,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
               {(kind === "glove" ||
                 kind === "eyes" ||
                 kind === "hair" ||
+                kind === "beard" ||
                 isFont(kind)) && (
                 <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
                   <Info className="mt-0.5 size-3.5 shrink-0" />
@@ -425,6 +429,8 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                           ? "eyes.onlyGenericHeadsRule"
                           : kind === "hair"
                             ? "hair.onlyGenericHeadsRule"
+                            : kind === "beard"
+                              ? "beards.onlyGenericHeadsRule"
                             : kind === "numberfont"
                               ? "numberfonts.colorRule"
                               : "namefonts.colorRule",
@@ -435,77 +441,89 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
             </div>
           </Section>
 
-          <Section
-            className="shrink-0"
-            title={k("files")}
-            description={
-              isNew ? k("filesDescription") : k("filesOriginalDescription")
-            }
-          >
-            <div className="grid gap-4">
-              {fileKinds.map((file) => (
-                <FileField
-                  key={file}
-                  label={k(file)}
-                  hint={k(`${file}Hint`)}
-                  has={has(file)}
-                  pending={!!pending[file]}
-                  fallback={isNew ? undefined : k("gameFile")}
-                  onPick={pickFile(file)}
-                  accept={file === "font" ? ".ttf,.otf" : undefined}
-                />
-              ))}
-              {kind === "numberfont" && (
-                <FontColorFiles
-                  item={data}
-                  pending={pending.colors}
-                  removed={pending.remove}
-                  onChange={(colors, remove) =>
-                    setPending((p) => ({ ...p, colors, remove }))
-                  }
-                />
-              )}
-              {!isNew && sent && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="w-fit"
-                  onClick={() =>
-                    setPending((p) => ({
-                      ...p,
-                      mesh: undefined,
-                      texture: undefined,
-                      lod: undefined,
-                      font: undefined,
-                      colors: {},
-                      remove: [...data.files],
-                    }))
-                  }
-                >
-                  <RotateCcw />{" "}
-                  {TEXTURE_ONLY.includes(kind) || kind === "namefont"
-                    ? k("gameFileBack")
-                    : k("gameFilesBack")}
-                </Button>
-              )}
-              {missing && (
-                <p className="text-sm text-amber-600 dark:text-amber-400">
-                  {t("equipment.missingFilesWarning")}
-                </p>
-              )}
-              {lodMissing && !missing && (
-                <p className="flex items-start gap-1.5 text-sm text-amber-600 dark:text-amber-400">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                  <span>{t("hair.lodMissingWarning")}</span>
-                </p>
-              )}
-              {filesPending && (
-                <p className="text-xs text-amber-600 dark:text-amber-400">
-                  {t("equipment.filesPending")}
-                </p>
-              )}
-            </div>
-          </Section>
+          {IMPORT_ONLY.includes(kind) ? (
+            <Section
+              className="shrink-0"
+              title={k("files")}
+              description={k("filesDescription")}
+            >
+              <p className="text-sm">
+                {data.skins ? k("skins", { count: data.skins }) : k("filesOriginalDescription")}
+              </p>
+            </Section>
+          ) : (
+            <Section
+              className="shrink-0"
+              title={k("files")}
+              description={
+                isNew ? k("filesDescription") : k("filesOriginalDescription")
+              }
+            >
+              <div className="grid gap-4">
+                {fileKinds.map((file) => (
+                  <FileField
+                    key={file}
+                    label={k(file)}
+                    hint={k(`${file}Hint`)}
+                    has={has(file)}
+                    pending={!!pending[file]}
+                    fallback={isNew ? undefined : k("gameFile")}
+                    onPick={pickFile(file)}
+                    accept={file === "font" ? ".ttf,.otf" : undefined}
+                  />
+                ))}
+                {kind === "numberfont" && (
+                  <FontColorFiles
+                    item={data}
+                    pending={pending.colors}
+                    removed={pending.remove}
+                    onChange={(colors, remove) =>
+                      setPending((p) => ({ ...p, colors, remove }))
+                    }
+                  />
+                )}
+                {!isNew && sent && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="w-fit"
+                    onClick={() =>
+                      setPending((p) => ({
+                        ...p,
+                        mesh: undefined,
+                        texture: undefined,
+                        lod: undefined,
+                        font: undefined,
+                        colors: {},
+                        remove: [...data.files],
+                      }))
+                    }
+                  >
+                    <RotateCcw />{" "}
+                    {TEXTURE_ONLY.includes(kind) || kind === "namefont"
+                      ? k("gameFileBack")
+                      : k("gameFilesBack")}
+                  </Button>
+                )}
+                {missing && (
+                  <p className="text-sm text-amber-600 dark:text-amber-400">
+                    {t("equipment.missingFilesWarning")}
+                  </p>
+                )}
+                {lodMissing && !missing && (
+                  <p className="flex items-start gap-1.5 text-sm text-amber-600 dark:text-amber-400">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                    <span>{t("hair.lodMissingWarning")}</span>
+                  </p>
+                )}
+                {filesPending && (
+                  <p className="text-xs text-amber-600 dark:text-amber-400">
+                    {t("equipment.filesPending")}
+                  </p>
+                )}
+              </div>
+            </Section>
+          )}
 
           <Section
             scroll
@@ -682,6 +700,14 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                     />
                   </Suspense>
                 )
+              ) : kind === "beard" ? (
+                <Suspense fallback={null}>
+                  <KitPreview
+                    kit={NO_KIT}
+                    look={{ ...MODEL_LOOK, face: `0_0_${BEARD_COLOR}_${code}_0_4` }}
+                    initialView="face"
+                  />
+                </Suspense>
               ) : kind === "eyes" ? (
                 <TexturePreview
                   kind={kind}

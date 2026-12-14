@@ -8,7 +8,7 @@ from typing import Optional
 
 from pydantic import BaseModel
 
-from f14mod import fields, fifa14, images, stadium_files
+from f14mod import dressing, fields, fifa14, images, stadium_files
 from f14mod.project import MAX_STADIUM_ID
 
 from . import queries
@@ -175,6 +175,36 @@ def remove_stadium_picture(sid: int, variant: int):
     _picture_variant(sid, variant)
     project().set_picture('stadium', sid, stadium_files.picture_slot(variant), None)
     return _detail(sid)
+
+
+@app.put('/api/stadiums/{sid}/dressing')
+def set_stadium_dressing(sid: int, body: PictureBody):
+    """The picture of the stadium's "tournament" part (f14mod.dressing), shown in the matches whose competition has
+    no dressing of the game's."""
+    _stadium(sid)
+    try:
+        png = images.normalize_picture(base64.b64decode(body.data, validate=True))
+    except (images.PictureError, binascii.Error) as e:
+        raise ApiError(400, 'bad_picture', str(e))
+    project().set_picture('stadium', sid, dressing.SLOT, png)
+    return _detail(sid)
+
+
+@app.delete('/api/stadiums/{sid}/dressing')
+def remove_stadium_dressing(sid: int):
+    """No dressing of the user's: the part shows nothing in those matches."""
+    _stadium(sid)
+    project().set_picture('stadium', sid, dressing.SLOT, None)
+    return _detail(sid)
+
+
+@app.get('/api/image/stadium-dressing/{sid}')
+def stadium_dressing_image(sid: int, size: Optional[int] = None):
+    """The stadium's dressing the user gave it."""
+    own = project().picture('stadium', sid, dressing.SLOT)
+    if own is None:
+        raise ApiError(404, 'not_found')
+    return _png_response(images.decode_png(own[0]), size)
 
 
 def own_image(sid: int, variant: int, size: Optional[int]):

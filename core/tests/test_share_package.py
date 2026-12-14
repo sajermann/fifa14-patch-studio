@@ -205,6 +205,26 @@ def test_a_package_stadium_brings_its_lights(tmp_path):
                                           'data/sceneassets/volumefx/volumefx_#_1.rx3', 'lighting.json']
 
 
+
+def test_a_package_stadium_brings_its_dressing(tmp_path):
+    """The stadium's own dressing, else the one of its home team's league; the others stay out."""
+    path = _package(tmp_path)
+
+    def add(manifest, files, own):
+        dressings = [{'tournament': 99, 'image': 'stadiums/1/dressings/99.png'},
+                     {'tournament': 7, 'image': 'stadiums/1/dressings/7.png'}]
+        if own:
+            dressings.append({'tournament': None, 'image': 'stadiums/1/dressings/0.png'})
+        files.update({d['image']: d['image'].encode() for d in dressings})
+        manifest['stadiums'] = [{'source_id': 1, 'names': {'full': 'S01'}, 'home_team_id': None, 'team_ids': [1043],
+                                 'dressings': dressings, 'raw': {'stadiums': [{'stadiumid': 1}]}}]
+    for own, wanted in ((False, 'stadiums/1/dressings/7.png'), (True, 'stadiums/1/dressings/0.png')):
+        _rewrite(path, lambda m, f, own=own: add(m, f, own))
+        bundle = share.read(path)
+        picture = bundle.by_key()['stadium:1']['pictures']['dressing']
+        assert picture == wanted  # the package's file, read when it goes into the project
+
+
 def _rewrite(path, change):
     with zipfile.ZipFile(path) as z:
         manifest = json.loads(z.read('package.json'))
@@ -336,10 +356,12 @@ def test_a_formation_the_game_has_is_found_by_its_positions_another_is_kept_whol
 
 
 class _GameGenerics:
-    """The game's generic eyes 1-7 and hairs 1-122 (as the clean game): only names, no real pictures."""
+    """The game's generic eyes 1-7, hairs 1-122 and beards 0-7 (as the clean game; one skin of each beard): only
+    names, no real pictures."""
 
     def __init__(self):
         self.paths = {f'data/sceneassets/heads/eyes_{c}_1_textures.rx3' for c in range(1, 8)}
+        self.paths |= {f'data/sceneassets/faces/face_0_1_0_0_0_0_{c}_0_4_textures.rx3' for c in range(8)}
         for c in range(1, 123):
             self.paths |= {f'data/sceneassets/hair/hair_{c}_1_0.rx3', f'data/sceneassets/hair/hair_{c}_1_textures.rx3'}
 
@@ -408,6 +430,38 @@ def test_generic_parts_a_patch_added_are_known_by_their_files_not_by_their_codes
     assert player['hairtypecode'] == 124 and set(dst.generic_files()['hair']) == {123, 124}
     assert player['eyecolorcode'] == 9 and set(dst.generic_files()['eyes']) == {8, 9}
     assert ('eyes', 8, 9, 'new') in {(n['part'], n['from'], n['to'], n['how']) for n in notes}
+
+
+def _patch_beard(skin: bytes):
+    """Player 9002 with a generic head and beard 9, which a patch of the source added (two skins of it)."""
+    def change(manifest, files):
+        manifest['players'][1]['raw']['players'][0].update(headclasscode=1, headtypecode=5, facialhairtypecode=9)
+        manifest['generic_parts'] = {'beard': {'9': {'files': {'0_0_0_0_4': 'game/b9a', '2_0_3_1_8': 'game/b9b'}}}}
+        files.update({'game/b9a': skin, 'game/b9b': skin + b' 2'})
+    return change
+
+
+def test_a_beard_a_patch_added_comes_in_as_an_item_of_its_own(tmp_path):
+    dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
+    first = os.path.join(tmp_path, 'a')
+    os.makedirs(first)
+    path = _package(first)
+    _rewrite(path, _patch_beard(b'BEARD P01'))
+    player = _import_into(dst, path)
+    assert player['facialhairtypecode'] == 9  # the game lacks beard 9: the project keeps it under its own code
+    assert dst.created('beard') == [9]  # an item of the screen Beards
+    assert dst.equipment_files('beard', 9) == {'0_0_0_0_4': b'BEARD P01', '2_0_3_1_8': b'BEARD P01 2'}
+    # the same files again: the same beard; other files under the same code: the next free code
+    again = os.path.join(tmp_path, 'b')
+    os.makedirs(again)
+    path = _package(again)
+    _rewrite(path, _patch_beard(b'BEARD P01'))
+    assert _import_into(dst, path)['facialhairtypecode'] == 9 and dst.created('beard') == [9]
+    other = os.path.join(tmp_path, 'c')
+    os.makedirs(other)
+    path = _package(other)
+    _rewrite(path, _patch_beard(b'BEARD P02'))
+    assert _import_into(dst, path)['facialhairtypecode'] == 8 and dst.created('beard') == [8, 9]  # (the game has 0-7)
 
 
 def _game_codes_change(eyes: bytes, hair: bytes | None = None):

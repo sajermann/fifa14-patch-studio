@@ -8,6 +8,7 @@ import {
   Hash,
   LoaderCircle,
   Scissors,
+  Smile,
   Upload,
   Volleyball,
 } from "lucide-react";
@@ -39,7 +40,8 @@ export const KINDS: Record<
       | "eyes"
       | "hair"
       | "numberfonts"
-      | "namefonts";
+      | "namefonts"
+      | "beards";
     nav: MessageKey;
     path: string;
     item?: string;
@@ -82,6 +84,13 @@ export const KINDS: Record<
     icon: Scissors,
     thumb: "size-8",
   },
+  beard: {
+    t: "beards",
+    nav: "nav.beards",
+    path: "/beards",
+    icon: Smile,
+    thumb: "size-8",
+  },
   numberfont: {
     t: "numberfonts",
     nav: "nav.fonts",
@@ -104,6 +113,10 @@ export const KINDS: Record<
 export type FontKind = "numberfont" | "namefont";
 export const isFont = (kind: EquipmentKind): kind is FontKind =>
   kind === "numberfont" || kind === "namefont";
+
+/** Kinds only an import brings (a beard is hundreds of skins, one per eyebrow, sideburns, beard color, skin type and
+ * tone): no new item and no files on their screens. */
+export const IMPORT_ONLY: EquipmentKind[] = ["beard"];
 
 /** Kinds the user gives only a texture (a glove wears the game's one glove mesh; the eyes have no model). */
 export const TEXTURE_ONLY: EquipmentKind[] = ["glove", "eyes"];

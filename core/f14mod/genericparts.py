@@ -1,9 +1,15 @@
-"""Generic eyes and hair a package brings that the game does not have (a patch of the source added its own codes).
+"""Generic eyes, hair and beards a package brings that the game does not have (a patch of the source added its own
+codes).
 
 A player with a generic head (headclasscode 1) is drawn from codes: his eyes are heads/eyes_<eyecolorcode>_1_textures
 and his hair hair/hair_<hairtypecode>_1_0 + hair_<hairtypecode>_1_textures (+ hairlod/hairlod_<hairtypecode>_1_0 seen
 from afar). A patch may add codes of its own (a new eye color 8, a new hair 123); a player exported from it keeps that
 code, and a game without the file shows the eyes checkered and the player bald.
+A beard (facialhairtypecode) is drawn into the skin of the generic head: faces/face_0_1_0_<eyebrowcode>_
+<sideburnscode>_<facialhaircolorcode>_<facialhairtypecode>_<skintypecode>_<skintonecode>_textures, one file per
+combination (BEARD_KEYS; FIFA 14 has beards 0-7, 630 files each). A game without the files of a player's combination
+shows his whole face and neck checkered. A patch's own beard may lack some combinations (the commercial patch's beards
+8-15 have no sideburns: 315 files each): the patch writes the one without sideburns in their place (game_paths).
 
 Two patches may add the same code with different files, so a file is known by its content, never by its code (a
 texture by its pictures, so the same part saved again by another tool is still the same; hair: its model and texture
@@ -27,18 +33,24 @@ import struct
 
 from PIL import ImageStat
 
-from . import facefill, fields, rx3
+from . import facefill, fields, fifa14, rx3
 
+BEARD_PATH = 'data/sceneassets/faces/face_0_1_0_{eyebrow}_{sideburns}_{color}_{{}}_{skintype}_{tone}_textures.rx3'
+BEARD_FILE = re.compile(r'/face_0_1_0_(\d+)_(\d+)_(\d+)_(\d+)_(\d+)_(\d+)_textures\.rx3$')
+BEARD_KEYS = {key: BEARD_PATH.format(**dict(zip(('eyebrow', 'sideburns', 'color', 'skintype', 'tone'), key.split('_'))))
+              for key in fifa14.BEARD_KEYS}  # {file key: path with the beard code to fill in}
 PATHS = {
     'eyes': {'eyes': facefill.EYES_PATH},
     'hair': dict(facefill.HAIR_PATHS),
+    'beard': BEARD_KEYS,
 }
-NEEDED = {'eyes': ('eyes',), 'hair': ('hair', 'hair_textures')}  # without these the part is not whole
-FIELD = {'eyes': 'eyecolorcode', 'hair': 'hairtypecode'}
+NEEDED = {'eyes': ('eyes',), 'hair': ('hair', 'hair_textures'), 'beard': ()}  # without these the part is not whole
+FIELD = {'eyes': 'eyecolorcode', 'hair': 'hairtypecode', 'beard': 'facialhairtypecode'}
 
 
 def code_range(part: str) -> tuple[int, int]:
-    """The codes the database can store for the part (the bits of its field); hair 0 is no hair."""
+    """The codes the project can give the part (the patch fits them into the field's bits: f14mod.patchlimits); hair 0
+    is no hair, beard 0 a face without a beard (the game's own)."""
     spec = fields.BY_NAME['player'][FIELD[part]]
     return max(spec.min, 1), spec.max
 
@@ -49,7 +61,29 @@ def paths(part: str, code: int) -> dict[str, str]:
 
 
 def whole(part: str, files: dict) -> bool:
+    if part == 'beard':  # any of its combinations (a patch's beard may lack some: game_paths)
+        return any(files.get(kind) for kind in BEARD_KEYS)
     return all(files.get(kind) for kind in NEEDED[part])
+
+
+def beard_key(path: str) -> tuple[int, str] | None:
+    """(beard code, file key) of a generic face path, or None."""
+    m = BEARD_FILE.search(path.lower())
+    if not m:
+        return None
+    e, s, c, code, k, t = (int(x) for x in m.groups())
+    key = f'{e}_{s}_{c}_{k}_{t}'
+    return (code, key) if key in BEARD_KEYS else None
+
+
+def beard_files(files, code: int) -> dict[str, bytes]:
+    """{file key: bytes} of a beard of the game (every combination it has)."""
+    out = {}
+    for path in files.list('data/sceneassets/faces/'):
+        found = beard_key(path)
+        if found and found[0] == code and (data := files.read(path)) is not None:
+            out[found[1]] = data
+    return out
 
 
 def _pixels(data: bytes) -> bytes | None:
@@ -69,6 +103,10 @@ def digest(part: str, files: dict[str, bytes]) -> str:
     pictures of its textures (else the file); the hair seen from afar is not part of it (a patch may lack it: the
     same hair with and without it is the same hair)."""
     h = hashlib.sha1()
+    if part == 'beard':  # every combination it has, as files (hundreds of them: never decoded)
+        for kind in sorted(k for k in files if k in BEARD_KEYS and files[k]):
+            h.update(kind.encode() + b'\0' + len(files[kind]).to_bytes(8, 'little') + files[kind])
+        return h.hexdigest()
     if part == 'eyes':
         data = files.get('eyes') or b''
         try:
@@ -91,7 +129,9 @@ def digest(part: str, files: dict[str, bytes]) -> str:
 
 
 def game_codes(files, part: str) -> set[int]:
-    """The codes the game has the part of (hair: model and texture)."""
+    """The codes the game has the part of (hair: model and texture; beard: any of its combinations)."""
+    if part == 'beard':
+        return {found[0] for p in files.list('data/sceneassets/faces/') if (found := beard_key(p))}
     return set(facefill.eyes_codes(files)) if part == 'eyes' else _hair_codes(files)
 
 
@@ -113,7 +153,10 @@ def _eyes_color(data: bytes) -> tuple[float, ...] | None:
 
 
 def _measure(part: str, data: dict[str, bytes]):
-    """What nearest() compares: eyes the average color of the middle of the texture, hair the size of its model."""
+    """What nearest() compares: eyes the average color of the middle of the texture, hair the size of its model; a
+    beard nothing (nearest gives the game's first code: no beard)."""
+    if part == 'beard':
+        return None
     if part == 'eyes':
         return _eyes_color(data.get('eyes') or b'')
     model = data.get('hair')
@@ -174,6 +217,10 @@ def resolve(part: str, code: int, data: dict[str, bytes], game: set[int], kept: 
 def same_as_game(files, part: str, code: int, data: dict[str, bytes]) -> bool:
     """The package's part looks the same as the game's of the same code (digest: eyes the same picture, hair the same
     model and pictures); a code the game lacks the files of counts as the same (nothing to compare)."""
+    if part == 'beard':  # the combinations both have
+        theirs = beard_files(files, code)
+        both = set(theirs) & {k for k, v in data.items() if v}
+        return not both or all(theirs[k] == data[k] for k in both)
     theirs = {kind: files.read(path) for kind, path in paths(part, code).items() if kind in NEEDED[part]}
     if not all(theirs.values()):
         return True
@@ -216,6 +263,12 @@ def game_paths(kept: dict[str, dict[int, dict[str, bytes]]]) -> dict[str, bytes]
         for code, files in by_code.items():
             where = paths(part, code) if part in PATHS else {}
             out.update((where[kind], data) for kind, data in files.items() if kind in where)
+            if part == 'beard':  # a combination it lacks: the same one without sideburns
+                for kind, path in where.items():
+                    e, s, c, k, t = kind.split('_')
+                    plain = f'{e}_0_{c}_{k}_{t}'
+                    if s == '1' and not files.get(kind) and files.get(plain):  # the game's beards: sideburns 0-1
+                        out[path] = files[plain]
     return out
 
 

@@ -333,3 +333,28 @@ def test_gear_has_no_limit_in_the_project(client):
         client.delete(f'{url}/edits')
         for code in (*codes, last):
             p.delete(kind, code)
+
+
+def test_generic_beards(client):
+    """The screen Beards: the game's beards and the ones packages brought (only imports add them: hundreds of skins
+    each); its picture is the generic head with it; the player's Look offers the project's beards too."""
+    from f14api import main
+    listing = client.get('/api/equipment/beard').json()
+    assert [(e['code'], e['is_new']) for e in listing['items']] == [(5, False)]  # the fake game's beard 5
+    assert listing['limit']['capacity'] == 14  # codes 1-15 of the patch, the game's 5 taken
+    assert client.post('/api/equipment/beard', json={'name': 'B'}).json()['detail']['code'] == 'beard_import_only'
+    p = main.project()
+    con = p.connect()
+    try:
+        p.keep_generic(con, 'beard', 9, {'0_0_0_0_4': b'SKIN A', '0_0_1_0_4': b'SKIN B'}, 'mark')
+        con.commit()
+    finally:
+        con.close()
+    beard = client.get('/api/equipment/beard/9').json()
+    assert beard['is_new'] and beard['complete'] and beard['skins'] == 2 and beard['files'] == []
+    assert client.get('/api/equipment/beard/9/picture.png').headers['content-type'] == 'image/png'
+    assert client.post('/api/equipment/beard/9/files', json={}).status_code == 400
+    assert 9 in client.get('/api/player-options').json()['codes']['facialhairtypecode']
+    assert client.put('/api/equipment/beard/9/hidden', json={'hidden': True}).json()['hidden']
+    assert client.delete('/api/equipment/beard/9').json() == {'deleted': True}
+    assert p.created('beard') == []

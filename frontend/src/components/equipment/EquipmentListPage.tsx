@@ -19,6 +19,7 @@ import {
   EquipmentThumb,
   EquipmentWarnings,
   equipmentPath,
+  IMPORT_ONLY,
   KINDS,
   OverLimitBadge,
   PatchLimitCount,
@@ -117,14 +118,16 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
         </div>
         <div className="flex items-center gap-3">
           {data?.limit && <PatchLimitCount limit={data.limit} />}
-          <Button
-            size="sm"
-            disabled={create.isPending}
-            onClick={() => setCreating(true)}
-          >
-            {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />}{" "}
-            {k("new")}
-          </Button>
+          {!IMPORT_ONLY.includes(kind) && (
+            <Button
+              size="sm"
+              disabled={create.isPending}
+              onClick={() => setCreating(true)}
+            >
+              {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />}{" "}
+              {k("new")}
+            </Button>
+          )}
           <NewItemDialog
             loading={isLoading}
             open={creating}

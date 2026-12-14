@@ -17,7 +17,7 @@ import { issueLink, issueText } from '@/lib/issues'
 
 /** The page of each kind's items (the "see them" link of its action). */
 const KIND_PAGES: Record<string, string> = {
-  boot: '/boots', glove: '/gloves', ball: '/balls', eyes: '/eyes', hair: '/hair', numberfont: '/fonts', namefont: '/fonts',
+  boot: '/boots', glove: '/gloves', ball: '/balls', eyes: '/eyes', hair: '/hair', beard: '/beards', numberfont: '/fonts', namefont: '/fonts',
 }
 
 /** The build action an issue offers, or null (an error that must be fixed). */

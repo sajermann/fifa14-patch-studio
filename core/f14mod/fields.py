@@ -85,9 +85,10 @@ PLAYER = [
     # generic hair takes any code of the project's: f14mod.patchlimits fits it into the field's bits, 0 = bald)
     *_codes([('headtypecode', 0, 8191)], 'look'),
     FieldSpec('hairtypecode', 'look', 'code', 0, patchlimits.PROJECT_MAX),
-    *_codes([('haircolorcode', 0, 15),
-             ('facialhairtypecode', 0, 31), ('facialhaircolorcode', 0, 15), ('eyebrowcode', 0, 3),
-             ('sideburnscode', 0, 3)], 'look'),
+    *_codes([('haircolorcode', 0, 15)], 'look'),
+    # the generic beard: any code of the project's too (0 = none)
+    FieldSpec('facialhairtypecode', 'look', 'code', 0, patchlimits.PROJECT_MAX),
+    *_codes([('facialhaircolorcode', 0, 15), ('eyebrowcode', 0, 3), ('sideburnscode', 0, 3)], 'look'),
     # the generic eyes: any code of the project's (f14mod.patchlimits: only the patch is limited to the field's bits)
     FieldSpec('eyecolorcode', 'look', 'code', 1, patchlimits.PROJECT_MAX),
     *_codes([('skintypecode', 0, 15)], 'look'),

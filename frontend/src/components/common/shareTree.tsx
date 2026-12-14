@@ -1,4 +1,4 @@
-import { ArrowRight, Building2, Check, ChevronDown, ChevronRight, CaseSensitive, CircleDot, Eye, Footprints, Hand, Hash, Megaphone, Minus, Scissors, Volleyball } from 'lucide-react'
+import { ArrowRight, Building2, Check, ChevronDown, ChevronRight, CaseSensitive, CircleDot, Eye, Footprints, Hand, Hash, Megaphone, Minus, Scissors, Smile, Volleyball } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { shareFontUrl, sharePictureUrl } from '@/api/client'
 import type { FontOutcome, GenericOutcome, ShareKind, ShareNode, ShareTree } from '@/api/types'
@@ -227,7 +227,9 @@ function GenericRow({ g, depth, choice, owner }: { g: GenericOutcome; depth: num
   const shown = out ? g.instead : g.how !== 'new' ? g.to : null // the game's or the project's: its picture is there
   const [failed, setFailed] = useState<number | null>(null) // the code without a picture (it comes in with this zip)
   const hair = g.part === 'hair'
-  const text = (key: string) => (hair ? `share.generic.hair.${key}` : `share.generic.${key}`) as MessageKey
+  const beard = g.part === 'beard'
+  const text = (key: string) =>
+    (hair ? `share.generic.hair.${key}` : beard ? `share.generic.beard.${key}` : `share.generic.${key}`) as MessageKey
   const note =
     g.how === 'game'
       ? t(text('game'), { code: g.code })
@@ -236,28 +238,28 @@ function GenericRow({ g, depth, choice, owner }: { g: GenericOutcome; depth: num
         : g.how === 'new'
           ? t(text(g.to === g.code ? 'new' : 'newCode'), { code: g.code, to: g.to })
           : t(text('full'), { code: g.code, to: g.to })
-  const Icon = hair ? Scissors : Eye
+  const Icon = hair ? Scissors : beard ? Smile : Eye
   return (
     <div className="flex min-h-9 items-center gap-2 border-b py-1 pr-3 hover:bg-muted/50" style={{ paddingLeft: 8 + depth * 22 }}>
       <span className="w-5 shrink-0" />
       <PartBox choice={choice} partKey={g.key} />
       <span className="inline-flex w-16 shrink-0 justify-center rounded bg-teal-500/15 px-1.5 py-0.5 text-[11px] font-medium text-teal-700 dark:text-teal-300">
-        {t(hair ? 'tree.kind.hair' : 'tree.kind.eyes')}
+        {t(hair ? 'tree.kind.hair' : beard ? 'tree.kind.beard' : 'tree.kind.eyes')}
       </span>
       {shown !== null && failed !== shown ? (
         <img
-          src={`/api/appearance/${hair ? 'hairtypecode' : 'eyecolorcode'}/${shown}.png`}
+          src={`/api/appearance/${hair ? 'hairtypecode' : beard ? 'facialhairtypecode' : 'eyecolorcode'}/${shown}.png`}
           alt=""
-          className={cn('size-6 shrink-0 object-cover', hair ? 'rounded' : 'rounded-full')}
+          className={cn('size-6 shrink-0 object-cover', hair || beard ? 'rounded' : 'rounded-full')}
           loading="lazy"
           onError={() => setFailed(shown)}
         />
       ) : (
         <Icon className="size-4 shrink-0 text-muted-foreground" />
       )}
-      <span className="min-w-0 truncate text-sm">{t(hair ? 'share.generic.hair.name' : 'share.generic.eyesName', { code: g.code })}</span>
+      <span className="min-w-0 truncate text-sm">{t(hair ? 'share.generic.hair.name' : beard ? 'share.generic.beard.name' : 'share.generic.eyesName', { code: g.code })}</span>
       {out ? (
-        owner && g.instead !== null && <Badge>{t(hair ? 'share.generic.hair.instead' : 'share.generic.instead', { code: g.instead })}</Badge>
+        owner && g.instead !== null && <Badge>{t(hair ? 'share.generic.hair.instead' : beard ? 'share.generic.beard.instead' : 'share.generic.instead', { code: g.instead })}</Badge>
       ) : g.how === 'new' ? (
         <Badge tone="warn">{note}</Badge>
       ) : (

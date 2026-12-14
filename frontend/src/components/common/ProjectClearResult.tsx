@@ -18,6 +18,7 @@ const KINDS: [string, MessageKey][] = [
   ['ball', 'nav.balls'],
   ['eyes', 'nav.eyes'],
   ['hair', 'nav.hair'],
+  ['beard', 'nav.beards'],
   ['numberfont', 'nav.numberfonts'],
   ['namefont', 'nav.namefonts'],
 ]

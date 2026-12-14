@@ -23,7 +23,7 @@ import { HideButton, OutOfPatchBadge, usePendingHide } from '@/components/common
 import { EditActions, FieldsEditor, NamesGrid, RefPickerDialog, useEntityForm } from '@/components/common/edit'
 import { Crest, StadiumImage } from '@/components/common/pictures'
 import { Stadium3D, StadiumDatabase, StadiumDetails } from '@/components/common/stadium'
-import { StadiumFolderButton, StadiumPictureEdit, StadiumSceneNotice, type PendingPictures, type PendingScene } from '@/components/stadium/StadiumEdit'
+import { StadiumDressingEdit, StadiumFolderButton, StadiumPictureEdit, StadiumSceneNotice, type PendingPicture, type PendingPictures, type PendingScene } from '@/components/stadium/StadiumEdit'
 import { LoadingBlock } from '@/components/layout/LoadingBlock'
 import { useI18n } from '@/i18n'
 import { BackButton, useBack, useFrom, useTabParam } from '@/lib/back'
@@ -60,6 +60,8 @@ export function StadiumPage() {
   // a created stadium's 3D folder and the menu pictures (any stadium) chosen but not saved yet
   const [scene, setScene] = useState<PendingScene>(null)
   const [pictures, setPictures] = useState<PendingPictures>({})
+  // the dressing chosen (or removed) and not saved yet
+  const [dressing, setDressing] = useState<PendingPicture | undefined>(undefined)
   const [deleting, setDeleting] = useState(false)
   const hide = usePendingHide(data?.hidden)
   const navigate = useNavigate()
@@ -68,6 +70,7 @@ export function StadiumPage() {
     setMoving([])
     setScene(null)
     setPictures({})
+    setDressing(undefined)
     hide.clear()
   }
   const entity = useEntityForm({
@@ -82,6 +85,7 @@ export function StadiumPage() {
       for (const [v, p] of Object.entries(pictures)) {
         saved = p === 'remove' ? await api.removeStadiumPicture(id, Number(v)) : await api.setStadiumPicture(id, Number(v), p.data)
       }
+      if (dressing) saved = dressing === 'remove' ? await api.removeStadiumDressing(id) : await api.setStadiumDressing(id, dressing.data)
       if (moving.length) {
         for (const tid of moving) await api.setTeamStadium(tid, id)
         saved = await api.stadium(id)
@@ -94,7 +98,7 @@ export function StadiumPage() {
       clearPending()
       return api.resetStadium(id)
     },
-    extraDirty: moving.length > 0 || scene !== null || Object.keys(pictures).length > 0 || hide.pending !== null,
+    extraDirty: moving.length > 0 || scene !== null || Object.keys(pictures).length > 0 || dressing !== undefined || hide.pending !== null,
     onDiscard: clearPending,
     invalid: (f) => !!data?.is_new && !Object.values(f.names.full ?? {}).some((v) => v?.trim()),
   })
@@ -206,6 +210,10 @@ export function StadiumPage() {
               />
             )}
           />
+          <Section title={t('stadium.dressing')}>
+            <p className="mb-3 text-xs text-muted-foreground">{t('stadium.dressingHint')}</p>
+            <StadiumDressingEdit stadium={data} pending={dressing} setPending={setDressing} />
+          </Section>
           <div className="grid gap-4 lg:h-[70vh] lg:grid-cols-2">
             <Section
               scroll

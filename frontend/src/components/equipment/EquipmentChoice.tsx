@@ -23,7 +23,7 @@ import { useFrom } from "@/lib/back";
  * on the team's kits). */
 type WornKind = Exclude<
   EquipmentKind,
-  "eyes" | "hair" | "numberfont" | "namefont"
+  "eyes" | "hair" | "numberfont" | "namefont" | "beard"
 >;
 
 const FIELD: Record<WornKind, string> = {

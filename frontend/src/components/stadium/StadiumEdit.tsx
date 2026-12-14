@@ -107,6 +107,90 @@ export function StadiumPictureEdit({
   )
 }
 
+/** The stadium's dressing (the picture of its "tournament" part: banners on the stands, rings between the tiers),
+ * editable like a menu picture: a click or a dropped file replaces it, Remove takes it off (the part then shows
+ * nothing). Saved with the screen's Save. */
+export function StadiumDressingEdit({
+  stadium: s,
+  pending,
+  setPending,
+}: {
+  stadium: StadiumDetail
+  pending: PendingPicture | undefined
+  setPending: (p: PendingPicture | undefined) => void
+}) {
+  const { t } = useI18n()
+  const input = useRef<HTMLInputElement>(null)
+  const [reading, setReading] = useState(false)
+  const saved = s.own_dressing
+  const hasOwn = pending === 'remove' ? false : !!pending || saved
+  const choose = async (file: File) => {
+    setReading(true)
+    try {
+      setPending({ data: await readPicture(file), url: URL.createObjectURL(file) })
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setReading(false)
+    }
+  }
+  const imageClass = 'aspect-[2/1] w-full rounded border bg-muted/40 object-contain'
+  return (
+    <figure className="max-w-xl space-y-1">
+      <div
+        className="cursor-pointer"
+        title={t('stadium.pictureClick')}
+        onClick={() => input.current?.click()}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault()
+          const f = e.dataTransfer.files[0]
+          if (f) void choose(f)
+        }}
+      >
+        {reading ? (
+          <span className={`${imageClass} flex items-center justify-center`}>
+            <Loader2 className="animate-spin" />
+          </span>
+        ) : pending && pending !== 'remove' ? (
+          <img src={pending.url} alt="" className={imageClass} />
+        ) : hasOwn ? (
+          <img src={`/api/image/stadium-dressing/${s.id}?size=1024&v=${encodeURIComponent(s.updated_at ?? '')}`} alt="" className={imageClass} />
+        ) : (
+          <span className={`${imageClass} flex flex-col items-center justify-center gap-2 border-dashed text-sm text-muted-foreground`}>
+            <Upload /> {t('image.clickOrDrop')}
+          </span>
+        )}
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/bmp,image/gif"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (file) void choose(file)
+        }}
+      />
+      <figcaption className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground">{t(hasOwn ? 'stadium.dressingOwn' : 'stadium.dressingNone')}</span>
+        <span className="flex gap-1">
+          <Button variant="outline" size="sm" disabled={reading} onClick={() => input.current?.click()}>
+            <Upload /> {t(hasOwn ? 'common.replace' : 'stadium.pictureUpload')}
+          </Button>
+          {hasOwn && (
+            <Button variant="outline" size="sm" onClick={() => setPending(saved ? 'remove' : undefined)}>
+              <Trash2 /> {t('common.remove')}
+            </Button>
+          )}
+        </span>
+      </figcaption>
+      {pending && <p className="text-xs text-amber-600 dark:text-amber-400">{t(pending === 'remove' ? 'stadium.dressingRemovePending' : 'stadium.picturePending')}</p>}
+    </figure>
+  )
+}
+
 /** Where the stadium's 3D comes from, as a line: the chosen folder, the stadium it starts from (a created one) or
  * nothing (a game stadium with its own 3D); a game stadium with a folder can go back to the game's 3D. */
 export function StadiumSceneNotice({ stadium: s, scene, setScene }: { stadium: StadiumDetail; scene: PendingScene; setScene: (v: PendingScene) => void }) {

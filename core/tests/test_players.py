@@ -79,6 +79,8 @@ def test_created_player_with_traits_face_photo_and_teams(installed, tmp_path):
     assert row['trait1'] == 1 << 14 | 1 << 3 and row['trait2'] == 1 << 12
     names = {r['nameid']: r['name'] for r in tables['playernames']}
     assert names[row['firstnameid']] == 'Novo' and names[row['lastnameid']] == 'Craque'
+    # never a name of the keeper he starts from: no common name, and the shirt shows his last name
+    assert row['commonnameid'] == 0 and names[row['playerjerseynameid']] == 'Craque'
     # the star's face files under the new id
     star_head = catalog.open_game(installed).read(fifa14.PLAYER_FACE_FILES['head'].format(fakegame.STAR))
     assert star_head and _patch_file(patch_dir, fifa14.PLAYER_FACE_FILES['head'].format(NEW)) == star_head

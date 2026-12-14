@@ -4,7 +4,7 @@ import json
 import math
 import sqlite3
 
-from f14mod import catalog, fields, fifa14, formation, stadium3d, stadium_files
+from f14mod import catalog, dressing, fields, fifa14, formation, stadium3d, stadium_files
 from f14mod.overall import compute_overall
 from f14mod.teamkits import MASKS, MODEL_TEAM
 
@@ -840,13 +840,18 @@ def stadiums(con, lang: str, q='', sort=None, direction=None, page=1, size=DEFAU
                      SELECT 1 FROM stadium_files f WHERE f.stadium_id = s.source AND f.kind = 'scene')) AS has_3d,
                  {_edited('stadium', 's')} AS edited, s.is_new, {_dates('stadium', 's')},
                  {_flag('hidden', 'stadium', 's')} AS hidden,
-                 fold(COALESCE(s.name, '')) AS search
+                 fold(COALESCE(s.name, '')) AS search,
+                 (SELECT GROUP_CONCAT(text, ' ') FROM (
+                     SELECT text FROM p.stadium_names WHERE stadium_id = s.id
+                     UNION SELECT text FROM names WHERE kind = 'stadium' AND id = s.id)) AS all_names
                  FROM v_stadiums s"""
     where = []
     if ids is not None:
         where.append(f"id IN ({','.join(str(int(i)) for i in ids) or 'NULL'})")
     if q.strip():
-        where.append(_search("fold(name) || ' ' || fold(COALESCE(language_name, '')) || ' ' || id", q, params))
+        # every language's text, not only the shown one: a patch may rename the stadium in one language only
+        where.append(_search("fold(name) || ' ' || fold(COALESCE(language_name, '')) || ' ' "
+                             "|| fold(COALESCE(all_names, '')) || ' ' || id", q, params))
     if country is not None:
         params['country'] = country
         where.append('country_id = :country')
@@ -863,6 +868,7 @@ def stadiums(con, lang: str, q='', sort=None, direction=None, page=1, size=DEFAU
     out = _page(con, select, where, params, sorts, sort, direction, ('name', 'asc'), page, size, new_first=not group)
     for r in out['items']:
         r.pop('search', None)
+        r.pop('all_names', None)
         r['is_new'] = bool(r['is_new'])
         r['edited'] = bool(r['edited']) and not r['is_new']
         r['has_3d'] = bool(r['has_3d'])
@@ -952,6 +958,8 @@ def stadium(con, lang: str, sid: int, files, project=None) -> dict | None:
         'template_name': (con.execute(f'SELECT {_stadium_name()} FROM v_stadiums s WHERE s.id = :id',
                                       {'lang': lang, 'id': source}).fetchone() or [None])[0] if is_new else None,
         'own_scene': bool(own_scene), 'own_pictures': own_pictures,
+        # the picture of the stadium's "tournament" part the user gave it (f14mod.dressing)
+        'own_dressing': project is not None and project.picture('stadium', sid, dressing.SLOT) is not None,
         # the game stadium the files of the stadium's folder were made for (its data fit them)
         'folder_stadium': folder_stadium,
         'folder_stadium_name': (con.execute(f'SELECT {_stadium_name()} FROM v_stadiums s WHERE s.id = :id',

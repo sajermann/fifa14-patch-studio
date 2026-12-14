@@ -22,7 +22,7 @@ type Loaded = {
 /** The Street Studio's views: camera offset from what it looks at (meters), and the zoom limits. */
 type ModelKind = Exclude<
   EquipmentKind,
-  "eyes" | "hair" | "numberfont" | "namefont"
+  "eyes" | "hair" | "numberfont" | "namefont" | "beard"
 >;
 const VIEWS: Record<
   ModelKind,

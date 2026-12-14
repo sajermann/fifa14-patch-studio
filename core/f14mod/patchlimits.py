@@ -2,7 +2,8 @@
 
 The project keeps as many items of a limited kind as the user wants (generic eyes and hair, boots, goalkeeper gloves,
 balls), each under a code of the project (any number up to PROJECT_MAX). The game's database field that points at them
-is small (the eyes' `eyecolorcode`: 1-8; the hair's `hairtypecode`: 0-127, of which the game itself uses 122; boots and
+is small (the eyes' `eyecolorcode`: 1-8; the hair's `hairtypecode`: 0-127, of which the game itself uses 122; the beard's
+`facialhairtypecode`: 0-15 seen working, of which the game uses 0-7; boots and
 balls: 1-255; gloves: 1-127), so the patch can only hold the items that fit in the codes the game does not use itself.
 
 Each build fits the visible items into those codes (`fit`):
@@ -59,6 +60,8 @@ class Limit:
 LIMITS: dict[str, Limit] = {
     'eyes': Limit('eyes', 'player', 'eyecolorcode', 1, 8, fill_keys=('eyes',)),
     'hair': Limit('hair', 'player', 'hairtypecode', 1, 127, fill_keys=('hair', 'hairlod'), nearest=True),
+    # the database holds 0-31, but only 0-15 were seen working in the game (a commercial patch's beards 8-15)
+    'beard': Limit('beard', 'player', 'facialhairtypecode', 1, 15),
     'boot': Limit('boot', 'player', 'shoetypecode', 1, 255),
     'glove': Limit('glove', 'player', 'gkglovetypecode', 1, 127),
     'ball': Limit('ball', 'team', 'balltype', 1, 255),

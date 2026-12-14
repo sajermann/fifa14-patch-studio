@@ -22,8 +22,8 @@ import json
 import re
 import zipfile
 
-from . import facefill, fields as fieldspecs
-from . import crowd, fifa14, formation, teamkits
+from . import facefill, fields as fieldspecs, genericparts
+from . import crowd, dressing, fifa14, formation, teamkits
 from .share import Bundle, ShareError, package_source as share_source
 from .stadium_files import LIGHTING
 
@@ -355,8 +355,8 @@ class _Converter:
             rec['generic'] = generic
 
     def generic(self, row: dict) -> dict | None:
-        """The generic eyes and hair of a player with a generic head, as the source game has them (generic_parts):
-        {'eyes': {code, files}, 'hair': {code, files}}; share.apply keeps the ones the game lacks
+        """The generic eyes, hair and beard of a player with a generic head, as the source game has them (generic_parts):
+        {'eyes': {code, files}, 'hair': {code, files}, 'beard': {code, files}}; share.apply keeps the ones the game lacks
         (f14mod.genericparts). Only whole parts (hair: model and texture)."""
         generic = self.m.get('generic_parts') if isinstance(self.m.get('generic_parts'), dict) else {}
         out = {}
@@ -371,6 +371,13 @@ class _Converter:
             files = {k: v for k, v in files.items() if v}
             if 'hair' in files and 'hair_textures' in files:
                 out['hair'] = {'code': hair, 'files': files}
+        beard = row.get('facialhairtypecode')  # a beard the source added (the package brings only those)
+        given = ((generic.get('beard') or {}).get(str(beard)) or {}).get('files') if _int(beard) else None
+        if isinstance(given, dict):
+            files = {k: self.file(v) for k, v in given.items() if k in genericparts.BEARD_KEYS and v}
+            files = {k: v for k, v in files.items() if v}
+            if files:
+                out['beard'] = {'code': beard, 'files': files}
         return out or None
 
     def fill(self, face: dict, row: dict) -> dict | None:
@@ -412,6 +419,7 @@ class _Converter:
             values['name'] = names['database'].strip()[:60]
         pictures = {f"menu_{p['variant']}": self.image(p) for p in s.get('pictures') or []
                     if isinstance(p, dict) and _int(p.get('variant'))}
+        pictures[dressing.SLOT] = self.dressing(s)
         scene = []
         mark = re.compile(rf'((?:specific)?stadium_|crowd_|glares_|volumefx_){sid}(?=[._])')
         for game_path, zip_name in (s.get('files') or {}).items():
@@ -424,6 +432,21 @@ class _Converter:
                 scene.append({'name': LIGHTING, 'data': lighting})
             tables['stadium_scene'] = scene
         self.record('stadium', sid, _names(names, fifa14.STADIUM_NAME_STRINGS, s.get('language_names')), values, pictures, tables)
+
+    def dressing(self, s: dict) -> str | None:
+        """The stadium's dressing (f14mod.dressing): its own for any competition, else the one of the competition its
+        home team's league is (a patch names them after the league id; the home team, else the first team of the
+        package that plays there); None when it has neither."""
+        found = [d for d in s.get('dressings') or [] if isinstance(d, dict)]
+        owners = [s.get('home_team_id'), *(s.get('team_ids') or [])]  # the home team, else the teams that play there
+        teams = {t.get('source_id'): t for t in self.m.get('teams') or [] if isinstance(t, dict)}
+        home = next((teams[t] for t in owners if _int(t) and t in teams), {})
+        leagues = [x for x in home.get('league_ids') or [] if _int(x)]
+        for wanted in (None, *leagues):
+            for d in found:
+                if d.get('tournament') == wanted and (img := self.image(d)):
+                    return img
+        return None
 
     def adboard(self, a: dict) -> None:
         img = self.image(a)

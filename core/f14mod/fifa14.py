@@ -191,6 +191,11 @@ PLAYER_FACE_FILES = {       # a player's own face (headclasscode 0): every file 
     'hair_textures': 'data/sceneassets/hair/hair_{}_0_textures.rx3',
     'hairlod': 'data/sceneassets/hairlod/hairlod_{}_0_0.rx3',
 }
+# the files of a generic beard (facialhairtypecode, f14mod.genericparts): one skin per '<eyebrowcode>_<sideburnscode>_
+# <facialhaircolorcode>_<skintypecode>_<skintonecode>' (the codes the database fields hold: eyebrow 0-3, sideburns 0-3,
+# beard color 0-15 of which the game has 0-4, skin type 0-2, tone 1-10)
+BEARD_KEYS = tuple(f'{e}_{s}_{c}_{k}_{t}' for e in range(4) for s in range(4) for c in range(16) for k in range(3)
+                   for t in range(1, 11))
 PHOTO_SIZE = (128, 128)  # heads/p<id>.dds: 128x128 DXT5
 
 # player accessories: accessorycode1-4 + accessorycolourcode1-4 are 4 slots of a list (any order); each code is one

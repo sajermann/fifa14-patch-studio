@@ -108,6 +108,9 @@ Schema 22 (04/12/2026) adds the tournaments of the Tournament Mode (f14mod.tourn
 user (rules in `fields`, names in `tournament_names`, the trophy in `pictures`) or one of the game's, only hidden. The
 choices for all of them (first year, what happens to the game's own ones) are kind TOURNAMENTS_KIND (id 0), fields only,
 not an entity of KINDS. Older files open as they are (the new table starts empty).
+Since 10/12/2026 the generic beards are items of their own the same way (kind 'beard': `equipment_files` names =
+the skin each file is, fifa14.BEARD_KEYS: faces/face_0_1_0_<key's codes, the beard's among them>_textures; the screen
+Beards lists, hides and deletes them; f14mod.genericparts); no table changes.
 The other pictures of the interface (f14mod.interface: backgrounds, menu items of the other screens) are kept the same
 way, as kind UI_KIND (id UI_ID), pictures only, slot = the game path; no table changes.
 """
@@ -124,17 +127,20 @@ SCHEMA_VERSION = 22  # 22: tournaments (tournament_names)
 FILES_SUFFIX = '_files'  # project.sqlite keeps its files in project_files/ (f14mod.filestore)
 DEFAULT_LANG = '*'
 KINDS = ('team', 'league', 'player', 'country', 'stadium', 'adboard', 'boot', 'glove', 'ball', 'formation', 'eyes',
-         'hair', 'numberfont', 'namefont', 'tournament')
-EQUIPMENT_KINDS = ('boot', 'glove', 'ball', 'eyes', 'hair', 'numberfont', 'namefont')
+         'hair', 'numberfont', 'namefont', 'tournament', 'beard')
+EQUIPMENT_KINDS = ('boot', 'glove', 'ball', 'eyes', 'hair', 'numberfont', 'namefont', 'beard')
 # the pack files a created item needs before it enters the patch (every glove wears the game's one glove mesh)
 EQUIPMENT_NEEDS = {'boot': ('mesh', 'texture'), 'glove': ('texture',), 'ball': ('mesh', 'texture'),
                    'eyes': ('texture',), 'hair': ('mesh', 'texture'),  # hair: its 'lod' is optional (bald from afar)
-                   'numberfont': (), 'namefont': ('font',)}  # number fonts: at least one color (equipment_missing)
+                   'numberfont': (), 'namefont': ('font',),  # number fonts: at least one color (equipment_missing)
+                   'beard': ()}  # a beard: at least one of its skins (equipment_missing)
 FONT_KINDS = ('numberfont', 'namefont')  # the kit fonts (f14mod.fontitems)
 EYES = 'eyes'  # the generic eyes: an equipment kind (its file 'texture') and genericparts' part of the same name
 HAIR = 'hair'  # the generic hair: an equipment kind (files 'mesh', 'texture', 'lod') and genericparts' part
+BEARD = 'beard'  # the generic beard: an equipment kind (one file per skin, fifa14.BEARD_KEYS) and genericparts' part
 # the generic parts kept as items of the equipment kind of the same name: {kind: {item's file: genericparts' kind}}
-GENERIC_ITEMS = {EYES: {'texture': 'eyes'}, HAIR: {'mesh': 'hair', 'texture': 'hair_textures', 'lod': 'hairlod'}}
+GENERIC_ITEMS = {EYES: {'texture': 'eyes'}, HAIR: {'mesh': 'hair', 'texture': 'hair_textures', 'lod': 'hairlod'},
+                 BEARD: {key: key for key in fifa14.BEARD_KEYS}}
 NAME_TABLES = {'team': ('team_names', 'team_id'), 'league': ('league_names', 'league_id'),
                'country': ('country_names', 'country_id'), 'stadium': ('stadium_names', 'stadium_id'),
                'tournament': ('tournament_names', 'tournament_id')}
@@ -365,8 +371,8 @@ def _absorb_number_fonts(con: sqlite3.Connection, now: int) -> None:
 
 def equipment_missing(kind: str, files) -> list[str]:
     """What a created item still needs to enter the patch, of the file names it has (a number font: any color)."""
-    if kind == 'numberfont':
-        return [] if files else ['color']
+    if kind in ('numberfont', BEARD):
+        return [] if files else ['color' if kind == 'numberfont' else 'skin']
     return [n for n in EQUIPMENT_NEEDS[kind] if n not in files]
 
 
