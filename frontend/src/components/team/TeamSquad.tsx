@@ -1,4 +1,4 @@
-import { ChevronDown, CornerUpLeft, CornerUpRight, Crown, Dices, Goal, Loader2, type LucideIcon, MoveUpRight, Plus, ScanFace, Target, UserMinus } from 'lucide-react'
+import { ChevronDown, CornerUpLeft, CornerUpRight, Crown, Dices, Goal, Loader2, type LucideIcon, MoveUpRight, Plus, ScanFace, Target, UserMinus, Wand2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { usePickerList } from '@/lib/pickerList'
@@ -9,6 +9,7 @@ import { EntityIssues } from '@/components/common/form'
 import { OutOfPatchBadge } from '@/components/common/HideButton'
 import { PickerDialog, type PickerItem } from '@/components/common/PickerDialog'
 import { FormationMini } from '@/components/formation/FormationMini'
+import { FormationPitch } from '@/components/formation/FormationPitch'
 import { Photo } from '@/components/common/pictures'
 import {
   AlertDialog,
@@ -29,6 +30,7 @@ import { useI18n, type MessageKey } from '@/i18n'
 import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { useOptions } from '@/state/queries'
+import { autoLineup } from './autoLineup'
 import { GENERATED_SQUAD, generatePlan } from './generatePlan'
 import { BENCH, RESERVE } from './pending'
 
@@ -57,6 +59,21 @@ const infoOf = (p: PlayerInfo): PlayerInfo => ({
 })
 
 const SCROLL_RESERVE = 330 // height kept under the table for the captain and takers card
+
+/** A place of the lineup: a player (where he is now) or a starter's slot with nobody in it. */
+interface Place {
+  player?: number
+  slot: number
+}
+
+/** The name as it fits under a dot of the pitch. */
+const shortName = (name: string) => {
+  if (name.length <= 14) return name
+  const last = name.split(' ').pop() ?? name
+  return last.length <= 14 ? last : `${name.slice(0, 13)}…`
+}
+
+const INTERACTIVE = 'a,button,input,[role=combobox],[role=switch],[role=checkbox]'
 
 // captain and set-piece takers: one column of the table and one select of the card below (a database column each)
 const ROLES: { column: string; label: MessageKey; icon: LucideIcon }[] = [
@@ -171,6 +188,39 @@ export function TeamSquad({
     const value = typeof edited === 'number' ? edited : (team.values[column] as number | null | undefined)
     return takerChoices.some((r) => r.player === value) ? value : undefined
   }
+  // the pitch: a click picks a player or a slot, a second click (on the pitch or on the list) swaps the two places;
+  // a row of the list can also be dragged onto the pitch or onto another row
+  const [picked, setPicked] = useState<Place | null>(null)
+  const [dragged, setDragged] = useState<Place | null>(null)
+  const placeAt = (i: number): Place => ({ player: rows.find((r) => r.slot === slots[i])?.player, slot: slots[i] })
+  const samePlace = (a: Place, b: Place) => (a.player !== undefined ? a.player === b.player : b.player === undefined && a.slot === b.slot)
+  const swap = (a: Place, b: Place) => {
+    if (samePlace(a, b)) return
+    setRows(rows.map((r) => (r.player === a.player ? { ...r, slot: b.slot } : r.player === b.player ? { ...r, slot: a.slot } : r)))
+  }
+  const pick = (place: Place) => {
+    if (!picked) return setPicked(place)
+    if (!samePlace(picked, place)) swap(picked, place)
+    setPicked(null)
+  }
+  const pickedRow = picked?.player !== undefined ? rows.find((r) => r.player === picked.player) : undefined
+  const pickedSlot = pickedRow ? pickedRow.slot : picked?.slot
+  const pitchColumns = useMemo(() => {
+    const out: Record<string, number> = {}
+    laidOut?.spots?.forEach(([depth, side], i) => {
+      out[`offset${i}y`] = depth
+      out[`offset${i}x`] = side
+      out[`position${i}`] = laidOut.positions[i]
+    })
+    return out
+  }, [laidOut])
+  const occupants = slots.map((code) => rows.find((r) => r.slot === code))
+  const autoPick = () => {
+    const candidates = new Set(kept.slice(0, team.max_squad).map((r) => r.player))
+    setRows(autoLineup(rows, slots, candidates, (id) => info[id]))
+    setPicked(null)
+    toast.success(t('squad.autoDone'))
+  }
   const setSlot = (player: number, slot: number) =>
     setRows(rows.map((r) => (r.player === player ? { ...r, slot } : slot < BENCH && r.slot === slot ? { ...r, slot: BENCH } : r)))
   const changeFormation = (id: string) => {
@@ -258,6 +308,9 @@ export function TeamSquad({
         description={t('squad.hint', { max: team.max_squad })}
         action={
           <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={autoPick} disabled={slots.length === 0 || kept.length === 0} title={t('squad.autoHint')}>
+              <Wand2 /> {t('squad.auto')}
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
               <Plus /> {t('squad.add')}
             </Button>
@@ -321,6 +374,30 @@ export function TeamSquad({
         )}
         {starters.length < 11 && rows.length >= 11 && <p className="mb-2 text-xs text-amber-600 dark:text-amber-400">{t('squad.fillHint')}</p>}
         {kept.length < 11 && <p className="mb-2 text-xs text-amber-600 dark:text-amber-400">{t('squad.tooFew')}</p>}
+        <div className="grid gap-4 2xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)]">
+        <div className="max-w-xl space-y-2">
+          {laidOut?.spots ? (
+            <FormationPitch
+              columns={pitchColumns}
+              arrows={false}
+              captions={slots.map(posName)}
+              inner={occupants.map((r) => (r?.jersey != null ? String(r.jersey) : null))}
+              labels={occupants.map((r) => (r ? shortName(info[r.player]?.name ?? `#${r.player}`) : '—'))}
+              dim={occupants.map((r) => !r)}
+              colors={occupants.map((r) => (r ? info[r.player]?.position : undefined))}
+              selected={pickedSlot !== undefined && pickedSlot < BENCH ? slots.indexOf(pickedSlot) : null}
+              onSelect={(i) => pick(placeAt(i))}
+              onDrop={(i) => {
+                if (dragged) swap(dragged, placeAt(i))
+                setDragged(null)
+                setPicked(null)
+              }}
+            />
+          ) : (
+            <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">{t('squad.pitchEmpty')}</p>
+          )}
+          <p className="text-xs text-muted-foreground">{t('squad.pitchHint')}</p>
+        </div>
         <FillScroll reserve={SCROLL_RESERVE}>
         <Table>
           <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--border)]">
@@ -344,7 +421,24 @@ export function TeamSquad({
               const p = info[r.player]
               const overLimit = !r.hidden && kept.indexOf(r) >= team.max_squad
               return (
-                <TableRow key={r.player}>
+                <TableRow
+                  key={r.player}
+                  draggable
+                  onDragStart={() => setDragged({ player: r.player, slot: r.slot })}
+                  onDragEnd={() => setDragged(null)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    if (dragged) swap(dragged, { player: r.player, slot: r.slot })
+                    setDragged(null)
+                    setPicked(null)
+                  }}
+                  onClick={(e) => {
+                    if ((e.target as HTMLElement).closest(INTERACTIVE)) return
+                    pick({ player: r.player, slot: r.slot })
+                  }}
+                  className={cn('cursor-pointer', picked?.player === r.player && 'bg-primary/10 hover:bg-primary/15')}
+                >
                   <TableCell>
                     <span className="flex items-center gap-2">
                       <Photo id={r.player} size={64} available={p?.has_photo ?? true} className="size-8 shrink-0 rounded-full bg-muted object-cover" />
@@ -366,7 +460,7 @@ export function TeamSquad({
                       type="number"
                       min={1}
                       max={99}
-                      className={cn('h-8 text-center tabular-nums', r.jersey !== null && repeated.has(r.jersey) && 'border-destructive')}
+                      className={cn('h-8 min-w-14 text-center tabular-nums', r.jersey !== null && repeated.has(r.jersey) && 'border-destructive')}
                       value={r.jersey ?? ''}
                       onChange={(e) => setRows(rows.map((x) => (x.player === r.player ? { ...x, jersey: e.target.value === '' ? null : Math.min(99, Math.max(1, Number(e.target.value))) } : x)))}
                     />
@@ -421,6 +515,7 @@ export function TeamSquad({
           </TableBody>
         </Table>
         </FillScroll>
+        </div>
         <AddPlayerDialog
           open={adding}
           onOpenChange={setAdding}

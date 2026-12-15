@@ -102,6 +102,10 @@ function below(tree: ShareTree, key: string): string[] {
 
 const usable = (n: ShareNode | undefined) => !!n && !n.error
 
+/** The kinds of the "by kind" boxes, in this order (a kind not listed goes at the end); the two fonts are one. */
+const KIND_ORDER = ['country', 'league', 'team', 'player', 'stadium', 'ball', 'adboard', 'boot', 'glove', 'font', 'eyes', 'hair', 'beard']
+const kindGroup = (kind: string) => (kind === 'numberfont' || kind === 'namefont' ? 'font' : kind)
+
 /** The picked items of a tree and the clicks that change them. `initial`: the keys picked at first. */
 export function useTreeChoice(tree: ShareTree | null, initial: (n: ShareNode) => boolean) {
   const [picked, setPicked] = useState<Set<string>>(() => new Set(tree ? Object.values(tree.nodes).filter((n) => usable(n) && initial(n)).map((n) => n.key) : []))
@@ -119,6 +123,25 @@ export function useTreeChoice(tree: ShareTree | null, initial: (n: ShareNode) =>
     if (tree) for (const k of Object.keys(tree.nodes)) out[k] = below(tree, k).filter((c) => usable(tree.nodes[c]))
     return out
   }, [tree])
+  // the usable items of each kind (a country the game already has counts only when picked: it is left out at first)
+  const byKind = useMemo(() => {
+    const out = new Map<string, ShareNode[]>()
+    if (tree)
+      for (const n of Object.values(tree.nodes)) {
+        if (!usable(n)) continue
+        const g = kindGroup(n.kind)
+        const list = out.get(g)
+        if (list) list.push(n)
+        else out.set(g, [n])
+      }
+    const rank = (g: string) => (KIND_ORDER.includes(g) ? KIND_ORDER.indexOf(g) : KIND_ORDER.length)
+    return [...out.entries()].sort((a, b) => rank(a[0]) - rank(b[0]))
+  }, [tree])
+  const kindCount = (nodes: ShareNode[]) => {
+    const on = nodes.filter((n) => picked.has(n.key)).length
+    const total = nodes.filter((n) => !n.game_has || picked.has(n.key)).length
+    return { on, total }
+  }
   const state = (key: string): TreeState => {
     const own = picked.has(key)
     const inside = insideOf[key] ?? []
@@ -166,10 +189,52 @@ export function useTreeChoice(tree: ShareTree | null, initial: (n: ShareNode) =>
       change([key], true)
     },
     setAll: (on: boolean) => tree && change(Object.values(tree.nodes).filter((n) => usable(n) && !n.game_has).map((n) => n.key), on),
+    /** the kinds in the tree, each with how many of its items are picked */
+    kinds: () =>
+      byKind.map(([kind, nodes]) => {
+        const { on, total } = kindCount(nodes)
+        const state: TreeState = on === 0 ? 'none' : on >= total ? 'full' : 'part'
+        return { kind, on, total, state }
+      }),
+    /** every item of a kind in (as at first: a country the game already has stays out) or out; the rest stays */
+    toggleKind: (kind: string) => {
+      const nodes = byKind.find(([k]) => k === kind)?.[1] ?? []
+      const { on, total } = kindCount(nodes)
+      if (on > 0 && on >= total) change(nodes.map((n) => n.key), false)
+      else change(nodes.filter((n) => !n.game_has).map((n) => n.key), true)
+    },
   }
 }
 
 export type TreeChoice = ReturnType<typeof useTreeChoice>
+
+/** One box per kind of item in the tree: unticked, every item of that kind is left out (the tree shows it); the
+ * items can still be picked one by one below. */
+export function KindChoice({ choice }: { choice: TreeChoice }) {
+  const { t } = useI18n()
+  const kinds = choice.kinds()
+  if (kinds.length < 2) return null
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+      <span className="text-xs text-muted-foreground" title={t('tree.byKindHint')}>
+        {t('tree.byKind')}
+      </span>
+      {kinds.map((k) => {
+        const label = t(`tree.kind.${k.kind}` as MessageKey)
+        return (
+          // a div, not a label: a label would click the box a second time
+          <div key={k.kind} className="flex cursor-pointer items-center gap-1.5 select-none" onClick={() => choice.toggleKind(k.kind)}>
+            <TreeBox state={k.state} onClick={() => choice.toggleKind(k.kind)} label={label} />
+            {label}
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {k.on}/{k.total}
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
 
 // ---------------------------------------------------------------- the rows
 

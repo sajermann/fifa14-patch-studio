@@ -42,7 +42,9 @@ function Arrow({ x, y, run, dirs, dashed }: { x: number; y: number; run: number;
 
 /** A formation on a pitch drawn like the game's (own goal on the left; offset y = depth, left to right; offset x = side,
  * top to bottom): one dot per slot in its position's color, with its attacking (solid) and defending (dashed) run
- * arrows. With `onMove`, a dot can be dragged (offsets 0.01-0.99). `selected` / `onSelect`: the slot picked. */
+ * arrows. With `onMove`, a dot can be dragged (offsets 0.01-0.99). `selected` / `onSelect`: the slot picked.
+ * `inner` (text in the dot), `captions` (beside it), `dim` (a slot shown faded), `colors`, `onDrop` (something dragged onto a
+ * slot) and `arrows={false}`: the squad's lineup drawn on the same pitch. */
 export function FormationPitch({
   columns,
   labels,
@@ -50,6 +52,12 @@ export function FormationPitch({
   onSelect,
   onMove,
   className,
+  arrows = true,
+  inner,
+  captions,
+  dim,
+  colors,
+  onDrop,
 }: {
   columns: Record<string, number>
   labels?: string[]
@@ -57,6 +65,13 @@ export function FormationPitch({
   onSelect?: (slot: number) => void
   onMove?: (slot: number, x: number, y: number) => void
   className?: string
+  arrows?: boolean
+  inner?: (string | null)[]
+  captions?: string[]
+  dim?: boolean[]
+  /** the position code whose color each dot takes, in place of its slot's (the squad: the player's own position) */
+  colors?: (number | null | undefined)[]
+  onDrop?: (slot: number) => void
 }) {
   const svg = useRef<SVGSVGElement>(null)
   const [dragging, setDragging] = useState<number | null>(null)
@@ -94,14 +109,14 @@ export function FormationPitch({
         const x = (columns[`offset${i}y`] ?? 0.5) * W
         const y = (columns[`offset${i}x`] ?? 0.5) * H
         return (
-          <g key={i}>
-            <Arrow x={x} y={y} run={columns[`attackingdirection_${i}`] ?? 0} dirs={ATTACK_RUNS} />
-            <Arrow x={x} y={y} run={columns[`defensivedirection_${i}`] ?? 0} dirs={DEFENSE_RUNS} dashed />
+          <g key={i} opacity={dim?.[i] ? 0.45 : 1}>
+            {arrows && <Arrow x={x} y={y} run={columns[`attackingdirection_${i}`] ?? 0} dirs={ATTACK_RUNS} />}
+            {arrows && <Arrow x={x} y={y} run={columns[`defensivedirection_${i}`] ?? 0} dirs={DEFENSE_RUNS} dashed />}
             <circle
               cx={x}
               cy={y}
               r={R}
-              fill={positionColor(columns[`position${i}`])}
+              fill={positionColor(colors?.[i] ?? columns[`position${i}`])}
               stroke={selected === i ? 'white' : 'rgba(0,0,0,0.35)'}
               strokeWidth={selected === i ? 2.5 : 1}
               className={onMove ? 'cursor-grab active:cursor-grabbing' : onSelect ? 'cursor-pointer' : undefined}
@@ -111,7 +126,26 @@ export function FormationPitch({
                 ;(e.target as SVGElement).ownerSVGElement?.setPointerCapture(e.pointerId)
                 setDragging(i)
               }}
+              onDragOver={onDrop ? (e) => e.preventDefault() : undefined}
+              onDrop={
+                onDrop
+                  ? (e) => {
+                      e.preventDefault()
+                      onDrop(i)
+                    }
+                  : undefined
+              }
             />
+            {inner?.[i] && (
+              <text x={x} y={y + 2.8} textAnchor="middle" fontSize={7.5} fontWeight={700} fill="white" pointerEvents="none" style={{ paintOrder: 'stroke' }} stroke="rgba(0,0,0,0.45)" strokeWidth={1.5}>
+                {inner[i]}
+              </text>
+            )}
+            {captions?.[i] && (
+              <text x={x < 40 ? x + R + 2 : x - R - 2} y={y + 2.3} textAnchor={x < 40 ? 'start' : 'end'} fontSize={6.5} fontWeight={700} fill="white" pointerEvents="none" style={{ paintOrder: 'stroke' }} stroke="rgba(0,0,0,0.6)" strokeWidth={2}>
+                {captions[i]}
+              </text>
+            )}
             {labels?.[i] && (
               <text x={x} y={y + R + 9} textAnchor="middle" fontSize={8} fill="white" pointerEvents="none" style={{ paintOrder: 'stroke' }} stroke="rgba(0,0,0,0.6)" strokeWidth={2}>
                 {labels[i]}

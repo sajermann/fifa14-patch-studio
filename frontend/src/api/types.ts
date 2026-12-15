@@ -519,6 +519,8 @@ export interface Formation {
   id: number
   name: string
   positions: number[]
+  /** where each slot stands on the pitch: [depth, side] (0-1, own goal at depth 0), as the Formations screen draws it */
+  spots?: [number, number][]
   is_new?: boolean
   teams?: number
   hidden?: boolean

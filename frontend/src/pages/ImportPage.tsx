@@ -5,7 +5,7 @@ import { toast } from '@/lib/notify'
 import { api, ApiError } from '@/api/client'
 import type { ShareInspect } from '@/api/types'
 import { Section } from '@/components/common/detail'
-import { ShareTreeView, TreeLegend, useTreeChoice } from '@/components/common/shareTree'
+import { KindChoice, ShareTreeView, TreeLegend, useTreeChoice } from '@/components/common/shareTree'
 import { ZipReadDialog, type ZipReading } from '@/components/layout/ImportProgress'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -150,6 +150,7 @@ export function ImportPage() {
               )}
             </div>
           </Section>
+          <KindChoice choice={choice} />
           <TreeLegend />
           <div className="min-h-0 flex-1 overflow-auto">
             <ShareTreeView tree={found} choice={choice} ids />

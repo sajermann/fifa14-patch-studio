@@ -601,9 +601,16 @@ def _formation_name(lang: str | None) -> str:
         f.name)"""
 
 
+def _spots(columns: dict) -> list[list[float]]:
+    """Where each of the 11 slots stands on the pitch, as the Formations screen draws it: [depth, side] (offset<i>y,
+    offset<i>x, 0-1; own goal at depth 0)."""
+    return [[columns.get(f'offset{i}y', 0.5), columns.get(f'offset{i}x', 0.5)] for i in range(formation.STARTERS)]
+
+
 def formations(con, lang: str | None = None) -> list[dict]:
-    """The game's 33 formations: {id, name (as the game shows it), positions (11 position codes)}."""
-    return [{'id': r['formation_id'], 'name': r['shown'], 'positions': json.loads(r['positions'])}
+    """The game's 33 formations: {id, name (as the game shows it), positions (11 position codes), spots (_spots)}."""
+    return [{'id': r['formation_id'], 'name': r['shown'], 'positions': json.loads(r['positions']),
+             'spots': _spots(json.loads(r['row'] or '{}'))}
             for r in con.execute(f'SELECT f.*, {_formation_name(lang)} AS shown FROM formations f WHERE generic = 1 '
                                  'ORDER BY shown, formation_id', {'lang': lang})]
 
@@ -617,10 +624,11 @@ def project_formations(con) -> list[dict]:
             "SELECT field, value FROM p.fields WHERE kind = 'formation' AND id = ?", (fid,))}
         if not values.get('columns'):
             continue
+        base = formation_row(con, values.get('base') or 0) or {'columns': {}}  # what the drawing leaves out is its base's
         teams = con.execute("SELECT COUNT(*) FROM p.fields WHERE kind = 'team' AND field = 'formation' AND value = ?",
                             (json.dumps(fid),)).fetchone()[0]
         out.append({'id': fid, 'name': values.get('name') or '', 'positions': formation.positions_of(values['columns']),
-                    'is_new': True, 'teams': teams})
+                    'spots': _spots({**base['columns'], **values['columns']}), 'is_new': True, 'teams': teams})
     return out
 
 
