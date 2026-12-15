@@ -61,7 +61,7 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
   const warningsOf = useEquipmentWarnings();
   const navKey = KINDS[kind].nav;
   const from = useFrom({ key: navKey });
-  const { data, isLoading, error } = useEquipmentList(kind);
+  const { data, isLoading, isFetching, error } = useEquipmentList(kind);
   const [q, setQ] = useState("");
   const [origin, setOrigin] = useState(ALL);
   const [status, setStatus] = useState(ALL);
@@ -172,6 +172,7 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
       <FilterBar
         active={!!q || origin !== ALL || status !== ALL}
         onClear={() => (setQ(""), setOrigin(ALL), setStatus(ALL))}
+        loading={isFetching}
       >
         <SearchInput value={q} onChange={setQ} placeholder={k("search")} />
         <FilterSelect
@@ -199,7 +200,7 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
           invalidate={["equipment", "player", "team"]}
         />
       </FilterBar>
-      <ScrollTable loading={isLoading}>
+      <ScrollTable loading={isFetching} empty={!data}>
         <TableHeader>
           <TableRow>
             <TableHead className="w-8">

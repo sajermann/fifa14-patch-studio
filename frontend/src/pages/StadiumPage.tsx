@@ -183,7 +183,7 @@ export function StadiumPage() {
           <TabsTrigger value="data">{t('team.tab.data')}</TabsTrigger>
           <TabsTrigger value="raw">{t('tab.raw')}</TabsTrigger>
         </TabsList>
-        {/* as the team's stadium tab: the data and pictures on top, then the teams beside the 3D (always open) */}
+        {/* the data and pictures on top; below, the dressing over the teams on the left and the 3D (always open) on the right */}
         <TabsContent value="overview" className="min-h-0 flex-1 space-y-4 overflow-auto">
           <StadiumDetails
             stadium={data.is_new ? { ...data, pictures: MENU_PICTURES } : data}
@@ -210,73 +210,78 @@ export function StadiumPage() {
               />
             )}
           />
-          <Section title={t('stadium.dressing')}>
-            <p className="mb-3 text-xs text-muted-foreground">{t('stadium.dressingHint')}</p>
-            <StadiumDressingEdit stadium={data} pending={dressing} setPending={setDressing} />
-          </Section>
-          <div className="grid gap-4 lg:h-[70vh] lg:grid-cols-2">
-            <Section
-              scroll
-              className="max-h-[70vh] lg:h-full lg:max-h-none"
-              title={t('stadiums.teams', { count: teamIds.length })}
-              action={
-                <Button size="sm" title={t('stadium.teamsHint')} onClick={() => setPicking(true)}>
-                  <Plus /> {t('stadium.addTeam')}
-                </Button>
-              }
-            >
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-full">{t('col.name')}</TableHead>
-                    <TableHead className="text-right">{t('col.customName')}</TableHead>
-                    <TableHead />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {teamIds.length === 0 && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-4">
+              <Section title={t('stadium.dressing')}>
+                <p className="mb-3 text-xs text-muted-foreground">{t('stadium.dressingHint')}</p>
+                <StadiumDressingEdit stadium={data} pending={dressing} setPending={setDressing} />
+              </Section>
+              <Section
+                scroll
+                className="max-h-[70vh] lg:h-0 lg:max-h-none lg:min-h-64 lg:flex-1"
+                title={t('stadiums.teams', { count: teamIds.length })}
+                action={
+                  <Button size="sm" title={t('stadium.teamsHint')} onClick={() => setPicking(true)}>
+                    <Plus /> {t('stadium.addTeam')}
+                  </Button>
+                }
+              >
+                <Table>
+                  <TableHeader>
                     <TableRow>
-                      <TableCell colSpan={3} className="py-8 text-center text-muted-foreground">
-                        {t('stadiums.noTeams')}
-                      </TableCell>
+                      <TableHead className="w-full">{t('col.name')}</TableHead>
+                      <TableHead className="text-right">{t('col.customName')}</TableHead>
+                      <TableHead />
                     </TableRow>
-                  )}
-                  {data.teams.map((tm) => (
-                    <TableRow key={tm.id}>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Crest id={tm.id} size={64} available={tm.has_crest || tm.is_new} className="size-7 shrink-0" />
-                          <Link to={`/teams/${tm.id}?tab=stadium`} state={from.state} className="font-medium underline-offset-4 hover:underline">
-                            {tm.name}
-                          </Link>
-                          {!tm.is_new && <OriginalBadge edited={tm.edited} />}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right">{tm.stadium_custom_name ?? '—'}</TableCell>
-                      <TableCell />
-                    </TableRow>
-                  ))}
-                  {moving.map((tid) => (
-                    <TableRow key={tid}>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Crest id={tid} size={64} className="size-7 shrink-0" />
-                          <span className="font-medium">{teamNames.get(tid) ?? `#${tid}`}</span>
-                          <span className="text-xs text-amber-600 dark:text-amber-400">{t('stadium.teamPending')}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right">—</TableCell>
-                      <TableCell className="text-right">
-                        <Button variant="ghost" size="sm" onClick={() => setMoving(moving.filter((x) => x !== tid))}>
-                          <Undo2 /> {t('common.discard')}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Section>
-            <Stadium3D key={`${data.id}-${data.updated_at}`} stadium={data} open className="h-[70vh] lg:h-full" />
+                  </TableHeader>
+                  <TableBody>
+                    {teamIds.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={3} className="py-8 text-center text-muted-foreground">
+                          {t('stadiums.noTeams')}
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    {data.teams.map((tm) => (
+                      <TableRow key={tm.id}>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <Crest id={tm.id} size={64} available={tm.has_crest || tm.is_new} className="size-7 shrink-0" />
+                            <Link to={`/teams/${tm.id}?tab=stadium`} state={from.state} className="font-medium underline-offset-4 hover:underline">
+                              {tm.name}
+                            </Link>
+                            {!tm.is_new && <OriginalBadge edited={tm.edited} />}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right">{tm.stadium_custom_name ?? '—'}</TableCell>
+                        <TableCell />
+                      </TableRow>
+                    ))}
+                    {moving.map((tid) => (
+                      <TableRow key={tid}>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <Crest id={tid} size={64} className="size-7 shrink-0" />
+                            <span className="font-medium">{teamNames.get(tid) ?? `#${tid}`}</span>
+                            <span className="text-xs text-amber-600 dark:text-amber-400">{t('stadium.teamPending')}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right">—</TableCell>
+                        <TableCell className="text-right">
+                          <Button variant="ghost" size="sm" onClick={() => setMoving(moving.filter((x) => x !== tid))}>
+                            <Undo2 /> {t('common.discard')}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Section>
+            </div>
+            {/* the 3D follows the height of the left column (at least 70% of the screen), never the other way */}
+            <div className="relative lg:min-h-[70vh]">
+              <Stadium3D key={`${data.id}-${data.updated_at}`} stadium={data} open className="h-[70vh] lg:absolute lg:inset-0 lg:h-auto" />
+            </div>
           </div>
         </TabsContent>
         <TabsContent value="data" className="min-h-0 flex-1 space-y-4 overflow-auto">

@@ -38,7 +38,7 @@ export function CountriesPage() {
   const qc = useQueryClient()
   const from = useFrom({ key: 'nav.countries' })
   const list = useListState(FILTERS)
-  const { data, isFetching, isLoading, isPlaceholderData } = useList('countries', list.request, api.countries)
+  const { data, isFetching } = useList('countries', list.request, api.countries)
   // the project's items (created, or edited ones of the game) can be picked and deleted in bulk, like in the Street Studio
   const own = (r: { is_new: boolean; edited?: boolean }) => r.is_new || !!r.edited
   const selection = useListSelection((data?.items ?? []).filter(own).map((r) => r.id), data?.own_ids ?? [])
@@ -66,8 +66,8 @@ export function CountriesPage() {
           <Plus /> {t('countries.new')}
         </Button>
       </div>
-      <FilterBar active={list.active} onClear={list.clear}>
-        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('countries.search')} loading={isLoading || isPlaceholderData} />
+      <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>
+        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('countries.search')} />
         <FilterSelect
           value={list.values.confederation}
           onChange={(v) => list.update({ confederation: v })}
@@ -94,7 +94,7 @@ export function CountriesPage() {
         />
         <BulkActions kind="country" selection={selection} invalidate={['countries', 'country', 'leagues']} />
       </FilterBar>
-      <ScrollTable loading={!data}>
+      <ScrollTable loading={isFetching} empty={!data}>
         <TableHeader>
           <TableRow>
             <TableHead className="w-8">

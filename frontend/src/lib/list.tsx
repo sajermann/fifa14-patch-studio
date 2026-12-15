@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Loader2, Search, X } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Search, X } from 'lucide-react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -51,22 +51,52 @@ export function useListState<K extends string>(filters: readonly K[]) {
   return { values, page, size, sort, dir, update, active, clear, request }
 }
 
-/** Search box that writes to the URL a moment after typing stops. A spinner shows from the first key until the results
- * are in (`loading` = they are still on the way). */
-export function SearchInput({ value, onChange, placeholder, loading, className = 'w-64' }: { value: string; onChange: (v: string) => void; placeholder: string; loading?: boolean; className?: string }) {
+/** How long the search waits after the last key before it searches. */
+const SEARCH_DELAY = 800
+
+/** `true` while the list's rows are on the way: every filter of the FilterBar is disabled. */
+const FiltersBusy = createContext(false)
+
+/** Search box that writes to the URL a moment after typing stops, with a clear button at the end. While the list
+ * loads it is read-only (it keeps the focus, so typing goes on when the rows are in). */
+export function SearchInput({ value, onChange, placeholder, className = 'w-64' }: { value: string; onChange: (v: string) => void; placeholder: string; className?: string }) {
+  const { t } = useI18n()
+  const busy = useContext(FiltersBusy)
   const [text, setText] = useState(value)
   useEffect(() => setText(value), [value])
   useEffect(() => {
     if (text === value) return
-    const id = setTimeout(() => onChange(text), 300)
+    const id = setTimeout(() => onChange(text), SEARCH_DELAY)
     return () => clearTimeout(id)
   }, [text]) // eslint-disable-line react-hooks/exhaustive-deps
-  const busy = loading || text !== value
+  const clear = () => {
+    setText('')
+    if (value) onChange('')
+  }
   return (
     <div className={cn('relative', className)}>
       <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-      <Input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} className="w-full pr-14 pl-8" />
-      {busy && <Loader2 className="pointer-events-none absolute top-1/2 right-8 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
+      <Input
+        type="text"
+        value={text}
+        readOnly={busy}
+        aria-busy={busy}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => e.key === 'Escape' && text && (e.preventDefault(), clear())}
+        placeholder={placeholder}
+        className={cn('w-full pr-8 pl-8', busy && 'cursor-not-allowed opacity-50')}
+      />
+      {text && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={clear}
+          aria-label={t('list.clearSearch')}
+          className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+        >
+          <X className="size-3.5" />
+        </button>
+      )}
     </div>
   )
 }
@@ -77,8 +107,9 @@ export interface FilterOption {
 }
 
 export function FilterSelect({ value, onChange, options, allLabel, className = 'w-48' }: { value: string; onChange: (v: string) => void; options: FilterOption[]; allLabel: string; className?: string }) {
+  const busy = useContext(FiltersBusy)
   return (
-    <Select value={value || ALL} onValueChange={onChange}>
+    <Select value={value || ALL} onValueChange={onChange} disabled={busy}>
       <SelectTrigger className={className}>
         <SelectValue />
       </SelectTrigger>
@@ -94,17 +125,20 @@ export function FilterSelect({ value, onChange, options, allLabel, className = '
   )
 }
 
-export function FilterBar({ children, active, onClear }: { children: ReactNode; active: boolean; onClear: () => void }) {
+/** The filters of a list; `loading` = its rows are on the way, and every filter is disabled until they are in. */
+export function FilterBar({ children, active, onClear, loading = false }: { children: ReactNode; active: boolean; onClear: () => void; loading?: boolean }) {
   const { t } = useI18n()
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {children}
-      {active && (
-        <Button variant="ghost" size="sm" onClick={onClear}>
-          <X /> {t('list.clearFilters')}
-        </Button>
-      )}
-    </div>
+    <FiltersBusy.Provider value={loading}>
+      <div className="flex flex-wrap items-center gap-2">
+        {children}
+        {active && (
+          <Button variant="ghost" size="sm" disabled={loading} onClick={onClear}>
+            <X /> {t('list.clearFilters')}
+          </Button>
+        )}
+      </div>
+    </FiltersBusy.Provider>
   )
 }
 
@@ -198,12 +232,32 @@ export function useLocalSort<T>(rows: T[], keys: Record<string, (row: T) => stri
   return { state, rows: sorted }
 }
 
-/** A list's table, scrolling under its fixed header; `loading` = its rows are on the way (a spinner below the header). */
-export function ScrollTable({ children, loading }: { children: ReactNode; loading?: boolean }) {
+/** A list's table, scrolling under its fixed header. `loading` = its rows are on the way: a bar runs along the
+ * bottom of the header; `empty` = there are no rows yet, and "Loading" shows below the header too. */
+export function ScrollTable({ children, loading, empty }: { children: ReactNode; loading?: boolean; empty?: boolean }) {
   const { t } = useI18n()
+  const table = useRef<HTMLTableElement>(null)
+  // the header's height: the bar sits on its bottom border
+  const [head, setHead] = useState(0)
+  useEffect(() => {
+    const thead = table.current?.tHead
+    if (!thead) return
+    const observer = new ResizeObserver(() => setHead(thead.offsetHeight))
+    observer.observe(thead)
+    return () => observer.disconnect()
+  }, [])
   return (
     <div className="min-h-0 flex-1 overflow-auto rounded-md border">
+      {loading && (
+        <div className="pointer-events-none sticky top-0 left-0 z-20 h-0 w-full">
+          <div className="absolute inset-x-0 h-0.5 overflow-hidden" style={{ top: Math.max(0, head - 2) }}>
+            <div className="list-loading-bar h-full w-1/4 rounded-full bg-primary" />
+          </div>
+        </div>
+      )}
       <table
+        ref={table}
+        aria-busy={loading || undefined}
         className={
           'w-full caption-bottom text-sm [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap ' +
           '[&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_thead]:bg-background [&_thead]:shadow-[inset_0_-1px_0_var(--border)] ' +
@@ -212,11 +266,7 @@ export function ScrollTable({ children, loading }: { children: ReactNode; loadin
       >
         {children}
       </table>
-      {loading && (
-        <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> {t('common.loading')}
-        </div>
-      )}
+      {loading && empty && <div className="py-10 text-center text-sm text-muted-foreground">{t('common.loading')}</div>}
     </div>
   )
 }

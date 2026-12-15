@@ -120,9 +120,9 @@ export function AppShell() {
             icon={Hammer}
             extra={edited > 0 ? <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums">{edited}</span> : undefined}
           />
+          <NavItem to="/settings" label="nav.settings" icon={Settings} />
         </nav>
         <div className="mt-auto space-y-2">
-          <NavItem to="/settings" label="nav.settings" icon={Settings} />
           <div className="px-1">
             <PreferencesMenu />
           </div>

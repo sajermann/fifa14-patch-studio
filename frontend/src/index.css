@@ -131,3 +131,13 @@
     @apply font-sans;
     }
 }
+
+/* A list loading: the bar that runs along the bottom border of the table's header (ScrollTable in lib/list.tsx). */
+.list-loading-bar {
+    animation: list-loading 1.1s ease-in-out infinite;
+}
+
+@keyframes list-loading {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(400%); }
+}

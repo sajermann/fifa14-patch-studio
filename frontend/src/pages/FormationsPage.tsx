@@ -34,7 +34,7 @@ export function FormationsPage() {
   const navigate = useNavigate()
   const from = useFrom({ key: 'nav.formations' })
   const text = usePositionsText()
-  const { data, isLoading } = useFormations()
+  const { data, isLoading, isFetching } = useFormations()
   const [q, setQ] = useState('')
   const [origin, setOrigin] = useState(ALL)
   const query = q.trim().toLowerCase()
@@ -101,7 +101,7 @@ export function FormationsPage() {
           onCreate={(n) => create.mutate(n)}
         />
       </div>
-      <FilterBar active={!!q || origin !== ALL} onClear={() => (setQ(''), setOrigin(ALL))}>
+      <FilterBar active={!!q || origin !== ALL} onClear={() => (setQ(''), setOrigin(ALL))} loading={isFetching}>
         <SearchInput value={q} onChange={setQ} placeholder={t('formations.search')} />
         <FilterSelect
           value={origin}
@@ -113,7 +113,7 @@ export function FormationsPage() {
           ]}
         />
       </FilterBar>
-      <ScrollTable loading={isLoading}>
+      <ScrollTable loading={isFetching} empty={!data}>
         <TableHeader>
           <TableRow>
             <SortHead field="name" label={t('col.name')} state={sorted.state} />

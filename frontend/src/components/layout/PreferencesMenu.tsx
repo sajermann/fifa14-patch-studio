@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { LANGS, useI18n, type Lang } from '@/i18n'
 import { useTheme } from '@/lib/theme'
+import { LangFlag } from '@/components/common/flags'
 
 const THEMES = [
   { value: 'light', key: 'prefs.themeLight', icon: Sun },
@@ -35,7 +36,7 @@ export function PreferencesMenu() {
           <DropdownMenuRadioGroup value={lang} onValueChange={(v) => setLang(v as Lang)}>
             {LANGS.map((l) => (
               <DropdownMenuRadioItem key={l.value} value={l.value}>
-                {l.label}
+                <LangFlag lang={l.value} /> {l.label}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>

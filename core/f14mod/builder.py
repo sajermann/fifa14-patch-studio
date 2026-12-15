@@ -811,7 +811,7 @@ def add_created_teams(db: Database, project: Project) -> int:
 
 def write_created_adboard_ids(db: Database, project: Project) -> int:
     """teams.adboardid of each created team that is not a copy: the board the game gives its league
-    (adboards.GAME_TABLE, else adboards.DEFAULT_BOARD), not the model team's (Palmeiras' board, 27/11/2026). Run after
+    (adboards.GAME_TABLE, else adboards.DEFAULT_BOARD), not the board of the model team it was made from. Run after
     write_members, when every team is in its leagues."""
     teams, links = db.table('teams'), db.table('leagueteamlinks')
     if not _has(teams, 'adboardid'):

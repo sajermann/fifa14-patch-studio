@@ -39,7 +39,7 @@ export function TournamentsPage() {
   const day = useDayText()
   const list = useListState(FILTERS)
   const fromLeague = useListState(['league'] as const)
-  const { data, isLoading } = useTournaments()
+  const { data, isFetching } = useTournaments()
   const all = data?.items ?? []
   const { q, country, format, origin, status } = list.values
   const wanted = fold(q.trim())
@@ -107,7 +107,7 @@ export function TournamentsPage() {
           </Button>
         </div>
       </div>
-      <FilterBar active={list.active} onClear={list.clear}>
+      <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>
         <SearchInput value={q} onChange={(v) => list.update({ q: v })} placeholder={t('tournaments.search')} />
         <FilterSelect
           value={country}
@@ -142,7 +142,7 @@ export function TournamentsPage() {
         />
         <BulkActions kind="tournament" selection={selection} invalidate={['tournaments', 'tournament']} />
       </FilterBar>
-      <ScrollTable loading={isLoading}>
+      <ScrollTable loading={isFetching} empty={!data}>
         <TableHeader>
           <TableRow>
             <TableHead className="w-8">

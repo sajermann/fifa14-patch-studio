@@ -100,7 +100,7 @@ export function ColorInput({ value, onChange }: { value: number[]; onChange: (v:
         type="color"
         value={toHex(value)}
         onChange={(e) => onChange(fromHex(e.target.value))}
-        className="h-9 w-12 cursor-pointer rounded-md border bg-transparent p-1"
+        className="h-9 w-12 cursor-pointer rounded-md border bg-transparent p-1 [&::-moz-color-swatch]:rounded-sm [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch]:rounded-sm [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
         aria-label={t('form.pickColor')}
       />
       <Input

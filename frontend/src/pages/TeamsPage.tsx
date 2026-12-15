@@ -26,7 +26,7 @@ export function TeamsPage() {
   const navigate = useNavigate()
   const from = useFrom({ key: 'nav.teams' })
   const list = useListState(FILTERS)
-  const { data, isFetching, isLoading, isPlaceholderData } = useList('teams', list.request, api.teams)
+  const { data, isFetching } = useList('teams', list.request, api.teams)
   // the project's items (created, or edited ones of the game) can be picked and deleted in bulk, like in the Street Studio
   const own = (r: { is_new: boolean; edited?: boolean }) => r.is_new || !!r.edited
   const selection = useListSelection((data?.items ?? []).filter(own).map((r) => r.id), data?.own_ids ?? [])
@@ -69,8 +69,8 @@ export function TeamsPage() {
         </Button>
       </div>
       <NewTeamDialog open={creating} onOpenChange={setCreating} pending={create.isPending} onCreate={(n) => create.mutate(n)} />
-      <FilterBar active={list.active} onClear={list.clear}>
-        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('teams.search')} loading={isLoading || isPlaceholderData} />
+      <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>
+        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('teams.search')} />
         <FilterSelect
           value={list.values.league}
           onChange={(v) => list.update({ league: v })}
@@ -91,7 +91,7 @@ export function TeamsPage() {
         />
         <BulkActions kind="team" selection={selection} invalidate={['teams', 'team', 'leagues', 'league', 'players']} />
       </FilterBar>
-      <ScrollTable loading={!data}>
+      <ScrollTable loading={isFetching} empty={!data}>
         <TableHeader>
           <TableRow>
             <TableHead className="w-8">

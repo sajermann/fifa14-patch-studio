@@ -82,6 +82,7 @@ export function FontListPage() {
   const numbers = useEquipmentList("numberfont");
   const names = useEquipmentList("namefont");
   const isLoading = numbers.isLoading || names.isLoading;
+  const isFetching = numbers.isFetching || names.isFetching;
   const error = numbers.error ?? names.error;
   const all = [...(numbers.data?.items ?? []), ...(names.data?.items ?? [])];
   const [type, setType] = useState(ALL);
@@ -235,6 +236,7 @@ export function FontListPage() {
           setOrigin(ALL),
           setStatus(ALL)
         )}
+        loading={isFetching}
       >
         <SearchInput value={q} onChange={setQ} placeholder={k("search")} />
         <FilterSelect
@@ -280,7 +282,7 @@ export function FontListPage() {
           invalidate={["equipment", "team", "kit-fonts"]}
         />
       </FilterBar>
-      <ScrollTable loading={isLoading}>
+      <ScrollTable loading={isFetching} empty={!numbers.data && !names.data}>
         <TableHeader>
           <TableRow>
             <TableHead className="w-8">

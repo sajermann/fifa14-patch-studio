@@ -81,7 +81,7 @@ export function PickerDialog<K extends string | number>({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {header}
-        <SearchInput value={query} onChange={onQuery} placeholder={placeholder} loading={loading} className="w-full" />
+        <SearchInput value={query} onChange={onQuery} placeholder={placeholder} className="w-full" />
         {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
         {/* fixed height: searching does not shrink the dialog (no flicker); many results scroll */}
         <div className={cn('h-96 overflow-y-auto pr-3', loading && shown.length > 0 && 'opacity-60')} aria-busy={loading}>

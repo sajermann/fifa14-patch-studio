@@ -309,6 +309,7 @@ export const ptBR = {
   'check.issue.patch_changed': 'Arquivos do patch instalado foram alterados por fora:',
 
   'list.clearFilters': 'Limpar filtros',
+  'list.clearSearch': 'Limpar pesquisa',
   'list.empty': 'Nada encontrado.',
   'list.range': '{first}–{last} de {total}',
   'list.perPage': '{count} por página',
@@ -661,7 +662,7 @@ export const ptBR = {
   'settings.license': 'Licença',
   'settings.disclaimer': 'Ferramenta independente feita por fãs. Não é afiliada, patrocinada nem aprovada pela Electronic Arts nem pela FIFA. O app não traz nenhum arquivo do jogo: ele só lê e altera a instalação que você tem.',
 
-  'prefs.themeSystem': 'Do sistema',
+  'prefs.themeSystem': 'Sistema',
   'prefs.themeLight': 'Claro',
   'prefs.themeDark': 'Escuro',
   'teams.newTeams': 'Times novos',

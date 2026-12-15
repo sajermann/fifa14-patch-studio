@@ -9,7 +9,7 @@ export type Params = Record<string, unknown>
 export type TFunction = (key: MessageKey, params?: Params) => string
 
 export const LANGS: { value: Lang; label: string }[] = [
-  { value: 'pt-BR', label: 'Português (Brasil)' },
+  { value: 'pt-BR', label: 'Português' },
   { value: 'en', label: 'English' },
 ]
 

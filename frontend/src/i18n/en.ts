@@ -274,7 +274,7 @@ export const en: Record<MessageKey, string> = {
   'setup.descriptionFirstRun': 'Before using the editor, tell where the game is installed and read the notice below.',
   'setup.description': 'Change the game folder. The app checks the folder again.',
   'setup.step1': 'FIFA 14 folder (the one with the Game folder or fifa14.exe)',
-  'setup.gameDirPlaceholder': 'e.g. C:\\Games\\FIFA 14',
+  'setup.gameDirPlaceholder': 'e.g. C:\\EA Sports\\FIFA 14',
   'setup.pickTitle': 'Choose the FIFA 14 folder',
   'setup.check': 'Check',
   'setup.checking': 'Checking the game files…',
@@ -311,6 +311,7 @@ export const en: Record<MessageKey, string> = {
   'check.issue.patch_changed': 'Files of the installed patch were changed by something else:',
 
   'list.clearFilters': 'Clear filters',
+  'list.clearSearch': 'Clear search',
   'list.empty': 'Nothing found.',
   'list.range': '{first}–{last} of {total}',
   'list.perPage': '{count} per page',

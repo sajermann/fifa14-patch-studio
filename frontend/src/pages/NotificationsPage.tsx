@@ -1,4 +1,4 @@
-import { Check, Loader2, Mail, Trash2, X } from 'lucide-react'
+import { Check, Mail, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { AppNotification, NotificationKind, NotificationReadState, NotificationSelection } from '@/api/types'
 import { useDateText } from '@/components/common/dates'
@@ -88,6 +88,7 @@ export function NotificationsPage() {
             setPicked(NONE)
             list.clear()
           }}
+          loading={query.isFetching}
         >
           <FilterSelect
             value={list.values.kind}
@@ -123,7 +124,7 @@ export function NotificationsPage() {
         </div>
       </div>
 
-      <ScrollTable>
+      <ScrollTable loading={query.isFetching} empty={!data}>
         <TableHeader>
           <TableRow>
             <TableHead className="w-8">
@@ -145,12 +146,10 @@ export function NotificationsPage() {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.length === 0 && (
+          {rows.length === 0 && !query.isLoading && (
             <TableRow>
               <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
-                {query.isLoading ? (
-                  <Loader2 className="inline animate-spin" />
-                ) : query.error ? (
+                {query.error ? (
                   t('notifications.loadFailed')
                 ) : list.active ? (
                   t('notifications.noneFiltered')

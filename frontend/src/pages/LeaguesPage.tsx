@@ -27,7 +27,7 @@ export function LeaguesPage() {
   const navigate = useNavigate()
   const from = useFrom({ key: 'nav.leagues' })
   const list = useListState(FILTERS)
-  const { data, isFetching, isLoading, isPlaceholderData } = useList('leagues', list.request, api.leagues)
+  const { data, isFetching } = useList('leagues', list.request, api.leagues)
   const options = useOptions().data
   const withLeagues = new Set(options?.league_countries ?? [])
   // the project's items (created, or edited ones of the game) can be picked and deleted in bulk, like in the Street Studio
@@ -64,8 +64,8 @@ export function LeaguesPage() {
           <Plus /> {t('league.new')}
         </Button>
       </div>
-      <FilterBar active={list.active} onClear={list.clear}>
-        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('leagues.search')} loading={isLoading || isPlaceholderData} />
+      <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>
+        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('leagues.search')} />
         <FilterSelect
           value={list.values.country}
           onChange={(v) => list.update({ country: v })}
@@ -98,7 +98,7 @@ export function LeaguesPage() {
         />
         <BulkActions kind="league" selection={selection} invalidate={['leagues', 'league', 'country', 'countries', 'teams']} />
       </FilterBar>
-      <ScrollTable loading={!data}>
+      <ScrollTable loading={isFetching} empty={!data}>
         <TableHeader>
           <TableRow>
             <TableHead className="w-8">

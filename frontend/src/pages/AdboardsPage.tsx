@@ -27,7 +27,7 @@ export function AdboardsPage() {
   const from = useFrom({ key: 'nav.adboards' })
   const nameOf = useAdboardName()
   const where = useCompetitionsText()
-  const { data, isLoading } = useAdboards()
+  const { data, isLoading, isFetching } = useAdboards()
   const [q, setQ] = useState('')
   const [origin, setOrigin] = useState(ALL)
   const query = q.trim().toLowerCase()
@@ -106,7 +106,7 @@ export function AdboardsPage() {
           onCreate={(n) => create.mutate(n)}
         />
       </div>
-      <FilterBar active={!!q || origin !== ALL} onClear={() => (setQ(''), setOrigin(ALL))}>
+      <FilterBar active={!!q || origin !== ALL} onClear={() => (setQ(''), setOrigin(ALL))} loading={isFetching}>
         <SearchInput value={q} onChange={setQ} placeholder={t('adboards.search')} />
         <FilterSelect
           value={origin}
@@ -120,7 +120,7 @@ export function AdboardsPage() {
         />
         <BulkActions kind="adboard" selection={selection} invalidate={['adboards', 'adboard', 'team', 'league']} />
       </FilterBar>
-      <ScrollTable loading={isLoading}>
+      <ScrollTable loading={isFetching} empty={!data}>
         <TableHeader>
           <TableRow>
             <TableHead className="w-8">

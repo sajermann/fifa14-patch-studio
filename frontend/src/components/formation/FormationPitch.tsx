@@ -24,9 +24,11 @@ const R = 8
 
 const clamp = (v: number) => Math.round(Math.min(0.99, Math.max(0.01, v)) * 100) / 100
 
-function Arrow({ x, y, run, dirs, dashed }: { x: number; y: number; run: number; dirs: Record<number, [number, number]>; dashed?: boolean }) {
-  const d = dirs[run]
-  if (!d) return null
+function Arrow({ x, y, run, dirs, dashed, vertical }: { x: number; y: number; run: number; dirs: Record<number, [number, number]>; dashed?: boolean; vertical?: boolean }) {
+  const found = dirs[run]
+  if (!found) return null
+  // the pitch upright (own goal at the bottom): forward is up, the left of the wide pitch is the left
+  const d: [number, number] = vertical ? [found[1], -found[0]] : found
   const len = Math.hypot(d[0], d[1])
   const [ux, uy] = [d[0] / len, d[1] / len]
   const [x1, y1] = [x + ux * (R + 1), y + uy * (R + 1)]
@@ -44,7 +46,8 @@ function Arrow({ x, y, run, dirs, dashed }: { x: number; y: number; run: number;
  * top to bottom): one dot per slot in its position's color, with its attacking (solid) and defending (dashed) run
  * arrows. With `onMove`, a dot can be dragged (offsets 0.01-0.99). `selected` / `onSelect`: the slot picked.
  * `inner` (text in the dot), `captions` (beside it), `dim` (a slot shown faded), `colors`, `onDrop` (something dragged onto a
- * slot) and `arrows={false}`: the squad's lineup drawn on the same pitch. */
+ * slot) and `arrows={false}`: the squad's lineup drawn on the same pitch. `vertical`: the pitch upright, own goal at the
+ * bottom (the squad, as the extractor), with the caption under the dot and the label under the caption. */
 export function FormationPitch({
   columns,
   labels,
@@ -58,6 +61,7 @@ export function FormationPitch({
   dim,
   colors,
   onDrop,
+  vertical = false,
 }: {
   columns: Record<string, number>
   labels?: string[]
@@ -72,17 +76,23 @@ export function FormationPitch({
   /** the position code whose color each dot takes, in place of its slot's (the squad: the player's own position) */
   colors?: (number | null | undefined)[]
   onDrop?: (slot: number) => void
+  vertical?: boolean
 }) {
   const svg = useRef<SVGSVGElement>(null)
   const [dragging, setDragging] = useState<number | null>(null)
+  const [w, h] = vertical ? [H, W] : [W, H]
+  // upright, the names go under the dots: a strip of grass behind the own goal line keeps the goalkeeper's on view
+  const behind = vertical ? 26 : 0
   const at = (e: React.PointerEvent) => {
     const box = svg.current!.getBoundingClientRect()
-    return { depth: clamp((e.clientX - box.left) / box.width), side: clamp((e.clientY - box.top) / box.height) }
+    const across = (e.clientX - box.left) / box.width
+    const down = ((e.clientY - box.top) / box.height) * ((h + behind) / h)
+    return vertical ? { depth: clamp(1 - down), side: clamp(across) } : { depth: clamp(across), side: clamp(down) }
   }
   return (
     <svg
       ref={svg}
-      viewBox={`0 0 ${W} ${H}`}
+      viewBox={`0 0 ${w} ${h + behind}`}
       className={cn('w-full touch-none select-none rounded-md', className)}
       onPointerMove={(e) => {
         if (dragging === null || !onMove) return
@@ -92,26 +102,40 @@ export function FormationPitch({
       onPointerUp={() => setDragging(null)}
       onPointerLeave={() => setDragging(null)}
     >
-      <rect width={W} height={H} fill="#2f5d34" />
-      {Array.from({ length: 6 }, (_, i) => (
-        <rect key={i} x={i * 50} width={25} height={H} fill="#356a3b" />
-      ))}
-      <g stroke="rgba(255,255,255,0.55)" strokeWidth={1.2} fill="none">
-        <rect x={2} y={2} width={W - 4} height={H - 4} />
-        <line x1={W / 2} y1={2} x2={W / 2} y2={H - 2} />
-        <circle cx={W / 2} cy={H / 2} r={24} />
-        <rect x={2} y={H / 2 - 44} width={44} height={88} />
-        <rect x={W - 46} y={H / 2 - 44} width={44} height={88} />
-        <rect x={2} y={H / 2 - 18} width={14} height={36} />
-        <rect x={W - 16} y={H / 2 - 18} width={14} height={36} />
-      </g>
+      <rect width={w} height={h + behind} fill="#2f5d34" />
+      {Array.from({ length: 6 }, (_, i) =>
+        vertical ? <rect key={i} y={i * 50} height={25} width={w} fill="#356a3b" /> : <rect key={i} x={i * 50} width={25} height={h} fill="#356a3b" />,
+      )}
+      {vertical ? (
+        <g stroke="rgba(255,255,255,0.55)" strokeWidth={1.2} fill="none">
+          <rect x={2} y={2} width={w - 4} height={h - 4} />
+          <line x1={2} y1={h / 2} x2={w - 2} y2={h / 2} />
+          <circle cx={w / 2} cy={h / 2} r={24} />
+          <rect x={w / 2 - 44} y={2} width={88} height={44} />
+          <rect x={w / 2 - 44} y={h - 46} width={88} height={44} />
+          <rect x={w / 2 - 18} y={2} width={36} height={14} />
+          <rect x={w / 2 - 18} y={h - 16} width={36} height={14} />
+        </g>
+      ) : (
+        <g stroke="rgba(255,255,255,0.55)" strokeWidth={1.2} fill="none">
+          <rect x={2} y={2} width={W - 4} height={H - 4} />
+          <line x1={W / 2} y1={2} x2={W / 2} y2={H - 2} />
+          <circle cx={W / 2} cy={H / 2} r={24} />
+          <rect x={2} y={H / 2 - 44} width={44} height={88} />
+          <rect x={W - 46} y={H / 2 - 44} width={44} height={88} />
+          <rect x={2} y={H / 2 - 18} width={14} height={36} />
+          <rect x={W - 16} y={H / 2 - 18} width={14} height={36} />
+        </g>
+      )}
       {Array.from({ length: SLOTS }, (_, i) => {
-        const x = (columns[`offset${i}y`] ?? 0.5) * W
-        const y = (columns[`offset${i}x`] ?? 0.5) * H
+        const depth = columns[`offset${i}y`] ?? 0.5
+        const side = columns[`offset${i}x`] ?? 0.5
+        const x = (vertical ? side : depth) * w
+        const y = (vertical ? 1 - depth : side) * h
         return (
           <g key={i} opacity={dim?.[i] ? 0.45 : 1}>
-            {arrows && <Arrow x={x} y={y} run={columns[`attackingdirection_${i}`] ?? 0} dirs={ATTACK_RUNS} />}
-            {arrows && <Arrow x={x} y={y} run={columns[`defensivedirection_${i}`] ?? 0} dirs={DEFENSE_RUNS} dashed />}
+            {arrows && <Arrow x={x} y={y} run={columns[`attackingdirection_${i}`] ?? 0} dirs={ATTACK_RUNS} vertical={vertical} />}
+            {arrows && <Arrow x={x} y={y} run={columns[`defensivedirection_${i}`] ?? 0} dirs={DEFENSE_RUNS} dashed vertical={vertical} />}
             <circle
               cx={x}
               cy={y}
@@ -141,13 +165,18 @@ export function FormationPitch({
                 {inner[i]}
               </text>
             )}
-            {captions?.[i] && (
+            {vertical && captions?.[i] && (
+              <text x={x} y={y + R + 7.5} textAnchor="middle" fontSize={6.5} fontWeight={700} fill="white" pointerEvents="none" style={{ paintOrder: 'stroke' }} stroke="rgba(0,0,0,0.6)" strokeWidth={2}>
+                {captions[i]}
+              </text>
+            )}
+            {!vertical && captions?.[i] && (
               <text x={x < 40 ? x + R + 2 : x - R - 2} y={y + 2.3} textAnchor={x < 40 ? 'start' : 'end'} fontSize={6.5} fontWeight={700} fill="white" pointerEvents="none" style={{ paintOrder: 'stroke' }} stroke="rgba(0,0,0,0.6)" strokeWidth={2}>
                 {captions[i]}
               </text>
             )}
             {labels?.[i] && (
-              <text x={x} y={y + R + 9} textAnchor="middle" fontSize={8} fill="white" pointerEvents="none" style={{ paintOrder: 'stroke' }} stroke="rgba(0,0,0,0.6)" strokeWidth={2}>
+              <text x={x} y={y + R + (vertical && captions?.[i] ? 15.5 : 9)} textAnchor="middle" fontSize={vertical ? 7 : 8} fill="white" pointerEvents="none" style={{ paintOrder: 'stroke' }} stroke="rgba(0,0,0,0.6)" strokeWidth={2}>
                 {labels[i]}
               </text>
             )}

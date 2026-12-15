@@ -126,7 +126,7 @@ function AddPlayerDialog({ open, onOpenChange, chosen, onPick }: { open: boolean
   )
 }
 
-/** The squad, laid out like the FS4 roster: formation (one of the game's 33, or one of the user's from the Formations
+/** The squad: formation (one of the game's 33, or one of the user's from the Formations
  * screen), one row per player (name with picture
  * and badges, number, position in the lineup = a starter's slot, the bench (28) or out of the squad (29), the captain
  * and takers he is, in the patch or not, remove) and, below, the card that picks the captain and each taker.
@@ -297,7 +297,9 @@ export function TeamSquad({
     }
   }
   return (
-    <div className="space-y-4">
+    // as the extractor: the list and the takers on the left, the lineup on a vertical pitch in its own card on the right
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="min-w-0 space-y-4">
       <Section
         title={
           <>
@@ -323,81 +325,11 @@ export function TeamSquad({
         }
       >
         <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-          <span className="flex items-center gap-2">
-            {t('squad.formation')}
-            <Button
-              variant="outline"
-              className={cn('min-w-44 justify-between font-normal', !current && 'border-amber-500 text-amber-700 dark:text-amber-400')}
-              onClick={() => setPickingFormation(true)}
-            >
-              {current ? (
-                <span className="flex items-center gap-2">
-                  <FormationMini positions={current.positions} className="h-5 w-7" />
-                  {current.name}
-                </span>
-              ) : (
-                t('squad.formationPick')
-              )}
-              <ChevronDown className="opacity-50" />
-            </Button>
-          </span>
-          <PickerDialog
-            open={pickingFormation}
-            onOpenChange={(o) => {
-              setPickingFormation(o)
-              if (!o) setFormationQuery('')
-            }}
-            title={t('formations.choose')}
-            description={t('squad.formationPickHint')}
-            placeholder={t('formations.search')}
-            query={formationQuery}
-            onQuery={setFormationQuery}
-            groups={formationGroups}
-            empty={t('field.pick.empty')}
-            actionLabel={t('field.pick.choose')}
-            onPick={(id) => {
-              changeFormation(String(id))
-              setPickingFormation(false)
-              setFormationQuery('')
-            }}
-          />
           <span className={cn('tabular-nums', starters.length !== 11 && 'text-amber-600 dark:text-amber-400')}>{t('squad.starters', { count: starters.length })}</span>
           <span className="tabular-nums">{t('squad.bench', { count: rows.filter((r) => r.slot === BENCH).length })}</span>
         </div>
-        {current?.is_new && (
-          <p className="mb-2 text-xs text-muted-foreground">
-            {t('squad.importedFormationHint', { count: current.teams ?? 1 })}{' '}
-            <Link to={`/formations/${current.id}`} className="underline underline-offset-4">
-              {t('squad.openFormation')}
-            </Link>
-          </p>
-        )}
         {starters.length < 11 && rows.length >= 11 && <p className="mb-2 text-xs text-amber-600 dark:text-amber-400">{t('squad.fillHint')}</p>}
         {kept.length < 11 && <p className="mb-2 text-xs text-amber-600 dark:text-amber-400">{t('squad.tooFew')}</p>}
-        <div className="grid gap-4 2xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)]">
-        <div className="max-w-xl space-y-2">
-          {laidOut?.spots ? (
-            <FormationPitch
-              columns={pitchColumns}
-              arrows={false}
-              captions={slots.map(posName)}
-              inner={occupants.map((r) => (r?.jersey != null ? String(r.jersey) : null))}
-              labels={occupants.map((r) => (r ? shortName(info[r.player]?.name ?? `#${r.player}`) : '—'))}
-              dim={occupants.map((r) => !r)}
-              colors={occupants.map((r) => (r ? info[r.player]?.position : undefined))}
-              selected={pickedSlot !== undefined && pickedSlot < BENCH ? slots.indexOf(pickedSlot) : null}
-              onSelect={(i) => pick(placeAt(i))}
-              onDrop={(i) => {
-                if (dragged) swap(dragged, placeAt(i))
-                setDragged(null)
-                setPicked(null)
-              }}
-            />
-          ) : (
-            <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">{t('squad.pitchEmpty')}</p>
-          )}
-          <p className="text-xs text-muted-foreground">{t('squad.pitchHint')}</p>
-        </div>
         <FillScroll reserve={SCROLL_RESERVE}>
         <Table>
           <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--border)]">
@@ -515,7 +447,6 @@ export function TeamSquad({
           </TableBody>
         </Table>
         </FillScroll>
-        </div>
         <AddPlayerDialog
           open={adding}
           onOpenChange={setAdding}
@@ -567,6 +498,77 @@ export function TeamSquad({
               </div>
             )
           })}
+        </div>
+      </Section>
+      </div>
+      <Section title={t('squad.formation')} className="xl:sticky xl:top-0">
+        <div className="space-y-2">
+          {/* the formation picked here; the pitch below shows the lineup in it */}
+          <Button
+            variant="outline"
+            className={cn('w-full justify-between font-normal', !current && 'border-amber-500 text-amber-700 dark:text-amber-400')}
+            onClick={() => setPickingFormation(true)}
+          >
+            {current ? (
+              <span className="flex items-center gap-2">
+                <FormationMini positions={current.positions} className="h-5 w-7" />
+                {current.name}
+              </span>
+            ) : (
+              t('squad.formationPick')
+            )}
+            <ChevronDown className="opacity-50" />
+          </Button>
+          <PickerDialog
+            open={pickingFormation}
+            onOpenChange={(o) => {
+              setPickingFormation(o)
+              if (!o) setFormationQuery('')
+            }}
+            title={t('formations.choose')}
+            description={t('squad.formationPickHint')}
+            placeholder={t('formations.search')}
+            query={formationQuery}
+            onQuery={setFormationQuery}
+            groups={formationGroups}
+            empty={t('field.pick.empty')}
+            actionLabel={t('field.pick.choose')}
+            onPick={(id) => {
+              changeFormation(String(id))
+              setPickingFormation(false)
+              setFormationQuery('')
+            }}
+          />
+          {current?.is_new && (
+            <p className="text-xs text-muted-foreground">
+              {t('squad.importedFormationHint', { count: current.teams ?? 1 })}{' '}
+              <Link to={`/formations/${current.id}`} className="underline underline-offset-4">
+                {t('squad.openFormation')}
+              </Link>
+            </p>
+          )}
+          {laidOut?.spots ? (
+            <FormationPitch
+              columns={pitchColumns}
+              vertical
+              arrows={false}
+              captions={slots.map(posName)}
+              inner={occupants.map((r) => (r?.jersey != null ? String(r.jersey) : null))}
+              labels={occupants.map((r) => (r ? shortName(info[r.player]?.name ?? `#${r.player}`) : '—'))}
+              dim={occupants.map((r) => !r)}
+              colors={occupants.map((r) => (r ? info[r.player]?.position : undefined))}
+              selected={pickedSlot !== undefined && pickedSlot < BENCH ? slots.indexOf(pickedSlot) : null}
+              onSelect={(i) => pick(placeAt(i))}
+              onDrop={(i) => {
+                if (dragged) swap(dragged, placeAt(i))
+                setDragged(null)
+                setPicked(null)
+              }}
+            />
+          ) : (
+            <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">{t('squad.pitchEmpty')}</p>
+          )}
+          <p className="text-xs text-muted-foreground">{t('squad.pitchHint')}</p>
         </div>
       </Section>
     </div>
