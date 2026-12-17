@@ -121,7 +121,7 @@ import sqlite3
 import time
 
 from . import fifa14, formation as formations
-from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, GENERIC, PICTURES, STADIUMS, FileStore
+from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, GENERIC, PICTURES, STADIUMS, FileStore, StoredFile
 
 SCHEMA_VERSION = 22  # 22: tournaments (tournament_names)
 FILES_SUFFIX = '_files'  # project.sqlite keeps its files in project_files/ (f14mod.filestore)
@@ -1336,6 +1336,16 @@ class Project:
         out = {name: self.file_bytes(rel) for name, rel in rows}
         return {k: v for k, v in out.items() if v is not None}
 
+    def player_stored_files(self, player_id: int) -> dict[str, StoredFile]:
+        """As player_files, as StoredFile (the build links them into the patch without reading them)."""
+        con = self.connect()
+        try:
+            rows = con.execute('SELECT name, file FROM player_files WHERE player_id = ?', (player_id,)).fetchall()
+        finally:
+            con.close()
+        out = {name: self.files.stored(rel) for name, rel in rows if rel}
+        return {k: v for k, v in out.items() if v is not None}
+
     # ---- stadiums the user creates -----------------------------------------------------------------------------
 
     @_dated
@@ -1439,6 +1449,16 @@ class Project:
         finally:
             con.close()
         return self.file_bytes(r[0]) if r else None
+
+    def stadium_scene_stored(self, stadium_id: int, name: str) -> StoredFile | None:
+        """As stadium_scene_file, as a StoredFile (the build links it into the patch without reading it)."""
+        con = self.connect()
+        try:
+            r = con.execute('SELECT file FROM stadium_scene WHERE stadium_id = ? AND name = ?',
+                            (stadium_id, name)).fetchone()
+        finally:
+            con.close()
+        return self.files.stored(r[0]) if r and r[0] else None
 
     def stadium_scene_digest(self, stadium_id: int) -> str:
         """One text that changes when any scene file of the stadium changes."""
@@ -1814,6 +1834,9 @@ class VisibleProject:
 
     def player_files(self, player_id: int) -> dict[str, bytes]:
         return {} if self._out('player', player_id) else self._project.player_files(player_id)
+
+    def player_stored_files(self, player_id: int) -> dict[str, StoredFile]:
+        return {} if self._out('player', player_id) else self._project.player_stored_files(player_id)
 
     def all_adboard_links(self, kind: str) -> dict[int, int]:
         """Without the boards left out of the patch and the teams/leagues left out of it."""

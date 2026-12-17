@@ -26,6 +26,7 @@ import struct
 from PIL import Image
 
 from . import chunk, fifa14, images, rendercdb
+from .filestore import StoredFile
 from .project import STADIUM_ID_MARK, STADIUM_PICTURE
 
 # {regex of a file name: game path with {id} and the regex groups}
@@ -194,10 +195,15 @@ def _template(project, sid: int) -> int | None:
     return project.stadium_source(sid) if project.is_created('stadium', sid) else sid
 
 
-def stadium_file(files, project, sid: int, path: str) -> bytes | None:
+def stadium_file(files, project, sid: int, path: str, stored: bool = False):
     """A file of a stadium (`path` = its game path under `sid`): its own (the folder the user gave), else the one of
-    the stadium it starts from (a game stadium: its own in the game; the menu pictures only, once it has a folder)."""
+    the stadium it starts from (a game stadium: its own in the game; the menu pictures only, once it has a folder).
+    stored: an own file that goes as it is comes as a filestore.StoredFile (the build links it, without reading)."""
     mark = _marked(path, sid)
+    if stored and not path.endswith('.lnx'):
+        found = project.stadium_scene_stored(sid, mark)
+        if found is not None:
+            return found
     own = project.stadium_scene_file(sid, mark)
     if own is not None:
         return _glares_renamed(own, path, sid) if path.endswith('.lnx') else own
@@ -248,7 +254,10 @@ def own_pictures(project, sid: int) -> list[int]:
 
 def _draw_pictures(project, sid: int, read) -> dict[str, bytes]:
     """{game path: archive} of the menu pictures the user gave the stadium, drawn into its archives (`read(path)` =
-    the archive it has; one that cannot take the picture keeps its own)."""
+    the archive it has, bytes or a StoredFile; one that cannot take the picture keeps its own)."""
+    def read_bytes(path):
+        data = read(path)
+        return data.read() if isinstance(data, StoredFile) else data
     out = {}
     for v in PICTURE_VARIANTS:
         picture = project.picture('stadium', sid, picture_slot(v))
@@ -257,19 +266,19 @@ def _draw_pictures(project, sid: int, read) -> dict[str, bytes]:
         img = images.decode_png(picture[0])
         for pattern in (SMALL_PICTURE, LARGE_PICTURE):
             path = pattern.format(v, id=sid)
-            archive = read(path)
+            archive = read_bytes(path)
             made = picture_archive(archive, img) if archive is not None else None
             if made is not None:
                 out[path] = made
     return out
 
 
-def patch_files(files, project, sid: int) -> dict[str, bytes]:
-    """{game path: bytes} of a created stadium: its scene (own or the template's) and its menu pictures (with the
+def patch_files(files, project, sid: int) -> dict:
+    """{game path: bytes or StoredFile} of a created stadium: its scene (own or the template's) and its menu pictures (with the
     user's pictures drawn into them)."""
     out = {}
     for path in game_paths(sid):
-        data = stadium_file(files, project, sid, path)
+        data = stadium_file(files, project, sid, path, stored=True)
         if data is not None:
             out[path] = data
     # a stadium without menu archives (made from scratch) draws the user's pictures into the generic stadium's
@@ -277,15 +286,17 @@ def patch_files(files, project, sid: int) -> dict[str, bytes]:
     return out
 
 
-def game_stadium_files(files, project, sid: int) -> dict[str, bytes]:
-    """{game path: bytes} of a game stadium the user changed: the files of the folder the user gave it (under its id)
+def game_stadium_files(files, project, sid: int) -> dict:
+    """{game path: bytes or StoredFile} of a game stadium the user changed: the files of the folder the user gave it (under its id)
     and the menu pictures the user replaced (drawn into the folder's archives, else the game's)."""
     out = {}
     for name in project.stadium_scene_list(sid):
         if name == LIGHTING:
             continue
-        data = project.stadium_scene_file(sid, name)
-        out[own_name(name, sid)] = _glares_renamed(data, name, sid) if name.endswith('.lnx') else data
+        if name.endswith('.lnx'):
+            out[own_name(name, sid)] = _glares_renamed(project.stadium_scene_file(sid, name), name, sid)
+        else:  # as it is: linked into the patch, not read
+            out[own_name(name, sid)] = project.stadium_scene_stored(sid, name)
     out.update(_draw_pictures(project, sid, lambda p: out.get(p) or files.read(p)))
     return out
 

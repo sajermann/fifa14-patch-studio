@@ -32,6 +32,19 @@ def digest(data: bytes) -> str:
     return hashlib.sha1(data).hexdigest()
 
 
+class StoredFile:
+    """A file of the store that goes into the patch as it is: the build links it there (f14mod.builder), without
+    reading or writing its bytes. digest: the SHA-1 of its bytes (its name)."""
+    __slots__ = ('path', 'digest')
+
+    def __init__(self, path: str, digest_: str):
+        self.path, self.digest = path, digest_
+
+    def read(self) -> bytes:
+        with open(self.path, 'rb') as f:
+            return f.read()
+
+
 class FileStore:
     def __init__(self, root: str):
         self.root = root
@@ -66,6 +79,13 @@ class FileStore:
                 return f.read()
         except OSError:
             return None
+
+    def stored(self, rel: str) -> StoredFile | None:
+        """The file as a StoredFile (None when it is not on disk)."""
+        full = self.path(rel)
+        if not os.path.isfile(full):
+            return None
+        return StoredFile(full, os.path.basename(rel).split('.')[0])
 
     def release(self, con, files) -> None:
         """Removes the files no row points to any more (`files` = the ones some rows just left)."""

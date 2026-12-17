@@ -21,7 +21,9 @@ import hashlib
 import io
 import os
 import shutil
+import tempfile
 import threading
+import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import wait as wait_futures
 
@@ -34,6 +36,7 @@ from . import (adboards, bh, buildcache, compdata, crowd, dressing, equipment, f
                tournament_files, tournaments, workers)
 from .big import BigArchive, normalize, rebuild
 from .dbedit import Database, LanguageStrings, Table
+from .filestore import StoredFile
 from .gamefs import DATABASE, GameFiles
 from .project import (ADBOARD_PICTURE, DEFAULT_LANG, EQUIPMENT_KINDS, EQUIPMENT_PICTURE, GENERIC_ITEMS, MENU_ANIMATED,
                       MENU_KIND, MENU_PAGE, MENU_PICTURE, UI_ID, UI_KIND, Project)
@@ -56,17 +59,34 @@ class BuildCancelled(Exception):
 
 
 class PatchBuilder:
+    """The files of the patch being built. Their bytes go to a staging folder as soon as they are made, never kept in
+    memory: a patch with stadiums is tens of GB, more than the machine's memory (the whole patch in memory made the
+    build page to disk and even fail with MemoryError). write() moves that folder to the patch's place."""
+
     def __init__(self, files: GameFiles, pool: ThreadPoolExecutor | None = None,
-                 cache: buildcache.BuildCache | None = None, name_of=None):
+                 cache: buildcache.BuildCache | None = None, name_of=None, staging: str | None = None):
         self.files = files
-        self.entries: dict[str, bytes] = {}  # game path -> new bytes
+        self.entries: dict[str, str] = {}  # game path -> SHA-1 of its new bytes (the bytes: under staging/files)
         self.removed: set[str] = set()  # game paths the game must no longer find (no loose file, record zeroed)
         self.pool = pool  # threads for the pictures (None = made at once)
         self.cache = cache
         self.game_key = ''  # buildcache.game_fingerprint of files (set by build when there is a cache)
         self.name_of = name_of  # (kind, id) -> shown name, for the progress
-        self.jobs: list[tuple[Future, str, str]] = []  # pictures being made: (future of {path: bytes}, kind, name)
+        # pictures being made: (future of ({path: SHA-1}, cached, job folder), kind, name)
+        self.jobs: list[tuple[Future, str, str]] = []
         self.from_cache: set[str] = set()  # game paths whose bytes the build cache gave
+        # staging: a folder of its own, emptied first (None = a temporary folder); on the patch's disk, write() only
+        # renames it
+        if staging is None:
+            staging = tempfile.mkdtemp(prefix='f14-build-')
+        elif os.path.isdir(staging):
+            shutil.rmtree(staging)
+        self.staging = staging
+        self._files_dir = os.path.join(staging, 'files')  # laid out like the patch
+        self._jobs_dir = os.path.join(staging, 'jobs')  # each picture job's files, until collect() takes them
+        self._job_count = 0
+        self._lock = threading.Lock()
+        self._dirs: set[str] = set()  # staging folders already made
 
     def put_all(self, files: dict[str, bytes], cached: bool) -> None:
         for path, data in files.items():
@@ -77,13 +97,24 @@ class PatchBuilder:
                 self.from_cache.discard(normalize(path))
 
     def put(self, game_path: str, data: bytes) -> None:
-        self.entries[normalize(game_path)] = data
-        self.removed.discard(normalize(game_path))
+        key = normalize(game_path)
+        self.entries[key] = _store(self._files_dir, key, data, self._dirs)
+        self.removed.discard(key)
+
+    def read(self, game_path: str) -> bytes | None:
+        """The new bytes put for a game path (None when the patch does not bring it)."""
+        key = normalize(game_path)
+        if key not in self.entries:
+            return None
+        with open(_staged(self._files_dir, key), 'rb') as f:
+            return f.read()
 
     def remove(self, game_path: str) -> None:
         """The game no longer finds this archive entry (nothing happens to a path no indexed archive has)."""
-        self.entries.pop(normalize(game_path), None)
-        self.removed.add(normalize(game_path))
+        key = normalize(game_path)
+        if self.entries.pop(key, None) is not None:
+            _unstage(self._files_dir, key)
+        self.removed.add(key)
 
     def name(self, kind: str, oid: int, project: 'Project | None' = None) -> str:
         """What the progress says about an entity: its shown name, else the project's name, else its id."""
@@ -100,17 +131,23 @@ class PatchBuilder:
 
     def later(self, kind: str, name: str, key: str | None, make) -> None:
         """make() -> {game path: bytes}, run in the thread pool (Pillow releases the GIL) or reused from the cache
-        under key; collect() puts the files in once they are all made. kind / name: what the progress says while the
-        build waits for it (kit, crest, photo, league, flag)."""
+        under key; its files go to a staging folder of the job as soon as it ends (not kept in memory) and collect()
+        puts them in once they are all made. kind / name: what the progress says while the build waits for it (kit,
+        crest, photo, league, flag)."""
+        with self._lock:
+            self._job_count += 1
+            folder = os.path.join(self._jobs_dir, str(self._job_count))
+
         def run():
+            made = None
             if key is not None:
-                found = self.cache.get(key)
-                if found is not None:
-                    return found, True
-            made = make()
-            if key is not None:
-                self.cache.put(key, made)
-            return made, False
+                made = self.cache.get(key)
+            cached = made is not None
+            if not cached:
+                made = make()
+                if key is not None:
+                    self.cache.put(key, made)
+            return {normalize(p): _store(folder, normalize(p), data, self._dirs) for p, data in made.items()}, cached, folder
         if self.pool is None:
             future: Future = Future()
             future.set_result(run())
@@ -130,27 +167,56 @@ class PatchBuilder:
                     done = k + sum(1 for f, _, _ in self.jobs[k:] if f.done())
                     progress('images', done, total, kind=kind, name=name)
                 wait_futures([future], timeout=0.5)
-            self.put_all(*future.result())
+            made, cached, folder = future.result()
+            for path, sha in made.items():
+                target = _staged(self._files_dir, path)
+                if os.path.dirname(target) not in self._dirs:
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    self._dirs.add(os.path.dirname(target))
+                os.replace(_staged(folder, path), target)
+                self.entries[path] = sha
+                self.removed.discard(path)
+                if cached:
+                    self.from_cache.add(path)
+                else:
+                    self.from_cache.discard(path)
         self.jobs = []
+
+    def discard(self) -> None:
+        """Deletes the staging folder (a build that failed or was stopped; write() moved what it needed)."""
+        shutil.rmtree(self.staging, ignore_errors=True)
 
     def write(self, out_dir: str, progress=None) -> dict:
         """Writes the patch into out_dir (emptied first); returns a summary. progress('files', done, total)."""
-        if os.path.isdir(out_dir):
-            shutil.rmtree(out_dir)
-        os.makedirs(out_dir)
         locale_path = self.files._loose.get(LOCALE)  # noqa: SLF001 - the archive file (or its backup)
         locale_entries = BigArchive(locale_path).entries if locale_path else {}
-        to_locale = {k: v for k, v in self.entries.items() if k in locale_entries}
-        loose = {k: v for k, v in self.entries.items() if k not in locale_entries}
+        to_locale = {}
+        for k in [k for k in self.entries if k in locale_entries]:  # they go into locale.big, never loose
+            to_locale[k] = self.read(k)
+            _unstage(self._files_dir, k)
+            del self.entries[k]
+        loose = dict(self.entries)
         total = len(loose) + 1
-        hashes: dict[str, str] = {}  # {patch path: SHA-1}: the install copies only what differs from the installed
-        for k, (path, data) in enumerate(loose.items()):
-            if progress and k % 20 == 0:
-                progress('files', k, total)
-            _write_hashed(out_dir, path, data, hashes)
+        if progress:
+            progress('files', 0, total)
+        old = None
+        if os.path.isdir(out_dir):  # out of the way at once; deleted in the background (tens of thousands of files)
+            old = f'{os.path.abspath(out_dir)}{OLD_PATCH}{uuid.uuid4().hex[:8]}'
+            os.replace(out_dir, old)
+        os.makedirs(os.path.dirname(os.path.abspath(out_dir)), exist_ok=True)
+        os.makedirs(self._files_dir, exist_ok=True)
+        try:  # the staging folder becomes the patch: a rename on the same disk
+            os.replace(self._files_dir, out_dir)
+        except OSError:  # another disk
+            shutil.move(self._files_dir, out_dir)
+        os.makedirs(out_dir, exist_ok=True)
+        hashes: dict[str, str] = dict(loose)  # {patch path: SHA-1}: the install copies only what differs
         indexes = self._zero_indexes(set(loose) | self.removed, out_dir, hashes)
         if to_locale:
             _write_hashed(out_dir, LOCALE, rebuild(locale_path, to_locale), hashes)
+        self.discard()
+        if old is not None:
+            _delete_later(old)
         if progress:
             progress('files', total, total)
         # files of the patch the build cache gave whole: "N files, X new and Y reused from the cache"
@@ -182,6 +248,65 @@ class PatchBuilder:
     def _original(self, rel: str, default: str) -> str:
         """The clean copy of a file of the game folder (its backup when a patch of this app replaced it)."""
         return self.files._substitutes.get(normalize(rel), default)  # noqa: SLF001
+
+
+def _staged(folder: str, rel: str) -> str:
+    return os.path.join(folder, *rel.split('/'))
+
+
+def _bytes(data: 'bytes | StoredFile') -> bytes:
+    return data.read() if isinstance(data, StoredFile) else data
+
+
+def _store(folder: str, rel: str, data: 'bytes | StoredFile', made_dirs: set[str]) -> str:
+    """Puts one staged file (rel: its game path) and returns its SHA-1. A StoredFile (a project file going as it
+    is: faces, stadium scenes) is hard linked, neither read nor written (the patch's tens of GB were read and written
+    again on every build); copied when the disk cannot link it. A staged file is never written through: it may be a
+    link to the project's file. made_dirs: the folders already made (os.makedirs on every file was a good part of
+    the build)."""
+    target = _staged(folder, rel)
+    parent = os.path.dirname(target)
+    if parent not in made_dirs:
+        os.makedirs(parent, exist_ok=True)
+        made_dirs.add(parent)
+    if os.path.lexists(target):
+        os.remove(target)
+    if isinstance(data, StoredFile):
+        try:
+            os.link(data.path, target)
+        except OSError:  # another disk, a file system without links, a file with too many links
+            shutil.copyfile(data.path, target)
+        return data.digest
+    with open(target, 'wb') as f:
+        f.write(data)
+    return hashlib.sha1(data).hexdigest()
+
+
+def _unstage(folder: str, rel: str) -> None:
+    """Removes a staged file and the folders it leaves empty (up to folder)."""
+    target = _staged(folder, rel)
+    os.remove(target)
+    parent, root = os.path.dirname(target), os.path.abspath(folder)
+    while os.path.abspath(parent) != root and not os.listdir(parent):
+        os.rmdir(parent)
+        parent = os.path.dirname(parent)
+
+
+OLD_PATCH = '.old-'  # a replaced patch, until it is deleted: <patch folder>.old-<random>
+
+
+def _delete_later(folder: str) -> None:
+    """Deletes a folder in the background (the build does not wait for it)."""
+    threading.Thread(target=shutil.rmtree, args=(folder,), kwargs={'ignore_errors': True}, daemon=True).start()
+
+
+def _delete_old_patches(out_dir: str) -> None:
+    """The replaced patches an earlier build did not get to delete (the app was closed meanwhile)."""
+    parent, name = os.path.split(os.path.abspath(out_dir))
+    if os.path.isdir(parent):
+        for entry in os.listdir(parent):
+            if entry.startswith(name + OLD_PATCH):
+                _delete_later(os.path.join(parent, entry))
 
 
 def _write_hashed(out_dir: str, rel: str, data: bytes, hashes: dict[str, str]) -> None:
@@ -1176,8 +1301,8 @@ def write_player_files(files: GameFiles, db: Database, project: Project, builder
             continue
         if face['source'] == 'player':
             own = {kind: files.read(path.format(face['player'])) for kind, path in fifa14.PLAYER_FACE_FILES.items()}
-        else:
-            own = project.player_files(pid)
+        else:  # the project's files: linked into the patch, only the meshes are read (faceconv's check)
+            own = project.player_stored_files(pid)
         own = {kind: data for kind, data in own.items() if data is not None and kind in fifa14.PLAYER_FACE_FILES}
         if not all(kind in own for kind in fifa14.FACE_REQUIRED):
             raise BuildError('player_face_missing', str(pid))
@@ -1197,7 +1322,9 @@ def write_player_files(files: GameFiles, db: Database, project: Project, builder
                 else:  # never the part the game has under his id (another face's): the face goes without it
                     builder.remove(path.format(pid))
             convertible = {k: v for k, v in own.items() if k not in filled}
-            if face['source'] != 'player' and faceconv.face_needs_conversion(convertible):
+            if face['source'] != 'player' and faceconv.face_needs_conversion(
+                    {k: _bytes(v) for k, v in convertible.items() if k in faceconv.MESHES}):
+                convertible = {k: _bytes(v) for k, v in convertible.items()}
                 if template is None:
                     template = _face_template(files)
                 builder.later('face', builder.name('player', pid, project),
@@ -1494,7 +1621,7 @@ def write_dressings(files: GameFiles, project: Project, builder: 'PatchBuilder')
     stadiums = sorted(project.with_picture('stadium', dressing.SLOT))
     if not stadiums and not project.created('stadium') and not project.with_stadium_scene():
         return None
-    current = builder.entries.get(normalize(dressing.SCRIPT)) or files.read(dressing.SCRIPT)
+    current = builder.read(dressing.SCRIPT) or files.read(dressing.SCRIPT)
     if current is None:
         if stadiums:
             raise BuildError('dressing_script', dressing.SCRIPT)
@@ -1735,7 +1862,7 @@ def write_tournaments(files: GameFiles, project: Project, builder: 'PatchBuilder
     if rows is None or ini is None:  # an installation without the competition engine's files
         return {'written': [], 'hidden': 0, 'skipped': [
             {'id': oid, 'code': 'no_competition_files', 'detail': ''} for oid in project.created('tournament')]}
-    raw, meta = builder.entries.get(normalize(DATABASE)) or files.read(DATABASE), files.read(fifa14.META)
+    raw, meta = builder.read(DATABASE) or files.read(DATABASE), files.read(fifa14.META)
     leagues, teams = tournaments.read_leagues(Database(raw, t3db.load_meta(meta)))
     made = tournament_files.make(rows, project, leagues, teams, getattr(project, 'international', None))
     for name, data in made.pop('files').items():
@@ -2032,95 +2159,102 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         project = tournament_files.with_international(project, _game_ids(files, 'nations', 'nationid'),
                                                       _game_ids(files, 'leagues', 'leagueid'))
     pool = ThreadPoolExecutor(max_workers=worker_count)
-    builder = PatchBuilder(files, pool, cache, name_of)
-    if cache is not None:
-        builder.game_key = buildcache.game_fingerprint(files)
-    say(f'{worker_count} worker(s)' + (', cache on' if cache is not None else ', no cache'))
-
-    # ---- the language texts first: they run in worker processes while the database is edited
-    edits = language_edits(project)
-    menu = menu_names(files, project)  # the menus' names: every language gets its own text or the game's
-    languages = sorted({os.path.basename(p)[:-3] for p in files.list('data/loc/') if p.endswith('.db')})
-    base_languages = [n for n in languages if not n.endswith('_upd')]
-    text_version = buildcache.code_version('dbedit') + buildcache.function_source(language_files)
-    texts = []  # (lang, files made or a workers.Task)
-    to_make = []
-    for lang in base_languages:
-        wanted = {**edits.get(DEFAULT_LANG, {}), **edits.get(lang, {})}
-        fill = {k: v for k, v in edits.get(FILL_ONLY, {}).items() if k not in wanted}
-        if not wanted and not fill and not menu:
-            continue
-        args = (lang, files.read(f'data/loc/{lang}.db'), files.read(f'data/loc/{lang}_upd.db'), wanted, fill, menu)
-        k = buildcache.key('language', text_version, *args) if cache is not None else None
-        found = cache.get(k) if k is not None else None
-        texts.append([lang, k, found])
-        if found is None:
-            to_make.append((texts[-1], args))
-    procs = workers.Pool(min(worker_count, len(to_make)) if len(to_make) > 1 else 1, log_fn=say)
+    # staging: next to the patch (same disk: write() renames it), emptied first; never the patch itself, which a
+    # build that fails or is stopped leaves as it was
+    _delete_old_patches(out_dir)
+    builder = PatchBuilder(files, pool, cache, name_of, staging=os.path.abspath(out_dir) + '.building')
     try:
-        for entry, args in to_make:
-            task = entry[2] = procs.submit(language_files, *args)
-            if entry[1] is not None:  # kept as soon as its worker ends, even if the build stops later
-                task.on_success(functools.partial(cache.put, entry[1]))
-        check()
+        if cache is not None:
+            builder.game_key = buildcache.game_fingerprint(files)
+        say(f'{worker_count} worker(s)' + (', cache on' if cache is not None else ', no cache'))
 
-        # ---- database (its pictures go to the thread pool)
-        database = write_database(files, project, builder, part, birthdate_years)
-        part('adboards')
-        boards = write_adboards(files, project, builder)
-        dressings = write_dressings(files, project, builder)
-        part('equipment')
-        gear = write_equipment(files, project, builder)
-        generic = write_generic(project, builder)
-        fonts = write_fonts(project, builder)
-        menu = write_menus(files, project, builder)
-        part('interface')
-        screens = write_interface(files, project, builder)
-        part('stadiums')
-        stadiums = write_stadiums(files, project, builder)
-        part('tournaments')
-        cups = write_tournaments(files, project, builder)
-        step('database', DATABASE_SCALE, DATABASE_SCALE)
-        check()
-        pictures = created_pictures(files, project, builder)
+        # ---- the language texts first: they run in worker processes while the database is edited
+        edits = language_edits(project)
+        menu = menu_names(files, project)  # the menus' names: every language gets its own text or the game's
+        languages = sorted({os.path.basename(p)[:-3] for p in files.list('data/loc/') if p.endswith('.db')})
+        base_languages = [n for n in languages if not n.endswith('_upd')]
+        text_version = buildcache.code_version('dbedit') + buildcache.function_source(language_files)
+        texts = []  # (lang, files made or a workers.Task)
+        to_make = []
+        for lang in base_languages:
+            wanted = {**edits.get(DEFAULT_LANG, {}), **edits.get(lang, {})}
+            fill = {k: v for k, v in edits.get(FILL_ONLY, {}).items() if k not in wanted}
+            if not wanted and not fill and not menu:
+                continue
+            args = (lang, files.read(f'data/loc/{lang}.db'), files.read(f'data/loc/{lang}_upd.db'), wanted, fill, menu)
+            k = buildcache.key('language', text_version, *args) if cache is not None else None
+            found = cache.get(k) if k is not None else None
+            texts.append([lang, k, found])
+            if found is None:
+                to_make.append((texts[-1], args))
+        procs = workers.Pool(min(worker_count, len(to_make)) if len(to_make) > 1 else 1, log_fn=say)
+        try:
+            for entry, args in to_make:
+                task = entry[2] = procs.submit(language_files, *args)
+                if entry[1] is not None:  # kept as soon as its worker ends, even if the build stops later
+                    task.on_success(functools.partial(cache.put, entry[1]))
+            check()
 
-        # ---- pictures
-        step('images', 0, len(builder.jobs))
-        builder.collect(step, check)
-        step('images', 1, 1)
-        check()
+            # ---- database (its pictures go to the thread pool)
+            database = write_database(files, project, builder, part, birthdate_years)
+            part('adboards')
+            boards = write_adboards(files, project, builder)
+            dressings = write_dressings(files, project, builder)
+            part('equipment')
+            gear = write_equipment(files, project, builder)
+            generic = write_generic(project, builder)
+            fonts = write_fonts(project, builder)
+            menu = write_menus(files, project, builder)
+            part('interface')
+            screens = write_interface(files, project, builder)
+            part('stadiums')
+            stadiums = write_stadiums(files, project, builder)
+            part('tournaments')
+            cups = write_tournaments(files, project, builder)
+            step('database', DATABASE_SCALE, DATABASE_SCALE)
+            check()
+            pictures = created_pictures(files, project, builder)
 
-        # ---- texts
-        total = len(base_languages)
-        skipped = total - len(texts)
-        for k, entry in enumerate(texts):
-            lang, key, made = entry
-            cached = not isinstance(made, workers.Task)
-            if isinstance(made, workers.Task):
-                while not made.finished():
+            # ---- pictures
+            step('images', 0, len(builder.jobs))
+            builder.collect(step, check)
+            step('images', 1, 1)
+            check()
+
+            # ---- texts
+            total = len(base_languages)
+            skipped = total - len(texts)
+            for k, entry in enumerate(texts):
+                lang, key, made = entry
+                cached = not isinstance(made, workers.Task)
+                if isinstance(made, workers.Task):
+                    while not made.finished():
+                        check()
+                        step('texts', skipped + k, total, kind='language', name=lang)
+                        if made.future is None:
+                            break  # runs here, in result()
+                        made.wait(0.5)
                     check()
                     step('texts', skipped + k, total, kind='language', name=lang)
-                    if made.future is None:
-                        break  # runs here, in result()
-                    made.wait(0.5)
-                check()
-                step('texts', skipped + k, total, kind='language', name=lang)
-                made = made.result()
-                if key is not None:  # already there when its worker ended (put keeps the first)
-                    cache.put(key, made)
-            builder.put_all(made, cached)
-        step('texts', total, total)
-        check()
-    finally:
-        pool.shutdown(cancel_futures=True)
-        procs.shutdown()  # waits for the languages being made: they still go to the cache
-    if cache is not None:
-        removed = cache.prune()
-        say(f'cache: {cache.hits} reused, {cache.misses} made, {removed} old entries removed')
+                    made = made.result()
+                    if key is not None:  # already there when its worker ended (put keeps the first)
+                        cache.put(key, made)
+                builder.put_all(made, cached)
+            step('texts', total, total)
+            check()
+        finally:
+            pool.shutdown(cancel_futures=True)
+            procs.shutdown()  # waits for the languages being made: they still go to the cache
+        if cache is not None:
+            removed = cache.prune()
+            say(f'cache: {cache.hits} reused, {cache.misses} made, {removed} old entries removed')
 
-    # ---- files
-    step('files', 0, 1)
-    summary = builder.write(out_dir, step)
+        # ---- files
+        step('files', 0, 1)
+        summary = builder.write(out_dir, step)
+    except BaseException:  # after the pools stopped: nothing writes to the staging folder any more
+        builder.discard()
+        raise
     summary['missing_strings'] = []
     summary['database'] = database
     summary['pictures'] = pictures
