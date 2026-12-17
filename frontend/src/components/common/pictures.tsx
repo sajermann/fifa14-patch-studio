@@ -89,10 +89,11 @@ export function Photo({ id, size = 64, className, available }: { id: number; siz
   return <GameImage url={`/api/image/photo/${id}?size=${size}`} alt="" className={className} available={available} fallback={<User className="size-1/2" />} />
 }
 
-/** A league's logo (`version` = when the user's picture was saved, so a new one is fetched; `gameOnly` = the game's
- * logo even when the user has a picture). */
-export function LeagueImage({ id, size, className, available, version, gameOnly }: { id: number; size?: number; className?: string; available?: boolean; version?: number | null; gameOnly?: boolean }) {
-  const params = [size ? `size=${size}` : '', version ? `own=${version}` : '', gameOnly ? 'game_only=true' : ''].filter(Boolean).join('&')
+/** One of a league's pictures (`slot`: the logo by default; f14mod.leaguepictures), as it goes to the game (`version` =
+ * when the user's pictures were saved, so a new one is fetched; `gameOnly` = the game's picture even when the user has
+ * one). */
+export function LeagueImage({ id, size, className, available, version, gameOnly, slot }: { id: number; size?: number; className?: string; available?: boolean; version?: number | string | null; gameOnly?: boolean; slot?: string }) {
+  const params = [size ? `size=${size}` : '', version ? `own=${version}` : '', gameOnly ? 'game_only=true' : '', slot && slot !== 'logo' ? `slot=${slot}` : ''].filter(Boolean).join('&')
   return <GameImage url={`/api/image/league/${id}${params ? `?${params}` : ''}`} alt="" className={className} available={available} fallback={<ImageOff className="size-1/2" />} />
 }
 

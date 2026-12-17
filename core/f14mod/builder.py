@@ -32,7 +32,7 @@ import re
 from PIL import Image
 
 from . import (adboards, bh, buildcache, compdata, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
-               interface, menus, patchlimits, rendercdb, rx3, stadium_files, t3db, teamkits,
+               interface, leaguepictures, menus, patchlimits, rendercdb, rx3, stadium_files, t3db, teamkits,
                tournament_files, tournaments, workers)
 from .big import BigArchive, normalize, rebuild
 from .dbedit import Database, LanguageStrings, Table
@@ -803,22 +803,18 @@ def created_pictures(files: GameFiles, project: Project, builder: 'PatchBuilder'
     and the flags the user chose: a created country copies the flag of the country chosen (Rest of World by default),
     a country of the game can take another one's flag too."""
     count = 0
-    logos = project.with_picture('league', 'logo')
-    for lid in logos:  # the user's picture: the eight league pictures drawn from it
-        png_data = project.picture('league', lid, 'logo')[0]
+    created = set(project.created('league'))
+    for lid in sorted(leaguepictures.with_pictures(project) | created):
+        # the user's pictures (each as uploaded, the missing ones made from them: f14mod.leaguepictures); a created
+        # league fills what is left with a plain tile of its short name
+        own = leaguepictures.own_pictures(project, lid)
+        text = league_tile_text(project, lid) if lid in created else None
         builder.later('league', builder.name('league', lid, project),
-                      builder.key('league_logo', ('images',), lid, png_data, fifa14.LEAGUE_PICTURES),
-                      functools.partial(_league_logo_files, lid, png_data))
-        count += len(fifa14.LEAGUE_PICTURES)
-    for lid in project.created('league'):
-        if lid in logos:
-            continue
-        names = project.names('league', lid)
-        text = _shown_name(names, 'abbr') or _shown_name(names, 'abbr15') or _shown_name(names) or str(lid)
-        builder.later('league', builder.name('league', lid, project),
-                      builder.key('league_tile', ('images',), lid, text, fifa14.LEAGUE_PICTURES),
-                      functools.partial(_league_tile_files, lid, text))
-        count += len(fifa14.LEAGUE_PICTURES)
+                      builder.key('league_pictures', ('leaguepictures', 'images'), lid, text or '',
+                                  *[x for slot in sorted(own) for x in (slot, own[slot])]),
+                      functools.partial(leaguepictures.files, lid, own, text))
+        count += sum(1 for slot in leaguepictures.SLOTS
+                     if text is not None or leaguepictures.source(slot, own) is not None)
     drawn = project.with_picture('country', 'flag')
     for nid in drawn:  # the user's picture: the four flag files drawn from it
         png_data = project.picture('country', nid, 'flag')[0]
@@ -840,14 +836,10 @@ def created_pictures(files: GameFiles, project: Project, builder: 'PatchBuilder'
     return count
 
 
-def _league_logo_files(lid: int, png_data: bytes) -> dict[str, bytes]:
-    return {pattern.format(lid): images.league_from_picture(png_data, size)
-            for pattern, (size, _dark) in fifa14.LEAGUE_PICTURES.items()}
-
-
-def _league_tile_files(lid: int, text: str) -> dict[str, bytes]:
-    return {pattern.format(lid): images.league_picture(size, dark, text)
-            for pattern, (size, dark) in fifa14.LEAGUE_PICTURES.items()}
+def league_tile_text(project: Project, lid: int) -> str:
+    """The text of a created league's plain tile (images.league_picture): its shortest name."""
+    names = project.names('league', lid)
+    return _shown_name(names, 'abbr') or _shown_name(names, 'abbr15') or _shown_name(names) or str(lid)
 
 
 def _flag_files(files: GameFiles, nid: int, png_data: bytes) -> dict[str, bytes]:

@@ -9,6 +9,8 @@ a = Analysis(
     ['run_backend.py'],
     pathex=['.', '../core'],
     datas=[('../frontend/dist', 'frontend_dist')],
+    # the DXT encoder in Rust (tools/build_native.py), loaded by f14mod.dxt from f14mod/_native/
+    binaries=[('../core/f14mod/_native/f14native.dll', 'f14mod/_native')],
     # uvicorn picks its loop/protocol implementations by name at runtime
     hiddenimports=collect_submodules('uvicorn') + collect_submodules('f14mod') + collect_submodules('f14api'),
     excludes=['pytest', 'httpx'],

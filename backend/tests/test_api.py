@@ -361,6 +361,15 @@ def test_league_logo_hidden_and_team_list(client):
     assert row['has_logo'] and not row['hidden']
     assert client.delete(f'/api/leagues/{lid}/logo').json()['own_logo'] is None
 
+    # each of the eight pictures: its own, and the image route shows any slot (here the small logo, as uploaded)
+    small = client.put(f'/api/leagues/{lid}/pictures/small', json={'data': data}).json()
+    assert set(small['own_pictures']) == {'small'} and small['own_logo'] is None
+    shown = Image.open(io.BytesIO(client.get(f'/api/image/league/{lid}', params={'slot': 'small'}).content))
+    assert shown.size == (256, 256) and shown.getpixel((128, 128))[0] > 150  # the 40x20 picture fitted whole
+    assert client.get(f'/api/image/league/{lid}', params={'slot': 'small_dark'}).status_code == 200
+    assert client.put(f'/api/leagues/{lid}/pictures/nope', json={'data': data}).status_code == 400
+    assert client.delete(f'/api/leagues/{lid}/pictures/small').json()['own_pictures'] == {}
+
     hidden = client.put(f'/api/leagues/{lid}/hidden', json={'hidden': True}).json()
     assert hidden['hidden']
     assert next(x for x in client.get('/api/leagues').json()['items'] if x['id'] == lid)['hidden']

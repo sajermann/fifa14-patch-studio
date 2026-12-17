@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from . import settings  # noqa: I001 - first: it puts the core folder on the path
 
-from f14mod import (buildcache, builder, crowd, fields, fifa14, flags, fontitems, genericparts, images, install_check, installer, kitprint,  # noqa: E402
+from f14mod import (buildcache, builder, crowd, fields, fifa14, flags, fontitems, genericparts, images, install_check, installer, kitprint, leaguepictures,  # noqa: E402
                     preview, rx3, stadium3d, stadium_files, teamkits, workers)
 
 from f14mod.project import EQUIPMENT_KINDS  # noqa: E402
@@ -333,6 +333,10 @@ def league_detail(lid: int):
         out = queries.league(con, lang(), lid)
     if out is None:
         raise ApiError(404, 'not_found')
+    # the league pictures the game has a file for (the Images tab: the others are made from the user's pictures)
+    files = game.files() if game.state == 'ready' else None
+    out['game_pictures'] = [slot for slot, pattern in fifa14.LEAGUE_PICTURE_SLOTS.items()
+                            if files is not None and files.exists(pattern.format(lid))]
     return out
 
 
@@ -708,8 +712,11 @@ def create_league(body: CreateBody):
             for name in ('level', 'countryid', 'extra_countries'):
                 if current.get(name) is not None:
                     wanted.setdefault(name, current[name])
-            own = project().picture('league', body.template, 'logo')
-            logo = own[0] if own else _game_picture_png(fifa14.LEAGUE_IMAGES['logo'].format(body.template))
+            # the template's own pictures (all of them), else the game's logo
+            logo = leaguepictures.own_pictures(project(), body.template) or None
+            if logo is None:
+                game_logo = _game_picture_png(fifa14.LEAGUE_IMAGES['logo'].format(body.template))
+                logo = {'logo': game_logo} if game_logo is not None else None
             if body.copy_teams:
                 rows = con.execute('SELECT team_id, hidden FROM v_league_teams WHERE league_id = ? ORDER BY ord, '
                                    'team_id', (body.template,)).fetchall()
@@ -730,8 +737,8 @@ def create_league(body: CreateBody):
     if same:
         project().save('league', lid, names, {k: v for k, v in kept.items() if k not in same})
     project().set_members(lid, teams, hidden)
-    if logo is not None:
-        project().set_picture('league', lid, 'logo', logo)
+    for slot, png in (logo or {}).items():
+        project().set_picture('league', lid, slot, png)
     with db() as con:
         return queries.league(con, lang(), lid)
 
@@ -969,15 +976,18 @@ def flag_preview(body: PictureBody, size: Optional[int] = None):
 
 
 @app.post('/api/league-logo-preview')
-def league_logo_preview(body: PictureBody, size: Optional[int] = None):
-    """A chosen picture fitted as the league's logo, without saving it (the page saves it with Save)."""
+def league_logo_preview(body: PictureBody, size: Optional[int] = None, slot: str = 'logo'):
+    """A chosen picture as it goes to one of the league's pictures (f14mod.leaguepictures: as uploaded, fitted whole),
+    without saving it (the page saves it with Save)."""
+    if slot not in leaguepictures.SLOTS:
+        raise ApiError(400, 'bad_slot', slot)
     import base64
     import binascii
     try:
         png = images.normalize_picture(base64.b64decode(body.data, validate=True))
     except (images.PictureError, binascii.Error) as e:
         raise ApiError(400, 'bad_picture', str(e))
-    img = images.fit(images.decode_png(png), (256, 256))
+    img = images.place(images.decode_png(png), leaguepictures.size(slot))
     if size:
         img = images.thumbnail(img, min(max(size, 16), 512))
     return Response(images.png(img), media_type='image/png', headers={'Cache-Control': 'no-store'})
@@ -1010,23 +1020,33 @@ def remove_flag(cid: int):
 
 
 @app.get('/api/image/league/{lid}')
-def league_image(lid: int, size: Optional[int] = None, game_only: bool = False):
-    """The league's logo: the user's picture (as it goes to the game, fitted in the square), else the game's file.
-    `game_only` skips the user's picture."""
-    own = None if game_only else project().picture('league', lid, 'logo')
-    if own:
-        img = images.fit(images.decode_png(own[0]), (256, 256))
-        if size:
-            img = images.thumbnail(img, min(max(size, 16), 512))
-        return Response(images.png(img), media_type='image/png', headers={'Cache-Control': 'no-cache'})
-    return _picture('league', lid, fifa14.LEAGUE_IMAGES['logo'].format(lid), size)
+def league_image(lid: int, size: Optional[int] = None, game_only: bool = False, slot: str = 'logo'):
+    """One of the league's pictures (`slot`, f14mod.leaguepictures; the logo by default) as it goes to the game: made
+    from the user's pictures, else a created league's plain tile, else the game's file. `game_only` skips the user's
+    pictures."""
+    if slot not in leaguepictures.SLOTS:
+        raise ApiError(400, 'bad_slot', slot)
+    if not game_only:
+        p = project()
+        img = leaguepictures.picture(slot, leaguepictures.own_pictures(p, lid))
+        if img is None and p.is_created('league', lid):
+            img = images.decode_dds(images.league_picture(leaguepictures.size(slot), leaguepictures.is_dark(slot),
+                                                          builder.league_tile_text(p, lid)))
+        if img is not None:
+            if size:
+                img = images.thumbnail(img, min(max(size, 16), 512))
+            return Response(images.png(img), media_type='image/png', headers={'Cache-Control': 'no-cache'})
+    return _picture(f'league_{slot}', lid, fifa14.LEAGUE_PICTURE_SLOTS[slot].format(lid), size)
 
 
-@app.put('/api/leagues/{lid}/logo')
-def upload_league_logo(lid: int, body: PictureBody):
-    """The league's own picture: the patch draws the eight league pictures from it."""
+@app.put('/api/leagues/{lid}/pictures/{slot}')
+def upload_league_picture(lid: int, slot: str, body: PictureBody):
+    """One of the league's own pictures (f14mod.leaguepictures): it goes to the game as uploaded; the ones the league
+    has no picture for are made from the others."""
     import base64
     import binascii
+    if slot not in leaguepictures.SLOTS:
+        raise ApiError(400, 'bad_slot', slot)
     with db() as con:
         if queries.league(con, lang(), lid) is None:
             raise ApiError(404, 'not_found')
@@ -1034,19 +1054,32 @@ def upload_league_logo(lid: int, body: PictureBody):
         png = images.normalize_picture(base64.b64decode(body.data, validate=True))
     except (images.PictureError, binascii.Error) as e:
         raise ApiError(400, 'bad_picture', str(e))
-    project().set_picture('league', lid, 'logo', png)
+    project().set_picture('league', lid, slot, png)
     with db() as con:
         return queries.league(con, lang(), lid)
 
 
-@app.delete('/api/leagues/{lid}/logo')
-def remove_league_logo(lid: int):
-    project().set_picture('league', lid, 'logo', None)
+@app.delete('/api/leagues/{lid}/pictures/{slot}')
+def remove_league_picture(lid: int, slot: str):
+    if slot not in leaguepictures.SLOTS:
+        raise ApiError(400, 'bad_slot', slot)
+    project().set_picture('league', lid, slot, None)
     with db() as con:
         out = queries.league(con, lang(), lid)
     if out is None:
         raise ApiError(404, 'not_found')
     return out
+
+
+@app.put('/api/leagues/{lid}/logo')
+def upload_league_logo(lid: int, body: PictureBody):
+    """The league's logo (upload_league_picture of 'logo')."""
+    return upload_league_picture(lid, 'logo', body)
+
+
+@app.delete('/api/leagues/{lid}/logo')
+def remove_league_logo(lid: int):
+    return remove_league_picture(lid, 'logo')
 
 
 class HiddenBody(BaseModel):

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ImageOff, Loader2, Medal, Plus, RotateCcw, Trash2, Upload, UserMinus } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Loader2, Medal, Plus, RotateCcw, Trash2, UserMinus } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { usePickerList } from '@/lib/pickerList'
 import { AdboardChoice, type PendingAdboard } from '@/components/adboard/AdboardChoice'
@@ -35,13 +35,11 @@ import { useOptions, useStatus, useToken } from '@/state/queries'
 import { useTournaments } from '@/components/tournament/rules'
 import { useConfederationName } from './CountriesPage'
 import { ExportButton } from '@/components/common/ShareExport'
+import { LeaguePictures, type LeagueSlot, type PendingPicture, type PendingPictures } from '@/components/league/LeaguePictures'
 
-const TABS = ['data', 'countries', 'teams', 'adboard', 'raw'] as const
+const TABS = ['data', 'images', 'countries', 'teams', 'adboard', 'raw'] as const
 /** The league's teams shown on the page (a league can have more: the rest is counted). */
 const SHOWN_TEAMS = 100
-
-/** The logo picture chosen (or removed) but not saved yet: Save sends it with the rest of the form. */
-type PendingLogo = { data: string; url: string } | 'remove' | null
 
 /** Dialog: every team not in the league, with a search; the team stays in its other leagues and also plays in
  * this one (the Street Studio's Add team). */
@@ -99,15 +97,27 @@ export function LeaguePage() {
   const [pickingCountry, setPickingCountry] = useState(false)
   const nations = useOptions().data?.nations ?? []
   const [deleting, setDeleting] = useState(false)
-  const [pendingLogo, setPendingLogo] = useState<PendingLogo>(null)
+  // the pictures chosen (or removed) but not saved yet: Save sends them with the rest of the form
+  const [pendingPictures, setPendingPictures] = useState<PendingPictures>({})
   // the team list being edited (null = the saved one); Save sends it with the rest of the form
   const [pendingTeams, setPendingTeams] = useState<{ ids: number[]; hidden: number[] } | null>(null)
   const [pendingAdboard, setPendingAdboard] = useState<PendingAdboard>(null)
+  const pendingLogo = pendingPictures.logo
   const pendingUrl = pendingLogo && pendingLogo !== 'remove' ? pendingLogo.url : null
-  useEffect(() => () => void (pendingUrl && URL.revokeObjectURL(pendingUrl)), [pendingUrl])
+  // a preview no longer shown is let go
+  const previewUrls = Object.values(pendingPictures).flatMap((p) => (p && p !== 'remove' ? [p.url] : []))
+  const previewKey = previewUrls.join(' ')
+  useEffect(() => () => previewKey.split(' ').forEach((u) => u && URL.revokeObjectURL(u)), [previewKey])
+  const setPicture = (slot: LeagueSlot, change: PendingPicture | null) =>
+    setPendingPictures((current) => {
+      const next = { ...current }
+      if (change === null) delete next[slot]
+      else next[slot] = change
+      return next
+    })
   const hide = usePendingHide(data?.hidden)
   const clearPending = () => {
-    setPendingLogo(null)
+    setPendingPictures({})
     setPendingTeams(null)
     setPendingAdboard(null)
     hide.clear()
@@ -119,8 +129,10 @@ export function LeaguePage() {
     invalidate: ['leagues', 'teams', 'team', 'options', 'country', 'countries'],
     save: async (f) => {
       let saved = await api.saveLeague(id, f.names, f.fields)
-      if (pendingLogo === 'remove') saved = await api.removeLeagueLogo(id)
-      else if (pendingLogo) saved = await api.uploadLeagueLogo(id, pendingLogo.data)
+      for (const [slot, change] of Object.entries(pendingPictures)) {
+        if (change === 'remove') saved = await api.removeLeaguePicture(id, slot)
+        else if (change) saved = await api.uploadLeaguePicture(id, slot, change.data)
+      }
       if (pendingTeams) {
         // the game's teams again: the league goes back to following the game
         saved =
@@ -137,7 +149,7 @@ export function LeaguePage() {
       clearPending()
       return api.resetLeague(id)
     },
-    extraDirty: pendingLogo !== null || pendingTeams !== null || pendingAdboard !== null || hide.pending !== null,
+    extraDirty: Object.keys(pendingPictures).length > 0 || pendingTeams !== null || pendingAdboard !== null || hide.pending !== null,
     onDiscard: clearPending,
     // a created league has no name of the game: its "All" name is required (an original one keeps the game's)
     invalid: (f) => !!data?.is_new && !f.names.full?.[ALL]?.trim(),
@@ -179,15 +191,11 @@ export function LeaguePage() {
     placeholderData: (previous) => previous,
   })
   const countriesById = new Map((countryRows.data?.items ?? []).map((r) => [r.id, r]))
-  const fileInput = useRef<HTMLInputElement>(null)
-  const chooseLogo = useMutation({
-    mutationFn: async (file: File) => {
-      const picture = await readPicture(file)
-      return { data: picture, url: URL.createObjectURL(await api.leagueLogoPreview(picture, 256)) }
-    },
-    onSuccess: (chosen) => setPendingLogo(chosen),
-    onError: (e: Error) => toast.error(e.message),
-  })
+  /** A picture chosen for one slot: shown as it goes to the game (the backend's preview), saved with Save. */
+  const pickPicture = async (slot: LeagueSlot, file: File) => {
+    const picture = await readPicture(file)
+    setPicture(slot, { data: picture, url: URL.createObjectURL(await api.leagueLogoPreview(picture, 512, slot)) })
+  }
   const remove = useMutation({
     mutationFn: () => api.deleteLeague(id),
     onSuccess: () => {
@@ -201,7 +209,6 @@ export function LeaguePage() {
     },
   })
   if (isLoading || !data) return <LoadingBlock />
-  const hasOwnLogo = pendingLogo === 'remove' ? false : !!pendingLogo || !!data.own_logo
   const logo = (size: number, className: string) =>
     pendingUrl ? (
       <img src={pendingUrl} alt="" className={cn('object-contain', className)} />
@@ -265,6 +272,7 @@ export function LeaguePage() {
       <Tabs {...tabs}>
         <TabsList>
           <TabsTrigger value="data">{t('team.tab.data')}</TabsTrigger>
+          <TabsTrigger value="images">{t('tab.images')}</TabsTrigger>
           <TabsTrigger value="countries">
             {t('col.countries')} ({countryIds.length})
           </TabsTrigger>
@@ -283,38 +291,6 @@ export function LeaguePage() {
             setField={entity.setField}
             columns=""
             title={() => t('league.dataTitle')}
-            extra={{
-              info: (
-                <div className="flex flex-wrap items-center gap-4 border-b pb-4">
-                  <div className="flex size-30 shrink-0 items-center justify-center rounded-md bg-muted/40 p-3">{logo(256, 'size-24')}</div>
-                  <div className="min-w-0 flex-1 basis-64 space-y-2">
-                    <p className="text-xs text-muted-foreground">{hasOwnLogo ? t('league.logoOwn') : t(data.is_new ? 'league.logoHintNew' : 'league.logoHint')}</p>
-                    {pendingLogo && <p className="text-xs text-amber-600 dark:text-amber-400">{t(pendingLogo === 'remove' ? 'league.logoRemovePending' : 'league.logoPending')}</p>}
-                    <div className="flex flex-wrap gap-2">
-                      <input
-                        ref={fileInput}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp,image/bmp,image/gif"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0]
-                          if (file) chooseLogo.mutate(file)
-                          e.target.value = ''
-                        }}
-                      />
-                      <Button variant="outline" size="sm" disabled={chooseLogo.isPending} onClick={() => fileInput.current?.click()}>
-                        {chooseLogo.isPending ? <Loader2 className="animate-spin" /> : <Upload />} {t('league.logoUpload')}
-                      </Button>
-                      {hasOwnLogo && (
-                        <Button variant="ghost" size="sm" onClick={() => setPendingLogo(data.own_logo ? 'remove' : null)}>
-                          <ImageOff /> {t('league.logoRemove')}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ),
-            }}
           />
           <NamesGrid
             kind="league"
@@ -324,6 +300,18 @@ export function LeaguePage() {
             names={entity.form.names}
             setNames={entity.setNames}
             required={data.is_new ? ['full'] : []}
+          />
+        </TabsContent>
+        <TabsContent value="images">
+          <LeaguePictures
+            id={id}
+            isNew={data.is_new}
+            saved={data.own_pictures ?? {}}
+            game={data.game_pictures ?? []}
+            pending={pendingPictures}
+            onPick={pickPicture}
+            onRemove={(slot) => setPicture(slot, 'remove')}
+            onUndo={(slot) => setPicture(slot, null)}
           />
         </TabsContent>
         <TabsContent value="countries">

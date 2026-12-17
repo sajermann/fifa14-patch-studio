@@ -1,0 +1,16 @@
+[package]
+name = "f14native"
+version = "0.0.0"  # not used: the app version lives only in desktop/src-tauri/tauri.conf.json
+edition = "2021"
+description = "Native helpers of f14mod (loaded with ctypes): the DXT1 encoder of f14mod.dxt"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

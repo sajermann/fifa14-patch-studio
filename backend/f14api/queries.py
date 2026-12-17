@@ -724,8 +724,9 @@ def league(con, lang: str, lid: int) -> dict | None:
     custom = con.execute('SELECT 1 FROM p.league_members_set WHERE league_id = ?', (lid,)).fetchone() is not None
     game_team_ids = [] if head['is_new'] else [r[0] for r in con.execute(
         'SELECT team_id FROM league_teams WHERE league_id = ? ORDER BY team_id', (lid,))]
-    own_logo = con.execute("SELECT updated_at FROM p.pictures WHERE kind = 'league' AND id = ? AND slot = 'logo'",
-                           (lid,)).fetchone()
+    own_pictures = {r[0]: r[1] for r in con.execute(
+        "SELECT slot, updated_at FROM p.pictures WHERE kind = 'league' AND id = ?", (lid,))}
+    own_logo = (own_pictures['logo'],) if 'logo' in own_pictures else None
     hidden = con.execute("SELECT 1 FROM p.hidden WHERE kind = 'league' AND id = ?", (lid,)).fetchone() is not None
     extra = con.execute("SELECT value FROM p.fields WHERE kind = 'league' AND id = ? AND field = 'extra_countries'",
                         (lid,)).fetchone()
@@ -737,7 +738,7 @@ def league(con, lang: str, lid: int) -> dict | None:
     game_country = con.execute('SELECT country_id FROM leagues WHERE id = ?', (lid,)).fetchone()
     return {**dict(head), 'db_name': row['db_name'], 'is_new': bool(head['is_new']),
             'has_logo': bool(row['has_logo']) or own_logo is not None, 'game_has_logo': bool(row['has_logo']),
-            'own_logo': own_logo[0] if own_logo else None, 'hidden': hidden, 'game_team_ids': game_team_ids,
+            'own_logo': own_logo[0] if own_logo else None, 'own_pictures': own_pictures, 'hidden': hidden, 'game_team_ids': game_team_ids,
             'game_hidden': game_country is not None and game_country[0] in (0, *fifa14.UNLISTED_NATIONS),
             # every country the league shows in is hidden in the game (or the league is hidden in it): the league is
             # hidden too

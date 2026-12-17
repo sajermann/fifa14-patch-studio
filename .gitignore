@@ -25,5 +25,7 @@ dist/
 .vite/
 /backend/build/
 /desktop/src-tauri/target/
+/core/native/target/
+/core/f14mod/_native/
 /desktop/src-tauri/gen/
 /desktop/release/

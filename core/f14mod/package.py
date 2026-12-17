@@ -238,7 +238,7 @@ class _Converter:
             tables['league_adboards'] = [{'adboard_id': board}]
         images = lg.get('images') or {}
         self.record('league', lg['source_id'], _names(names, fifa14.LEAGUE_NAME_STRINGS, lg.get('language_names')), values,
-                    {'logo': self.image(images.get('logo'))}, tables)
+                    {slot: self.image(images.get(slot)) for slot in fifa14.LEAGUE_PICTURE_SLOTS}, tables)
 
     def team(self, t: dict) -> None:
         tid = t['source_id']

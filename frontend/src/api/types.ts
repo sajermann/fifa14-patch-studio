@@ -669,6 +669,10 @@ export interface LeagueDetail extends EditForm, Dated {
   game_has_logo: boolean
   /** The user's picture (saved at), null = none. */
   own_logo: number | null
+  /** The league's own pictures ({slot: saved at}; f14mod.fifa14.LEAGUE_PICTURE_SLOTS). */
+  own_pictures: Record<string, number>
+  /** The league pictures the game has a file for (slots). */
+  game_pictures?: string[]
   hidden: boolean
   game_hidden: boolean
   /** Every country the league shows in is hidden: the league is hidden too. */

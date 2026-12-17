@@ -5,7 +5,15 @@ Per 4x4 block: endpoints from the bounding box and from the colors' principal ax
 of the two, then up to two least-squares refinements of the endpoints for the chosen indices. Always 4-color mode
 (c0 > c1). Output = linear blocks as in a DDS file. The smaller mips are where it matters most: up close in game a
 small crest of a kit turned into light squares with Pillow's encoder.
+
+The same encoder in Rust (core/native, built by tools/build_native.py into _native/) runs when its library is there:
+tens of times faster, and in parallel in the build's picture threads (ctypes releases the GIL). Without it (or with
+F14_NO_NATIVE=1) the numpy one below runs.
 """
+import ctypes
+import os
+import sys
+
 import numpy as np
 
 WEIGHTS = np.array([1.0, 0.0, 2 / 3, 1 / 3], dtype=np.float32)  # weight of c0 for index 0..3
@@ -76,8 +84,49 @@ def encode(img):
     return _encode_blocks(_blocks(img)[2])
 
 
+NATIVE_VERSION = 1  # f14_native_version() of the library this module expects
+_LIBRARY = {'win32': 'f14native.dll', 'darwin': 'libf14native.dylib'}.get(sys.platform, 'libf14native.so')
+
+
+def _load_native():
+    """The Rust library's DXT1 function, or None (not built, another version, or F14_NO_NATIVE=1)."""
+    if os.environ.get('F14_NO_NATIVE'):
+        return None
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_native', _LIBRARY)
+    if not os.path.isfile(path):
+        return None
+    try:
+        lib = ctypes.CDLL(path)
+        if lib.f14_native_version() != NATIVE_VERSION:
+            return None
+        fn = lib.f14_dxt1_blocks
+    except (OSError, AttributeError):
+        return None
+    fn.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+    fn.restype = None
+    return fn
+
+
+_native = _load_native()
+
+
+def native() -> bool:
+    """Whether the Rust encoder is in use."""
+    return _native is not None
+
+
 def _encode_blocks(px):
     """DXT1 data of N x 16 x 3 float32 blocks."""
+    if _native is None:
+        return _encode_blocks_numpy(px)
+    px = np.ascontiguousarray(px, dtype=np.float32)
+    out = np.empty(len(px) * 8, dtype=np.uint8)
+    _native(px.ctypes.data, len(px), out.ctypes.data)
+    return out.tobytes()
+
+
+def _encode_blocks_numpy(px):
+    """DXT1 data of N x 16 x 3 float32 blocks (numpy)."""
     lo, hi = px.min(1), px.max(1)
     best = _fit(px, hi, lo)
     mean = px.mean(1)

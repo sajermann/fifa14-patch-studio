@@ -184,8 +184,10 @@ export const api = {
   resetLeagueTeams: (id: number) => request<LeagueDetail>('DELETE', `/api/leagues/${id}/teams`),
   uploadLeagueLogo: (id: number, data: string) => request<LeagueDetail>('PUT', `/api/leagues/${id}/logo`, { data }),
   removeLeagueLogo: (id: number) => request<LeagueDetail>('DELETE', `/api/leagues/${id}/logo`),
+  uploadLeaguePicture: (id: number, slot: string, data: string) => request<LeagueDetail>('PUT', `/api/leagues/${id}/pictures/${slot}`, { data }),
+  removeLeaguePicture: (id: number, slot: string) => request<LeagueDetail>('DELETE', `/api/leagues/${id}/pictures/${slot}`),
   /** A chosen picture fitted as the league's logo, not saved yet. */
-  leagueLogoPreview: async (data: string, size: number) => (await send('POST', `/api/league-logo-preview?size=${size}`, { data })).blob(),
+  leagueLogoPreview: async (data: string, size: number, slot = 'logo') => (await send('POST', `/api/league-logo-preview?size=${size}&slot=${slot}`, { data })).blob(),
   /** The Hide button: a created item hidden is out of the patch, an original one is hidden in the game. */
   setLeagueHidden: (id: number, hidden: boolean) => request<LeagueDetail>('PUT', `/api/leagues/${id}/hidden`, { hidden }),
   setCountryHidden: (id: number, hidden: boolean) => request<CountryDetail>('PUT', `/api/countries/${id}/hidden`, { hidden }),

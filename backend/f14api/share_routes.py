@@ -38,7 +38,7 @@ STAGING_TTL = 24 * 3600
 MAX_UPLOAD = share.MAX_TOTAL
 FIRST_OWN_TEAM = fifa14.FIRST_FREE_TEAM
 MAX_TEAM_ID = fifa14.MAX_TEAM_ID  # the highest team id the game takes
-PICTURE_SLOTS = {'country': ('flag',), 'league': ('logo',), 'team': ('crest',), 'player': ('photo',),
+PICTURE_SLOTS = {'country': ('flag',), 'league': tuple(fifa14.LEAGUE_PICTURE_SLOTS), 'team': ('crest',), 'player': ('photo',),
                  'adboard': ('board',), 'boot': ('thumbnail',), 'glove': ('thumbnail',), 'ball': ('thumbnail',),
                  'eyes': ('thumbnail',), 'hair': ('thumbnail',), 'numberfont': ('thumbnail',), 'namefont': ('thumbnail',),
                  'beard': ('thumbnail',),

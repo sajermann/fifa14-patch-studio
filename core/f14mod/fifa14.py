@@ -106,6 +106,20 @@ LEAGUE_PICTURES = {  # every picture of a league the game reads: game path -> (s
     'data/ui/imgassets/leaguelogos_tiny/l{}.dds': ((256, 64), False),
     'data/ui/imgassets/leaguelogos_tiny/dark/l{}.dds': ((256, 64), True),
 }
+# the project's picture slot of each league picture (f14mod.leaguepictures): the logo (Kick-off), the wide banner, a
+# small logo and a tiny one (a strip), each with a version for dark backgrounds (`_dark`); the same names as a package's
+# league `images`
+LEAGUE_PICTURE_SLOTS = {
+    'logo': 'data/ui/imgassets/league/l{}.dds',
+    'logo_dark': 'data/ui/imgassets/league/dark/l{}.dds',
+    'banner': 'data/ui/imgassets/league512x128/l{}.dds',
+    'banner_dark': 'data/ui/imgassets/league512x128/dark/l{}.dds',
+    'small': 'data/ui/imgassets/leaguelogos_sm/l{}.dds',
+    'small_dark': 'data/ui/imgassets/leaguelogos_sm/dark/l{}.dds',
+    'tiny': 'data/ui/imgassets/leaguelogos_tiny/l{}.dds',
+    'tiny_dark': 'data/ui/imgassets/leaguelogos_tiny/dark/l{}.dds',
+}
+DARK = '_dark'  # suffix of a league picture's version for dark backgrounds
 FLAG_PICTURE = 'data/ui/imgassets/flags512x512/f_{}.dds'  # the one the screens show
 FLAG_FILES = ('data/ui/artassets/cardflags/{}.big', 'data/ui/artassets/countryflags/f_{}.big',
               'data/ui/artassets/miniflags/flag_{}.big', 'data/ui/imgassets/flags512x512/f_{}.dds')

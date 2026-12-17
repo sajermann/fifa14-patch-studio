@@ -1,4 +1,4 @@
-# Builds the desktop app: interface (Vite) -> packaged backend (PyInstaller) -> Tauri installer (NSIS) -> portable zip.
+# Builds the desktop app: interface (Vite) -> native library (Rust) -> packaged backend (PyInstaller) -> Tauri installer (NSIS) -> portable zip.
 # Needs Node, Rust (MSVC) and a Python with backend/requirements-build.txt installed (pass it with -Python).
 # Output in desktop/release/: the installer (.exe) and the portable zip.
 param([string]$Python = 'python')
@@ -22,6 +22,8 @@ Push-Location "$root\frontend"
 if (-not (Test-Path node_modules)) { Run npm @('ci') }
 Run npm @('run', 'build')
 Pop-Location
+
+Run $Python @("$root\tools\build_native.py", '--required')  # the DXT encoder in Rust (core/native), shipped with the backend
 
 Push-Location "$root\backend"
 Run $Python @('-m', 'PyInstaller', '--noconfirm', 'f14-backend.spec')

@@ -44,6 +44,51 @@ def fit(picture: Image.Image, size: tuple[int, int]) -> Image.Image:
     return canvas
 
 
+def place(picture: Image.Image, size: tuple[int, int], box: tuple[int, int, int, int] | None = None,
+          align: str = 'center') -> Image.Image:
+    """The whole picture, never cropped (its empty border is the choice of whoever made it), fitted in `box` (left,
+    top, right, bottom; None = the whole canvas) of a transparent canvas of `size`; centred in the box, or against its
+    right side (align 'right'). A picture of the box's size goes as it is."""
+    pic = picture.convert('RGBA')
+    box = box or (0, 0, *size)
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    if pic.size != (bw, bh):
+        scale = min(bw / pic.width, bh / pic.height)
+        pic = pic.resize((max(1, round(pic.width * scale)), max(1, round(pic.height * scale))), Image.LANCZOS)
+    if pic.size == size:
+        return pic
+    canvas = Image.new('RGBA', size, (0, 0, 0, 0))
+    left = box[2] - pic.width if align == 'right' else box[0] + (bw - pic.width) // 2
+    canvas.paste(pic, (left, box[1] + (bh - pic.height) // 2))
+    return canvas
+
+
+ALPHA_FLOOR = 24
+BLEED_RADII = (64, 32, 16, 8, 4, 2, 1)  # coarse to fine: the closest visible color wins
+
+
+def clean(img: Image.Image) -> Image.Image:
+    """RGBA copy of img ready for DXT5 (the Street Studio's imageprep.clean): alpha below ALPHA_FLOOR -> 0 and the
+    transparent pixels filled with the nearby visible color. Without it the encoder mixes the invisible pixels' color
+    (often black or white) into the blocks of the edge, which then looks jagged."""
+    from PIL import ImageFilter
+    img = img.convert('RGBA')
+    alpha = img.getchannel('A').point(lambda a: 0 if a < ALPHA_FLOOR else a)
+    visible = alpha.point(lambda a: 255 if a else 0)
+    if not visible.getbbox():
+        return img
+    solid = img.copy()
+    solid.putalpha(visible)
+    filled = Image.new('RGB', img.size)
+    for radius in BLEED_RADII:
+        # premultiplied blur = average color of the visible pixels around each pixel
+        blurred = solid.convert('RGBa').filter(ImageFilter.GaussianBlur(radius)).convert('RGBA')
+        filled.paste(blurred.convert('RGB'), mask=blurred.getchannel('A').point(lambda a: 255 if a else 0))
+    filled.paste(img.convert('RGB'), mask=visible)
+    filled.putalpha(alpha)
+    return filled
+
+
 def cover(picture: Image.Image, size: tuple[int, int]) -> Image.Image:
     """The picture scaled to cover all of `size`, centred (what passes the edges is cut)."""
     pic = picture.convert('RGBA')
@@ -145,7 +190,8 @@ def league_picture(size: tuple[int, int], dark: bool, text: str) -> bytes:
 
 
 def league_from_picture(png_data: bytes, size: tuple[int, int]) -> bytes:
-    """One of the league's pictures (DDS) from the user's picture, fitted in the size the game reads."""
+    """A trophy picture (DDS) from the user's picture, fitted in the size the game reads (the league pictures go as
+    they were uploaded: f14mod.leaguepictures)."""
     with Image.open(io.BytesIO(png_data)) as img:
         return dds(fit(img, size))
 

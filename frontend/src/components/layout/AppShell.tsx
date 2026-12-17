@@ -127,18 +127,17 @@ export function AppShell() {
             <PreferencesMenu />
           </div>
           <div className="space-y-0.5 px-3 pt-2 text-xs text-muted-foreground">
-            <p className="flex items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5">
+              {/* the source code: an icon only, the label goes to the tooltip and screen readers */}
+              <a href={REPO_URL} target="_blank" rel="noreferrer" title={t('app.sourceCode')} aria-label={t('app.sourceCode')} className="shrink-0 hover:text-foreground">
+                <GithubMark />
+              </a>
               <span>
                 {t('app.credits')}{' '}
                 <a href={AUTHOR_GITHUB} target="_blank" rel="noreferrer" className="underline-offset-2 hover:text-foreground hover:underline">
                   {AUTHOR_NAME}
                 </a>
               </span>
-              <Button variant="ghost" size="icon-sm" asChild>
-                <a href={REPO_URL} target="_blank" rel="noreferrer" title={t('app.sourceCode')} aria-label={t('app.sourceCode')}>
-                  <GithubMark />
-                </a>
-              </Button>
             </p>
             <p>
               {t('app.version')} {APP_VERSION}
