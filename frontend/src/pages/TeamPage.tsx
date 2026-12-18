@@ -26,6 +26,7 @@ import { Crest } from '@/components/common/pictures'
 import { AdboardChoice, type PendingAdboard } from '@/components/adboard/AdboardChoice'
 import { EquipmentChoice } from '@/components/equipment/EquipmentChoice'
 import { TeamCrest } from '@/components/team/TeamCrest'
+import { TeamChants, hasPendingChants, NO_PENDING_CHANTS, type PendingChants } from '@/components/team/TeamChants'
 import { TeamCrowd, type PendingCrowd } from '@/components/team/TeamCrowd'
 import { TeamKits } from '@/components/team/TeamKits'
 import { TeamLeagues } from '@/components/team/TeamLeagues'
@@ -73,6 +74,7 @@ export function TeamPage() {
   const [pendingLeagues, setPendingLeagues] = useState<PendingLeagues>(null)
   const [pendingStadium, setPendingStadium] = useState<PendingStadium>(null)
   const [pendingAdboard, setPendingAdboard] = useState<PendingAdboard>(null)
+  const [pendingChants, setPendingChants] = useState<PendingChants>(NO_PENDING_CHANTS)
   const crestUrl = pendingCrest && pendingCrest !== 'remove' ? pendingCrest.url : null
   useEffect(() => () => void (crestUrl && URL.revokeObjectURL(crestUrl)), [crestUrl])
   const clearPending = () => {
@@ -83,6 +85,10 @@ export function TeamPage() {
     setPendingLeagues(null)
     setPendingStadium(null)
     setPendingAdboard(null)
+    setPendingChants((p) => {
+      for (const c of p.add) if (c.url) URL.revokeObjectURL(c.url)
+      return NO_PENDING_CHANTS
+    })
     hide.clear()
   }
   const entity = useEntityForm({
@@ -106,6 +112,8 @@ export function TeamPage() {
       if (pendingLeagues) saved = await api.saveTeamLeagues(id, pendingLeagues.ids, pendingLeagues.hidden)
       if (pendingStadium !== null) saved = await api.setTeamStadium(id, pendingStadium === 'game' ? null : pendingStadium)
       if (pendingAdboard !== null) saved = await api.setTeamAdboard(id, pendingAdboard === 'none' ? null : pendingAdboard)
+      for (const chant of pendingChants.remove) saved = await api.removeTeamChant(id, chant)
+      for (const chant of pendingChants.add) saved = await api.addTeamChant(id, chant.data, chant.name)
       if (hide.pending !== null) saved = await api.setTeamHidden(id, hide.pending)
       clearPending()
       return saved
@@ -114,7 +122,7 @@ export function TeamPage() {
       clearPending()
       return api.resetTeam(id)
     },
-    extraDirty: pendingCrest !== null || Object.keys(pendingKits).length > 0 || Object.keys(pendingCrowd).length > 0 || pendingSquad !== null || pendingLeagues !== null || pendingStadium !== null || pendingAdboard !== null || hide.pending !== null,
+    extraDirty: pendingCrest !== null || Object.keys(pendingKits).length > 0 || Object.keys(pendingCrowd).length > 0 || pendingSquad !== null || pendingLeagues !== null || pendingStadium !== null || pendingAdboard !== null || hasPendingChants(pendingChants) || hide.pending !== null,
     onDiscard: clearPending,
     // a created team has no name of the game: its "All" name is required
     invalid: (f) => !!team?.is_new && !f.names.full?.['*']?.trim(),
@@ -315,11 +323,19 @@ export function TeamPage() {
             onPending={setPendingStadium}
           />
         </TabsContent>
-        {/* what else the team takes into its matches: its advertising board and its ball */}
+        {/* what else the team takes into its matches: its advertising board, its ball and its crowd's chants */}
         <TabsContent value="other">
           <div className="grid items-start gap-4 lg:grid-cols-2">
             <AdboardChoice kind="team" saved={team.adboard_id} pending={pendingAdboard} onPending={setPendingAdboard} />
             <EquipmentChoice kind="ball" owner={team.name} values={team.values} fields={entity.form.fields} setField={entity.setField} />
+            <TeamChants
+              team={team}
+              pending={pendingChants}
+              setPending={(p) => {
+                for (const c of pendingChants.add) if (c.url && !p.add.includes(c)) URL.revokeObjectURL(c.url)
+                setPendingChants(p)
+              }}
+            />
           </div>
         </TabsContent>
         <TabsContent value="raw">

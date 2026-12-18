@@ -7,8 +7,9 @@ What is converted:
   - league: names, database name, level, country, logo, teams, the first board picture;
   - team: names, every editable column of its row (fields.TEAM), crest, kits (the jersey and shorts pictures with
     the colors, placements and collar of their name and numbers, and where the source kit puts them; the number fonts the game lacks come in too:
-    f14mod.fontitems), the crowd's flags and banner (f14mod.crowd), squad (number and position), formation,
-    stadium, ball, the first board picture and the leagues it is in;
+    f14mod.fontitems), the crowd's flags and banner (f14mod.crowd), its crowd chant recordings (f14mod.chants: kept
+    in the project with their source references), squad (number and position), formation, stadium, ball, the first
+    board picture and the leagues it is in;
   - player: names, every editable column of his row (fields.PLAYER), photo, his own face files and the teams he is in;
   - stadium: names, columns, menu pictures, scene files (with the lights' effects) and light settings;
   - board picked on its own: its picture;
@@ -23,7 +24,7 @@ import re
 import zipfile
 
 from . import facefill, fields as fieldspecs, genericparts
-from . import crowd, dressing, fifa14, formation, teamkits
+from . import chants, crowd, dressing, fifa14, formation, teamkits
 from .share import Bundle, ShareError, package_source as share_source
 from .stadium_files import LIGHTING
 
@@ -297,6 +298,8 @@ class _Converter:
             fonts += self.kit_fonts(k)
         if kits:
             tables['team_kits'] = kits
+        if found_chants := self.chants(tid, t.get('chants')):
+            tables['team_chants'] = found_chants
         links = {'leagues': [x for x in t.get('league_ids') or [] if _int(x)]}
         if tid in self.national:
             values['national_of'] = self.national[tid]
@@ -305,6 +308,28 @@ class _Converter:
                           values, pictures, tables, links)
         if fonts:
             rec['kit_fonts'] = fonts
+
+    def chants(self, tid: int, items) -> list[dict]:
+        """The team's crowd chant recordings (rows of team_chants); one whose file is missing or is not an SPS
+        recording is left out with a warning."""
+        out, seen = [], set()
+        for i, c in enumerate(items if isinstance(items, list) else []):
+            if not isinstance(c, dict) or not isinstance(c.get('id'), str) or not c['id'].strip() or c['id'] in seen:
+                continue
+            name = self.file(c.get('audio'))
+            try:
+                if name is None:
+                    raise chants.ChantError('missing')
+                chants.check(self.z.read(name))
+            except (chants.ChantError, OSError, zipfile.BadZipFile) as e:
+                self.warnings.append(f'team {tid} chant {c["id"]}: {e}')
+                continue
+            seen.add(c['id'])
+            meta = {k: c[k] for k in ('source_path', 'source_offset', 'uses') if c.get(k) is not None}
+            out.append({'chant_id': c['id'].strip()[:80], 'ord': i, 'name': chants.clean_name(c.get('name')),
+                        'sample_id': c['sample_id'] if _int(c.get('sample_id')) else None,
+                        'meta': json.dumps(meta, ensure_ascii=False), 'data': name})
+        return out
 
     def kit_fonts(self, k: dict) -> list[dict]:
         """The fonts of a package kit as the source game shows them: {'kind', 'key' (teamkits.PRINT), 'font', 'color'

@@ -21,9 +21,10 @@ EQUIPMENT = {'boot': 'boots', 'glove': 'gloves', 'ball': 'balls', 'eyes': 'eyes'
              'numberfont': 'number_fonts', 'namefont': 'name_fonts', 'beard': 'beards'}
 EQUIPMENT_EXT = {'namefont': '.ttf'}  # the others: .rx3
 GENERIC = 'generic'  # generic eyes and hair a package brought (f14mod.genericparts)
-FOLDERS = (PICTURES, FACES, STADIUMS, *EQUIPMENT.values(), GENERIC)
+CHANTS = 'chants'  # a team's crowd chant recordings (f14mod.chants)
+FOLDERS = (PICTURES, FACES, STADIUMS, *EQUIPMENT.values(), GENERIC, CHANTS)
 # the tables whose rows point to files (column `file`)
-FILE_TABLES = ('pictures', 'player_files', 'equipment_files', 'stadium_scene', 'generic_files')
+FILE_TABLES = ('pictures', 'player_files', 'equipment_files', 'stadium_scene', 'generic_files', 'team_chants')
 
 _lock = threading.Lock()  # a file being released is not taken by a put at the same time
 

@@ -10,6 +10,8 @@ if not exist "%~dp0frontend\node_modules\.bin\concurrently.cmd" (
   call npm install
   popd
 )
+rem the decoder of the crowd chants' player (vgmstream)
+python "%~dp0tools\prepare_audio_decoder.py"
 rem the Rust library of the build's DXT encoder (core\native); without cargo the app uses the slower numpy one
 python "%~dp0tools\build_native.py"
 set PYTHONUNBUFFERED=1

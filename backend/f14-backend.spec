@@ -1,5 +1,5 @@
 # PyInstaller spec of the packaged backend used by the desktop app (desktop/).
-# Build from backend/ (after npm run build in frontend/):  python -m PyInstaller --noconfirm f14-backend.spec
+# Build from backend/ (after npm run build in frontend/ and python ../tools/prepare_audio_decoder.py):  python -m PyInstaller --noconfirm f14-backend.spec
 # Output: backend/dist/f14-backend/ (f14-backend.exe + _internal/), bundled by Tauri as a resource.
 from PyInstaller.utils.hooks import collect_submodules
 
@@ -8,7 +8,7 @@ block_cipher = None
 a = Analysis(
     ['run_backend.py'],
     pathex=['.', '../core'],
-    datas=[('../frontend/dist', 'frontend_dist')],
+    datas=[('../frontend/dist', 'frontend_dist'), ('../tools/audio_decoder', 'audio_decoder')],
     # the DXT encoder in Rust (tools/build_native.py), loaded by f14mod.dxt from f14mod/_native/
     binaries=[('../core/f14mod/_native/f14native.dll', 'f14mod/_native')],
     # uvicorn picks its loop/protocol implementations by name at runtime

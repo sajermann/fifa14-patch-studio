@@ -29,3 +29,4 @@ dist/
 /core/f14mod/_native/
 /desktop/src-tauri/gen/
 /desktop/release/
+/tools/audio_decoder/

@@ -20,7 +20,7 @@ from f14mod import (buildcache, builder, crowd, fields, fifa14, flags, fontitems
 
 from f14mod.project import EQUIPMENT_KINDS  # noqa: E402
 
-from . import diagnostics, dialogs, patch_info, queries, validation  # noqa: E402
+from . import chant_preview, diagnostics, dialogs, patch_info, queries, validation  # noqa: E402
 from . import limits as patch_limits  # noqa: E402
 from .state import GameState, Jobs, project  # noqa: E402
 
@@ -350,6 +350,7 @@ def team_detail(tid: int):
     if out is None:
         raise ApiError(404, 'not_found')
     out['crowd'] = _crowd_info(tid, out)
+    out['chants'] = _chants_info(tid)
     return out
 
 
@@ -424,6 +425,7 @@ def _team_detail(con, language: str, tid: int) -> dict | None:
     out = queries.team(con, language, tid)
     if out is not None:
         out['crowd'] = _crowd_info(tid, out)
+        out['chants'] = _chants_info(tid)
     return out
 
 
@@ -1133,6 +1135,7 @@ def _team(con, tid: int) -> dict:
     if out is None:
         raise ApiError(404, 'not_found')
     out['crowd'] = _crowd_info(tid, out)
+    out['chants'] = _chants_info(tid)
     return out
 
 
@@ -1153,6 +1156,15 @@ def _crowd_info(tid: int, team: dict) -> dict:
     has = lambda path: bool(files is not None and game_id is not None and files.exists(path.format(game_id)))  # noqa: E731
     return {'own': project().picture_dates('team', tid, crowd.SLOTS), 'game_flags': has(crowd.FLAG),
             'game_banner': has(crowd.BANNER), 'drawn': game_id is None}
+
+
+def _chants_info(tid: int) -> dict:
+    """The team's crowd chants (f14mod.chants) and whether this machine can play them (f14api.chant_preview)."""
+    items = [{'id': c['id'], 'name': c['name'], 'sample_id': c['sample_id'],
+              'groups': list(dict.fromkeys(u['group'] for u in c['meta'].get('uses') or []
+                                           if isinstance(u, dict) and isinstance(u.get('group'), str))),
+              'size': c['size'], 'updated_at': c['updated_at']} for c in project().team_chants(tid)]
+    return {'items': items, 'playable': chant_preview.decoder() is not None}
 
 
 class CrowdPictureBody(BaseModel):
@@ -1954,6 +1966,7 @@ def job_status():
 
 from . import player_routes  # noqa: E402,F401 - the player routes (before the interface's catch-all)
 from . import adboard_routes  # noqa: E402,F401 - the advertising boards (before the interface's catch-all)
+from . import chant_routes  # noqa: E402,F401 - a team's crowd chants
 from . import formation_routes  # noqa: E402,F401 - the formations (before the interface's catch-all)
 from . import equipment_routes  # noqa: E402,F401 - boots, gloves and balls (before the interface's catch-all)
 from . import stadium_routes  # noqa: E402 - the stadiums the user creates (before the interface's catch-all)
@@ -1961,6 +1974,7 @@ from . import share_routes  # noqa: E402,F401 - import and export (before the in
 from . import cache_routes  # noqa: E402,F401 - the cache folder of the settings screen (before the catch-all)
 from . import menu_routes  # noqa: E402,F401 - the game's menus (before the interface's catch-all)
 from . import interface_routes  # noqa: E402,F401 - the interface's pictures (before the catch-all)
+from . import game_patch_routes  # noqa: E402,F401 - the Patches screen (before the interface's catch-all)
 from . import notification_routes  # noqa: E402,F401 - the notification center (before the interface's catch-all)
 from . import tournament_data, tournament_routes  # noqa: E402 - the tournaments (before the catch-all)
 

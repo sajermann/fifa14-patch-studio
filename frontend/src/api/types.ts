@@ -629,6 +629,8 @@ export interface TeamDetail extends TeamRow, EditForm {
   db_name: string | null
   /** The crowd's flags and banner (backend f14mod.crowd). */
   crowd: TeamCrowd
+  /** The team's crowd chant recordings (backend f14mod.chants). */
+  chants: TeamChants
   /** The team's stadium (the user's choice, else the game's) and the name the team gives its stadium. */
   stadium_ids: number[]
   /** The user chose the stadium (not the game's). */
@@ -999,7 +1001,7 @@ export interface EquipmentFiles {
 }
 
 /** Import and export (backend share_routes): one item of the tree of what goes. */
-export type ShareKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | 'boot' | 'glove' | 'ball' | 'numberfont' | 'namefont'
+export type ShareKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | 'boot' | 'glove' | 'ball' | 'numberfont' | 'namefont' | 'chant'
 export interface ShareNode {
   key: string
   kind: ShareKind
@@ -1024,7 +1026,7 @@ export interface ShareNode {
   alt_reason?: 'taken' | 'range' | null
   /** import only: what happens to the generic eyes and hair a player brings, or to the kit fonts a team brings (they
    * come in with it) */
-  generic?: (GenericOutcome | FontOutcome)[]
+  generic?: (GenericOutcome | FontOutcome | ChantOutcome)[]
 }
 /** A generic part a player of a package brings (backend share.generic_preview): 'game' = the game's own of `code`
  * (the same picture), 'same' = one the project keeps (`to`), 'new' = comes in as new eyes under `to`, 'full' = no
@@ -1057,6 +1059,16 @@ export interface FontOutcome {
   instead: number[]
   swaps: { to: number[] | null; off: boolean }[]
 }
+/** A crowd chant a team of the zip brings (backend share.chant_preview): picked like an item, it comes in only with its
+ * team. `code` = its sample id in the source game, `groups` = the moments the source game plays it in. */
+export interface ChantOutcome {
+  part: 'chant'
+  key: string
+  id: string
+  name: string | null
+  code: number | null
+  groups: string[]
+}
 export interface ShareTree {
   token: string
   nodes: Record<string, ShareNode>
@@ -1079,6 +1091,22 @@ export interface TeamCrowd {
   game_flags: boolean
   game_banner: boolean
   drawn: boolean
+}
+
+/** A team's crowd chants: its recordings (from a package or uploaded) and whether this machine can play them. */
+export interface TeamChants {
+  items: TeamChant[]
+  playable: boolean
+}
+
+export interface TeamChant {
+  id: string
+  name: string | null
+  sample_id: number | null
+  /** the moments of the match the source game plays it in (its selection groups, e.g. TEAM_HIGH) */
+  groups: string[]
+  size: number
+  updated_at: number | null
 }
 
 export const CROWD_FLAG_SLOTS = ['crowd_flag0', 'crowd_flag1', 'crowd_flag2', 'crowd_flag3'] as const
@@ -1229,6 +1257,15 @@ export interface InterfaceGroup {
 }
 
 /** GET /api/interface */
+/** Every game patch the app knows (f14mod.project.GAME_PATCHES). */
+export type GamePatch = 'custom_scoreboard'
+
+/** GET /api/patches: the game patches switched on in the project. */
+export interface GamePatchesDetail {
+  patches: Record<GamePatch, boolean>
+  edited: boolean
+}
+
 export interface InterfaceDetail {
   groups: InterfaceGroup[]
   edited: boolean

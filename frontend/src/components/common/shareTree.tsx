@@ -1,11 +1,11 @@
-import { ArrowRight, Building2, Check, ChevronDown, ChevronRight, CaseSensitive, CircleDot, Eye, Footprints, Hand, Hash, Megaphone, Minus, Scissors, Smile, Volleyball } from 'lucide-react'
+import { ArrowRight, Building2, Check, ChevronDown, ChevronRight, CaseSensitive, CircleDot, Eye, Footprints, Hand, Hash, Megaphone, Minus, Music, Scissors, Smile, Volleyball } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { shareFontUrl, sharePictureUrl } from '@/api/client'
-import type { FontOutcome, GenericOutcome, ShareKind, ShareNode, ShareTree } from '@/api/types'
+import type { ChantOutcome, FontOutcome, GenericOutcome, ShareKind, ShareNode, ShareTree } from '@/api/types'
 import { Badge } from '@/components/common/detail'
 import { CountryFlag, Crest, LeagueImage, Photo } from '@/components/common/pictures'
 import { Swatch } from '@/components/equipment/fonts'
-import { useI18n, type MessageKey } from '@/i18n'
+import { hasMessage, useI18n, type MessageKey } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 // The selection tree of the import page and of the export dialog: the same rows, marks and kind badges as the
@@ -26,6 +26,7 @@ const KIND_BADGE: Record<ShareKind, [MessageKey, string]> = {
   glove: ['tree.kind.glove', 'bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300'],
   numberfont: ['tree.kind.font', 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'],
   namefont: ['tree.kind.font', 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'],
+  chant: ['tree.kind.chant', 'bg-pink-500/15 text-pink-700 dark:text-pink-300'],
 }
 
 function KindBadge({ kind }: { kind: ShareKind }) {
@@ -103,7 +104,7 @@ function below(tree: ShareTree, key: string): string[] {
 const usable = (n: ShareNode | undefined) => !!n && !n.error
 
 /** The kinds of the "by kind" boxes, in this order (a kind not listed goes at the end); the two fonts are one. */
-const KIND_ORDER = ['country', 'league', 'team', 'player', 'stadium', 'ball', 'adboard', 'boot', 'glove', 'font', 'eyes', 'hair', 'beard']
+const KIND_ORDER = ['country', 'league', 'team', 'player', 'stadium', 'ball', 'adboard', 'boot', 'glove', 'font', 'chant', 'eyes', 'hair', 'beard']
 const kindGroup = (kind: string) => (kind === 'numberfont' || kind === 'namefont' ? 'font' : kind)
 
 /** The picked items of a tree and the clicks that change them. `initial`: the keys picked at first. */
@@ -385,7 +386,28 @@ function FontRow({ f, token, team, depth, choice, owner }: { f: FontOutcome; tok
   )
 }
 
-const isFont = (g: GenericOutcome | FontOutcome): g is FontOutcome => g.part === 'numberfont' || g.part === 'namefont'
+/** A crowd chant a team brings (import): its name and the moments the source game plays it in; it comes in only with
+ * its team (the extractor's chant row, without the player: the zip is not decoded here). */
+function ChantRow({ c, depth, choice }: { c: ChantOutcome; depth: number; choice: TreeChoice }) {
+  const { t } = useI18n()
+  const groups = c.groups.map((group) => {
+    const key = `chants.group.${group}`
+    return hasMessage(key) ? t(key as MessageKey) : group
+  })
+  return (
+    <div className="flex min-h-9 items-center gap-2 border-b py-1 pr-3 hover:bg-muted/50" style={{ paddingLeft: 8 + depth * 22 }}>
+      <span className="w-5 shrink-0" />
+      <PartBox choice={choice} partKey={c.key} />
+      <KindBadge kind="chant" />
+      <Music className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 truncate text-sm">{c.name ?? t('chants.unnamed', { code: c.code ?? '?' })}</span>
+      {groups.length > 0 && <span className="min-w-0 truncate text-xs text-muted-foreground">{groups.join(' · ')}</span>}
+      <span className="ml-auto shrink-0 text-xs text-muted-foreground">{t('share.chant.withTeam')}</span>
+    </div>
+  )
+}
+
+const isFont = (g: GenericOutcome | FontOutcome | ChantOutcome): g is FontOutcome => g.part === 'numberfont' || g.part === 'namefont'
 
 function TreeRow({ tree, choice, nodeKey, depth, ids, open: startOpen, path }: { tree: ShareTree; choice: TreeChoice; nodeKey: string; depth: number; ids: boolean; open: boolean; path: string[] }) {
   const { t } = useI18n()
@@ -446,7 +468,9 @@ function TreeRow({ tree, choice, nodeKey, depth, ids, open: startOpen, path }: {
       </div>
       {open &&
         extras.map((g) =>
-          isFont(g) ? (
+          g.part === 'chant' ? (
+            <ChantRow key={g.key} c={g} depth={depth + 1} choice={choice} />
+          ) : isFont(g) ? (
             <FontRow key={`${g.part}:${g.to}`} f={g} token={tree.token} team={n.key} depth={depth + 1} choice={choice} owner={choice.picked.has(n.key)} />
           ) : (
             <GenericRow key={`${g.part}:${g.code}`} g={g} depth={depth + 1} choice={choice} owner={choice.picked.has(n.key)} />

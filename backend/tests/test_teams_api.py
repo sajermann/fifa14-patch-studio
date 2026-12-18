@@ -223,3 +223,42 @@ def test_team_ids_stay_under_the_games_limit():
     assert queries.free_team_id(con) == 131071
     con.execute('INSERT INTO v_teams VALUES (131071)')
     assert queries.free_team_id(con) is None
+
+
+def _sps(payload: bytes = b'audio') -> bytes:
+    def block(kind, body):
+        return bytes([kind]) + (len(body) + 4).to_bytes(3, 'big') + body
+    return block(0x48, b'head') + block(0x44, payload) + block(0x45, b'')
+
+
+def test_team_chants_upload_play_and_remove(client, monkeypatch):
+    from f14api import chant_preview
+    team = client.get(f'/api/teams/{fakegame.TEAM}').json()
+    assert team['chants']['items'] == []
+    bad = client.post(f'/api/teams/{fakegame.TEAM}/chants', json={'data': base64.b64encode(b'RIFF').decode()})
+    assert bad.status_code == 400 and bad.json()['detail']['code'] == 'invalid_chant'
+    data = base64.b64encode(_sps()).decode()
+    team = client.post(f'/api/teams/{fakegame.TEAM}/chants', json={'data': data, 'name': '  My  chant '}).json()
+    [chant] = team['chants']['items']
+    assert chant['name'] == 'My chant' and chant['groups'] == [] and chant['size'] == len(_sps())
+
+    monkeypatch.setattr(chant_preview, 'decoder', lambda: None)
+    r = client.get(f"/api/teams/{fakegame.TEAM}/chants/{chant['id']}/audio")
+    assert r.status_code == 503 and r.json()['detail']['code'] == 'chant_decoder_missing'
+    assert client.post('/api/chants/preview', json={'data': data}).status_code == 503
+    assert client.post('/api/chants/preview', json={'data': 'AAAA'}).json()['detail']['code'] == 'invalid_chant'
+    seen = []
+    monkeypatch.setattr(chant_preview, 'decoder', lambda: 'vgmstream-cli')
+
+    def wav(exe, sps):
+        seen.append(sps)
+        out = chant_preview.Path(chant_preview._session_files().name, 'test.wav')
+        out.write_bytes(b'RIFF')
+        return out
+    monkeypatch.setattr(chant_preview, 'wav_file', wav)
+    r = client.get(f"/api/teams/{fakegame.TEAM}/chants/{chant['id']}/audio")
+    assert r.status_code == 200 and r.headers['content-type'] == 'audio/wav' and seen == [_sps()]
+    assert client.get(f'/api/teams/{fakegame.TEAM}/chants/nope/audio').status_code == 404
+
+    team = client.delete(f"/api/teams/{fakegame.TEAM}/chants/{chant['id']}").json()
+    assert team['chants']['items'] == []

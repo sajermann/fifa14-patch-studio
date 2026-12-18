@@ -32,7 +32,7 @@ import re
 from PIL import Image
 
 from . import (adboards, bh, buildcache, compdata, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
-               interface, leaguepictures, menus, patchlimits, rendercdb, rx3, stadium_files, t3db, teamkits,
+               interface, leaguepictures, menus, overlays, patchlimits, rendercdb, rx3, stadium_files, t3db, teamkits,
                tournament_files, tournaments, workers)
 from .big import BigArchive, normalize, rebuild
 from .dbedit import Database, LanguageStrings, Table
@@ -1735,6 +1735,17 @@ def write_interface(files: GameFiles, project: Project, builder: 'PatchBuilder')
     return {'pictures': done} if done else None
 
 
+def write_game_patches(project: Project, builder: 'PatchBuilder') -> list[str]:
+    """The game patches switched on in the Patches screen (Project.game_patches). Which were written."""
+    done = []
+    if project.game_patches().get('custom_scoreboard'):
+        data = overlays.scoreboard()
+        for path in overlays.SCOREBOARD_PATHS:  # loose files: their records in data1.bh are zeroed by write()
+            builder.put(path, data)
+        done.append('custom_scoreboard')
+    return done
+
+
 def _interface_picture(raw: bytes, slot: str, png: bytes) -> dict[str, bytes]:
     try:
         return {slot: interface.patch_file(raw, slot, png)}
@@ -2199,6 +2210,7 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
             menu = write_menus(files, project, builder)
             part('interface')
             screens = write_interface(files, project, builder)
+            game_patches = write_game_patches(project, builder)
             part('stadiums')
             stadiums = write_stadiums(files, project, builder)
             part('tournaments')
@@ -2266,6 +2278,8 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         summary['menus'] = menu
     if screens:
         summary['interface'] = screens
+    if game_patches:
+        summary['game_patches'] = game_patches
     if cups:
         summary['tournaments'] = cups
     return summary

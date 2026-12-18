@@ -113,6 +113,9 @@ the skin each file is, fifa14.BEARD_KEYS: faces/face_0_1_0_<key's codes, the bea
 Beards lists, hides and deletes them; f14mod.genericparts); no table changes.
 The other pictures of the interface (f14mod.interface: backgrounds, menu items of the other screens) are kept the same
 way, as kind UI_KIND (id UI_ID), pictures only, slot = the game path; no table changes.
+Schema 23 (17/12/2026) adds `team_chants`: a team's crowd chant recordings (f14mod.chants, SPS files in chants/), from a
+package or uploaded by the user, with the name, the sample id and the source's references (`meta`, JSON) they came
+with. Older files open as they are (the new table starts empty).
 """
 import hashlib
 import json
@@ -121,9 +124,9 @@ import sqlite3
 import time
 
 from . import fifa14, formation as formations
-from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, GENERIC, PICTURES, STADIUMS, FileStore, StoredFile
+from .filestore import CHANTS, EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, GENERIC, PICTURES, STADIUMS, FileStore, StoredFile
 
-SCHEMA_VERSION = 22  # 22: tournaments (tournament_names)
+SCHEMA_VERSION = 23  # 22: tournaments (tournament_names); 23: team_chants
 FILES_SUFFIX = '_files'  # project.sqlite keeps its files in project_files/ (f14mod.filestore)
 DEFAULT_LANG = '*'
 KINDS = ('team', 'league', 'player', 'country', 'stadium', 'adboard', 'boot', 'glove', 'ball', 'formation', 'eyes',
@@ -188,12 +191,16 @@ CREATE TABLE IF NOT EXISTS origins (kind TEXT, id INTEGER, source TEXT, source_i
                                     PRIMARY KEY (kind, id));
 CREATE TABLE IF NOT EXISTS generic_files (part TEXT, code INTEGER, name TEXT, file TEXT, size INTEGER, digest TEXT,
                                           part_digest TEXT, PRIMARY KEY (part, code, name));
+CREATE TABLE IF NOT EXISTS team_chants (team_id INTEGER, chant_id TEXT, ord INTEGER, name TEXT, sample_id INTEGER,
+                                        meta TEXT, file TEXT, size INTEGER, digest TEXT, updated_at INTEGER,
+                                        PRIMARY KEY (team_id, chant_id));
 CREATE INDEX IF NOT EXISTS origins_source ON origins (source, kind, source_id);
 CREATE INDEX IF NOT EXISTS pictures_file ON pictures (file);
 CREATE INDEX IF NOT EXISTS player_files_file ON player_files (file);
 CREATE INDEX IF NOT EXISTS equipment_files_file ON equipment_files (file);
 CREATE INDEX IF NOT EXISTS stadium_scene_file ON stadium_scene (file);
 CREATE INDEX IF NOT EXISTS generic_files_file ON generic_files (file);
+CREATE INDEX IF NOT EXISTS team_chants_file ON team_chants (file);
 """
 ADBOARD_PICTURE = 'board'  # picture slot of an advertising board
 MENU_KIND = 'menu'  # the game's menus (f14mod.menus): not an entity of KINDS
@@ -202,6 +209,8 @@ MENU_ANIMATED = 'anim/'  # + the item id: the picture of an item the game draws 
 MENU_PAGE = 'page/'  # + menus.page_ref: the picture of one page of an item (menus.PAGE_FILE)
 UI_KIND = 'ui'  # pictures of the interface (f14mod.interface), slot = the game path: not an entity of KINDS
 UI_ID = 0
+GAME_PATCH_KIND = 'game_patch'  # the game patches switched on (Patches screen): fields of id 0, not an entity
+GAME_PATCHES = ('custom_scoreboard',)  # every game patch the app knows (f14mod.overlays...); all off by default
 TOURNAMENTS_KIND, TOURNAMENTS_ID = 'tournaments', 0  # the choices for every tournament (f14mod.tournaments.config)
 EQUIPMENT_PICTURE = 'thumbnail'  # picture slot of a boot, glove or ball (the user's; none = drawn from its files)
 GAME_ADBOARD_MAX = 999  # the game's boards are numbered below this (teams.adboardid: 8 bits in the game)
@@ -225,7 +234,8 @@ class ProjectError(ValueError):
 OWN_TABLES = {
     'league': (('league_members_set', 'league_id'), ('league_members', 'league_id'), ('league_adboards', 'league_id')),
     'team': (('team_sources', 'team_id'), ('team_rosters_set', 'team_id'), ('team_rosters', 'team_id'),
-             ('team_kits', 'team_id'), ('team_stadiums', 'team_id'), ('team_adboards', 'team_id')),
+             ('team_kits', 'team_id'), ('team_stadiums', 'team_id'), ('team_adboards', 'team_id'),
+             ('team_chants', 'team_id')),
     'player': (('player_sources', 'player_id'), ('player_files', 'player_id')),
     'country': (),
     'stadium': (('stadium_sources', 'stadium_id'), ('stadium_scene', 'stadium_id')),
@@ -316,7 +326,8 @@ def _dated(method):
     fixed = {'set_members': 'league', 'set_team_source': 'team', 'set_roster': 'team', 'set_kit': 'team',
              'set_team_stadium': 'team', 'set_player_source': 'player',
              'set_player_files': 'player', 'set_stadium_source': 'stadium',
-             'set_stadium_scene': 'stadium'}.get(method.__name__)
+             'set_stadium_scene': 'stadium', 'add_team_chant': 'team',
+             'remove_team_chant': 'team'}.get(method.__name__)
 
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
@@ -475,11 +486,12 @@ class Project:
                 con.executemany(f'INSERT INTO {table} VALUES (?,?,?,?)', name_rows)
             con.execute('DELETE FROM fields WHERE kind = ? AND id = ?', (kind, oid))
             con.executemany('INSERT INTO fields VALUES (?,?,?,?)', field_rows)
-            own = kind == 'team' and con.execute(  # a team's squad, kits, pictures, stadium or board keep it edited
+            own = kind == 'team' and con.execute(  # a team's squad, kits, pictures, stadium, board or chants keep it edited
                 'SELECT 1 FROM team_rosters_set WHERE team_id = ? UNION SELECT 1 FROM team_kits WHERE team_id = ? '
                 "UNION SELECT 1 FROM pictures WHERE kind = 'team' AND id = ? "
-                'UNION SELECT 1 FROM team_stadiums WHERE team_id = ? UNION SELECT 1 FROM team_adboards WHERE team_id = ?',
-                (oid, oid, oid, oid, oid)).fetchone()
+                'UNION SELECT 1 FROM team_stadiums WHERE team_id = ? UNION SELECT 1 FROM team_adboards WHERE team_id = ? '
+                'UNION SELECT 1 FROM team_chants WHERE team_id = ?',
+                (oid, oid, oid, oid, oid, oid)).fetchone()
             own = own or kind == 'league' and con.execute(  # a league's board too
                 'SELECT 1 FROM league_adboards WHERE league_id = ?', (oid,)).fetchone()
             own = own or kind == 'player' and con.execute(  # a player's photo or face files too
@@ -508,7 +520,8 @@ class Project:
             left = self._entity_files(con, kind, oid)
             con.execute('DELETE FROM pictures WHERE kind = ? AND id = ?', (kind, oid))
             if kind == 'team':
-                for table in ('team_rosters', 'team_rosters_set', 'team_kits', 'team_stadiums', 'team_adboards'):
+                for table in ('team_rosters', 'team_rosters_set', 'team_kits', 'team_stadiums', 'team_adboards',
+                              'team_chants'):
                     con.execute(f'DELETE FROM {table} WHERE team_id = ?', (oid,))
             if kind == 'league':
                 con.execute('DELETE FROM league_adboards WHERE league_id = ?', (oid,))
@@ -540,6 +553,8 @@ class Project:
                                                  (kind, oid)))
         if kind == 'stadium':
             out.update(r[0] for r in con.execute('SELECT file FROM stadium_scene WHERE stadium_id = ?', (oid,)))
+        if kind == 'team':
+            out.update(r[0] for r in con.execute('SELECT file FROM team_chants WHERE team_id = ?', (oid,)))
         return out
 
     def file_bytes(self, rel: str | None) -> bytes | None:
@@ -664,6 +679,9 @@ class Project:
                 '(SELECT 1 FROM created c WHERE c.kind = e.kind AND c.id = e.id) GROUP BY kind')}  # a created one counts once
             for r in con.execute('SELECT kind, COUNT(*) AS n FROM created GROUP BY kind'):
                 out[f'new_{r["kind"]}'] = r['n']
+            patches = con.execute('SELECT COUNT(*) FROM fields WHERE kind = ?', (GAME_PATCH_KIND,)).fetchone()[0]
+            if patches:  # the game patches switched on (the Patches screen's count)
+                out[GAME_PATCH_KIND] = patches
             return out
         finally:
             con.close()
@@ -799,7 +817,7 @@ class Project:
             if kind == 'team':
                 con.execute('DELETE FROM league_members WHERE team_id = ?', (oid,))
                 for table in ('team_sources', 'team_rosters', 'team_rosters_set', 'team_kits', 'team_stadiums',
-                              'team_adboards'):
+                              'team_adboards', 'team_chants'):
                     con.execute(f'DELETE FROM {table} WHERE team_id = ?', (oid,))
             if kind == 'player':  # out of every squad the user set too
                 con.execute('DELETE FROM player_sources WHERE player_id = ?', (oid,))
@@ -1112,6 +1130,71 @@ class Project:
         finally:
             con.close()
 
+    # ---- crowd chants (f14mod.chants) ----------------------------------------------------------------------------
+
+    def team_chants(self, team_id: int) -> list[dict]:
+        """The team's chant recordings in their order: {id, name, sample_id, meta, size, updated_at}."""
+        con = self.connect()
+        try:
+            return [{'id': r['chant_id'], 'name': r['name'], 'sample_id': r['sample_id'],
+                     'meta': json.loads(r['meta']) if r['meta'] else {}, 'size': r['size'],
+                     'updated_at': r['updated_at']}
+                    for r in con.execute('SELECT * FROM team_chants WHERE team_id = ? ORDER BY ord, rowid', (team_id,))]
+        finally:
+            con.close()
+
+    def team_chant_file(self, team_id: int, chant_id: str) -> bytes | None:
+        con = self.connect()
+        try:
+            r = con.execute('SELECT file FROM team_chants WHERE team_id = ? AND chant_id = ?',
+                            (team_id, chant_id)).fetchone()
+        finally:
+            con.close()
+        return self.file_bytes(r[0]) if r else None
+
+    @_dated
+    def add_team_chant(self, team_id: int, chant_id: str, data: bytes, name: str | None = None,
+                       sample_id: int | None = None, meta: dict | None = None) -> None:
+        """Keeps one more recording of the team (data: SPS, f14mod.chants.check); the same id replaces it."""
+        con = self.connect()
+        try:
+            old = con.execute('SELECT file, ord FROM team_chants WHERE team_id = ? AND chant_id = ?',
+                              (team_id, chant_id)).fetchone()
+            order = old[1] if old else (con.execute('SELECT COALESCE(MAX(ord), -1) + 1 FROM team_chants '
+                                                    'WHERE team_id = ?', (team_id,)).fetchone()[0])
+            rel, size, dig = self.files.put(CHANTS, data, '.sps')
+            con.execute('INSERT OR REPLACE INTO team_chants (team_id, chant_id, ord, name, sample_id, meta, file, size, '
+                        'digest, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        (team_id, chant_id, order, name, sample_id, json.dumps(meta or {}, ensure_ascii=False), rel,
+                         size, dig, int(time.time())))
+            con.execute('INSERT OR REPLACE INTO edited VALUES (?, ?, ?)', ('team', team_id, int(time.time())))
+            con.commit()
+            if old and old[0] != rel:
+                self.files.release(con, [old[0]])
+        finally:
+            con.close()
+
+    @_dated
+    def remove_team_chant(self, team_id: int, chant_id: str) -> None:
+        con = self.connect()
+        try:
+            old = con.execute('SELECT file FROM team_chants WHERE team_id = ? AND chant_id = ?',
+                              (team_id, chant_id)).fetchone()
+            con.execute('DELETE FROM team_chants WHERE team_id = ? AND chant_id = ?', (team_id, chant_id))
+            if not con.execute(  # nothing else of the team left: it is the game's again
+                    "SELECT 1 FROM fields WHERE kind = 'team' AND id = ? UNION SELECT 1 FROM team_names WHERE team_id = ? "
+                    "UNION SELECT 1 FROM pictures WHERE kind = 'team' AND id = ? UNION SELECT 1 FROM team_kits "
+                    'WHERE team_id = ? UNION SELECT 1 FROM team_rosters_set WHERE team_id = ? '
+                    'UNION SELECT 1 FROM team_adboards WHERE team_id = ? UNION SELECT 1 FROM team_stadiums '
+                    'WHERE team_id = ? UNION SELECT 1 FROM team_chants WHERE team_id = ?',
+                    (team_id,) * 8).fetchone():
+                con.execute("DELETE FROM edited WHERE kind = 'team' AND id = ?", (team_id,))
+            con.commit()
+            if old:
+                self.files.release(con, [old[0]])
+        finally:
+            con.close()
+
     def kits(self, team_id: int) -> dict[int, dict]:
         con = self.connect()
         try:
@@ -1144,8 +1227,8 @@ class Project:
                     "SELECT 1 FROM fields WHERE kind = 'team' AND id = ? UNION SELECT 1 FROM team_names WHERE team_id = ? "
                     "UNION SELECT 1 FROM pictures WHERE kind = 'team' AND id = ? UNION SELECT 1 FROM team_kits "
                     'WHERE team_id = ? UNION SELECT 1 FROM team_rosters_set WHERE team_id = ? '
-                    'UNION SELECT 1 FROM team_adboards WHERE team_id = ?',
-                    (team_id,) * 6).fetchone():
+                    'UNION SELECT 1 FROM team_adboards WHERE team_id = ? UNION SELECT 1 FROM team_chants WHERE team_id = ?',
+                    (team_id,) * 7).fetchone():
                 con.execute("DELETE FROM edited WHERE kind = 'team' AND id = ?", (team_id,))
             con.commit()
         finally:
@@ -1754,6 +1837,28 @@ class Project:
     def reset_interface(self) -> None:
         """Every picture of the interface is the game's again."""
         self.save_interface({slot: None for slot in self.interface_pictures()})
+
+    # ---- game patches (the Patches screen) ------------------------------------------------------------------------
+
+    def game_patches(self) -> dict[str, bool]:
+        """{patch: on} of every game patch of GAME_PATCHES (one saved off, or never saved, is off)."""
+        saved = self.fields(GAME_PATCH_KIND, 0)
+        return {name: saved.get(name) is True for name in GAME_PATCHES}
+
+    def save_game_patches(self, patches: dict[str, bool]) -> None:
+        """Switches game patches on or off; only the ones switched on are kept."""
+        unknown = set(patches) - set(GAME_PATCHES)
+        if unknown:
+            raise ProjectError(f'unknown game patch {sorted(unknown)[0]}')
+        on = {**self.game_patches(), **patches}
+        con = self.connect()
+        try:
+            con.execute('DELETE FROM fields WHERE kind = ? AND id = 0', (GAME_PATCH_KIND,))
+            con.executemany('INSERT INTO fields VALUES (?, 0, ?, ?)',
+                            [(GAME_PATCH_KIND, name, 'true') for name, value in on.items() if value])
+            con.commit()
+        finally:
+            con.close()
 
     # ---- teams (names only; kept for the callers of schema 1) --------------------------------------------------
 

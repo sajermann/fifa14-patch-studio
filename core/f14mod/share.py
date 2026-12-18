@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from . import facefill, fields as fieldspecs, fontitems, genericparts
-from .filestore import EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, PICTURES, STADIUMS, FileStore, digest
+from .filestore import CHANTS, EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, PICTURES, STADIUMS, FileStore, digest
 from .project import EQUIPMENT_KINDS, KINDS, NAME_TABLES, OWN_TABLES, Project
 
 FORMAT = 'fifa14-patch-studio'
@@ -53,7 +53,8 @@ MAX_FILE = 256 * 1024 * 1024
 MAX_TOTAL = 256 * 1024 ** 3  # uncompressed bytes of an import (a whole game's package with stadiums passes 40 GB)
 
 # binary columns of the entity tables: (table, column) -> the column that names the file
-BLOB_COLUMNS = {'pictures': 'data', 'player_files': 'data', 'equipment_files': 'data', 'stadium_scene': 'data'}
+BLOB_COLUMNS = {'pictures': 'data', 'player_files': 'data', 'equipment_files': 'data', 'stadium_scene': 'data',
+                'team_chants': 'data'}
 EQUIPMENT_FILES = ('equipment_files', 'id')
 
 # references held in the entity tables: table -> {column: kind}
@@ -851,6 +852,35 @@ class GenericParts:
 PART_KEY = 'part:{}:{}'
 
 
+CHANT = 'chant'  # PART_KEY kind of a team's crowd chant (f14mod.chants): it comes in only with its team
+
+
+def chant_preview(bundle: Bundle, choices: dict[str, dict] | None = None) -> dict[str, list[dict]]:
+    """{team's record key: its crowd chants}, each {'part': 'chant', 'key' (PART_KEY, in `choices`), 'id', 'name',
+    'code' (the sample id), 'groups'}: picked like the items, left out they stay out of the project."""
+    choices = {} if choices is None else choices
+    out: dict[str, list[dict]] = {}
+    for rec in bundle.records:
+        if rec.get('kind') != 'team':
+            continue
+        owner = bundle.key(rec)
+        for row in (rec.get('tables') or {}).get('team_chants') or []:
+            cid = row.get('chant_id')
+            if not isinstance(cid, str):
+                continue
+            key = PART_KEY.format(CHANT, f'{owner}/{cid}')
+            choices[key] = {'kind': CHANT, 'id': -1, 'marks': set(), 'refs': [(owner, cid)]}
+            try:
+                meta = json.loads(row.get('meta') or '{}')
+            except ValueError:
+                meta = {}
+            uses = meta.get('uses') if isinstance(meta, dict) and isinstance(meta.get('uses'), list) else []
+            groups = list(dict.fromkeys(u['group'] for u in uses if isinstance(u, dict) and isinstance(u.get('group'), str)))
+            out.setdefault(owner, []).append({'part': CHANT, 'key': key, 'id': cid, 'name': row.get('name'),
+                                              'code': row.get('sample_id'), 'groups': groups})
+    return out
+
+
 def _instead(state: GenericParts, part: str, got: dict, defaults: dict[str, int] | None) -> int | None:
     """The game's code in the place of a part left out: the kind's default (`defaults`), else the closest one."""
     code = (defaults or {}).get(part)
@@ -1078,6 +1108,8 @@ def _parts_alone(con: sqlite3.Connection, project: Project, bundle: Bundle, choi
             if owner in chosen:
                 continue
             rec = records[owner]
+            if choice['kind'] == CHANT:  # a chant comes in only with its team
+                continue
             if choice['kind'] in fontitems.KINDS:
                 item = rec['kit_fonts'][ref]
                 if item['file'] not in seen:
@@ -1157,6 +1189,8 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
         con.execute('BEGIN')
         # the project's generic parts read once (each import compares many players' parts with them)
         leave_out = {m for k, c in (choices or {}).items() if k not in chosen for m in c['marks']}
+        # the crowd chants left out: {(team's record key, chant id)}
+        no_chants = {ref for k, c in (choices or {}).items() if c['kind'] == CHANT and k not in chosen for ref in c['refs']}
         generic_state = GenericParts(project.generic_kept(con), game_files, own_codes) if game_files else None
         fonts = fontitems.Incoming(con, project, game_files, leave_out, (defaults or {}).get(fontitems.NAME)) \
             if game_files else None
@@ -1168,7 +1202,7 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
                 read = (lambda n, d=data: d[n] if d is not None and n in d else bundle.read_file(n))
                 _generic(con, project, rec, read, generic_state, notes, new, leave_out, defaults)
                 _kit_fonts(rec, read, fonts, font_source)
-                _write(con, bundle, rec, new, data, columns, project.files)
+                _write(con, bundle, rec, new, data, columns, project.files, no_chants)
                 done.setdefault(rec['kind'], []).append(new)
             if fonts is not None:
                 alone = _parts_alone(con, project, bundle, choices or {}, chosen, generic_state, fonts, font_source)
@@ -1215,9 +1249,11 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
 
 
 def _write(con: sqlite3.Connection, bundle: Bundle, rec: dict, oid: int, data: dict[str, bytes] | None = None,
-           columns: dict[str, list[str]] | None = None, store: FileStore | None = None) -> None:
+           columns: dict[str, list[str]] | None = None, store: FileStore | None = None,
+           no_chants: set[tuple[str, str]] = frozenset()) -> None:
     """data: the record's files already read (the rest is read here); columns: a cache of the tables' columns;
-    store: the project's files (where the record's files are kept)."""
+    store: the project's files (where the record's files are kept); no_chants: the crowd chants left out ((record
+    key, chant id), chant_preview)."""
     def read(name):
         return data[name] if data is not None and name in data else bundle.read_file(name)
 
@@ -1226,6 +1262,8 @@ def _write(con: sqlite3.Connection, bundle: Bundle, rec: dict, oid: int, data: d
             return FACES, '.rx3'
         if table == 'equipment_files':
             return EQUIPMENT_FOLDERS[kind], EQUIPMENT_EXT.get(kind, '.rx3')
+        if table == 'team_chants':
+            return CHANTS, '.sps'
         return STADIUMS, None
 
     def known(table):
@@ -1277,6 +1315,8 @@ def _write(con: sqlite3.Connection, bundle: Bundle, rec: dict, oid: int, data: d
             con.execute(f'INSERT OR IGNORE INTO {table} VALUES (?)', (oid,))
             continue
         for r in rows:
+            if table == 'team_chants' and (bundle.key(rec), r.get('chant_id')) in no_chants:
+                continue
             row = dict(r)
             col = BLOB_COLUMNS.get(table)
             if col:
@@ -1293,6 +1333,8 @@ def _write(con: sqlite3.Connection, bundle: Bundle, rec: dict, oid: int, data: d
                 row['file'], row['size'], row['digest'] = store.put(where, content, ext)
             if table == 'equipment_files':
                 row['kind'] = kind
+            if table == 'team_chants':
+                row['updated_at'] = updated
             row[column] = oid
             cols = known(table)
             row = {c: v for c, v in row.items() if c in cols}

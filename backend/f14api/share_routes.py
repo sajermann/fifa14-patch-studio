@@ -338,6 +338,8 @@ def _inspect_file(token: str, path: str, steps: _InspectSteps) -> dict:
         generic = _generic_preview(bundle, steps.at, choices, defaults)
         steps.go('fonts')
         generic.update(_font_preview(bundle, steps.at, choices, defaults))
+        for owner, rows in share.chant_preview(bundle, choices).items():  # a team's crowd chants
+            generic[owner] = [*generic.get(owner, []), *rows]
         steps.go('tree', len(bundle.records))
         tree = _tree(con, bundle, ids, generic, steps.at)
         tree['nodes'].update(_part_nodes(choices, ids))
@@ -418,7 +420,7 @@ def apply_import(body: ApplyBody):
     ids = share.as_new(staged['ids'], body.as_new)
     known = {bundle.key(r) for r in bundle.records}
     chosen = {k for k in body.keys if k in known and ids.get(k, {}).get('id') is not None}
-    chosen |= staged['choices'].keys() & set(body.keys)  # the fonts, eyes and hair (the others are left out)
+    chosen |= staged['choices'].keys() & set(body.keys)  # the fonts, eyes, hair and chants (the others are left out)
     if not chosen:
         raise ApiError(400, 'share_nothing_chosen')
     if game.state != 'ready':

@@ -1,5 +1,5 @@
 import { hasMessage, translate } from '@/i18n'
-import type { ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, FormationList, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InspectProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, CrowdSlot, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue, MenuBody, MenuDetail, MenuEdits, MenuNames, InterfaceDetail, TournamentBody, TournamentDetail, TournamentList, TournamentOptions, TournamentPreview, TournamentRules, TournamentSettings, AppNotification, NewNotification, NotificationPage, NotificationQuery, NotificationSelection } from './types'
+import type { ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, FormationList, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InspectProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, CrowdSlot, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue, MenuBody, MenuDetail, MenuEdits, MenuNames, InterfaceDetail, GamePatch, GamePatchesDetail, TournamentBody, TournamentDetail, TournamentList, TournamentOptions, TournamentPreview, TournamentRules, TournamentSettings, AppNotification, NewNotification, NotificationPage, NotificationQuery, NotificationSelection } from './types'
 
 /** Error of the backend; `message` is in the interface language when the app knows its code. */
 export class ApiError extends Error {
@@ -50,6 +50,10 @@ async function errorOf(res: Response): Promise<ApiError> {
 }
 
 const get = <T>(url: string) => request<T>('GET', url)
+
+/** The WAV of a saved chant of a team (token: the project's, so another project's file is never shown). */
+export const chantAudioUrl = (team: number, id: string, token: string) =>
+  `/api/teams/${team}/chants/${encodeURIComponent(id)}/audio${query({ v: token })}`
 const post = <T>(url: string, body: unknown = {}) => request<T>('POST', url, body)
 
 /** Query string of the set values only. */
@@ -117,6 +121,9 @@ export const api = {
   resetInterface: () => request<InterfaceDetail>('DELETE', '/api/interface'),
   /** a picture not saved yet, as the game will draw it */
   interfacePreview: async (slot: string, picture: string) => (await send('POST', '/api/interface/preview', { slot, picture })).blob(),
+  gamePatches: () => get<GamePatchesDetail>('/api/patches'),
+  saveGamePatches: (patches: Partial<Record<GamePatch, boolean>>) => request<GamePatchesDetail>('PUT', '/api/patches', { patches }),
+  resetGamePatches: () => request<GamePatchesDetail>('DELETE', '/api/patches'),
   menu: () => get<MenuDetail>('/api/menus/main'),
   menuNames: () => get<MenuNames>('/api/menus/main/names'),
   saveMenu: (body: MenuBody) => request<MenuDetail>('PUT', '/api/menus/main', body),
@@ -170,6 +177,10 @@ export const api = {
   removeTeamCrest: (id: number) => request<TeamDetail>('DELETE', `/api/teams/${id}/crest`),
   /** One crowd picture of the team (data null = back to the game's or the drawn one). */
   setTeamCrowdPicture: (id: number, slot: CrowdSlot, data: string | null) => request<TeamDetail>('PUT', `/api/teams/${id}/crowd/${slot}`, { data }),
+  addTeamChant: (id: number, data: string, name: string) => post<TeamDetail>(`/api/teams/${id}/chants`, { data, name }),
+  removeTeamChant: (id: number, chant: string) => request<TeamDetail>('DELETE', `/api/teams/${id}/chants/${encodeURIComponent(chant)}`),
+  /** A recording not saved yet, decoded to WAV (fails with invalid_chant when it is not an SPS recording). */
+  chantPreview: async (data: string) => (await send('POST', '/api/chants/preview', { data })).blob(),
   saveTeamKit: (id: number, kind: number, config: KitConfig | null, pictures: Partial<Record<KitPart, string | null>>) =>
     request<TeamDetail>('PUT', `/api/teams/${id}/kits/${kind}`, { config, pictures }),
   kitModels: () => get<{ models: number[] }>('/api/kit-models'),

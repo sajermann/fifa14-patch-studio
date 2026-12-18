@@ -31,6 +31,7 @@ const KIND_LABELS: Record<ShareKind, MessageKey> = {
   ball: 'import.itemBall',
   numberfont: 'import.itemNumberFont',
   namefont: 'import.itemNameFont',
+  chant: 'tree.kind.chant', // never written on its own: it comes in with its team
 }
 const POLL_MS = 500
 
