@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from . import settings  # noqa: I001 - first: it puts the core folder on the path
 
-from f14mod import (buildcache, builder, crowd, fields, fifa14, flags, fontitems, genericparts, images, install_check, installer, kitprint, leaguepictures,  # noqa: E402
+from f14mod import (buildcache, builder, chants, crowd, fields, fifa14, flags, fontitems, genericparts, images, install_check, installer, kitprint, leaguepictures,  # noqa: E402
                     preview, rx3, stadium3d, stadium_files, teamkits, workers)
 
 from f14mod.project import EQUIPMENT_KINDS  # noqa: E402
@@ -1161,8 +1161,7 @@ def _crowd_info(tid: int, team: dict) -> dict:
 def _chants_info(tid: int) -> dict:
     """The team's crowd chants (f14mod.chants) and whether this machine can play them (f14api.chant_preview)."""
     items = [{'id': c['id'], 'name': c['name'], 'sample_id': c['sample_id'],
-              'groups': list(dict.fromkeys(u['group'] for u in c['meta'].get('uses') or []
-                                           if isinstance(u, dict) and isinstance(u.get('group'), str))),
+              'groups': chants.groups_of(c['meta']),
               'size': c['size'], 'updated_at': c['updated_at']} for c in project().team_chants(tid)]
     return {'items': items, 'playable': chant_preview.decoder() is not None}
 

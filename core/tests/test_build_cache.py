@@ -112,6 +112,19 @@ def test_the_progress_of_a_step_never_goes_back(installed, tmp_path):
     assert parts[0] == 'check' and set(parts) <= set(builder.DATABASE_PARTS)
 
 
+def test_pictures_already_made_still_move_the_count(installed, tmp_path, monkeypatch):
+    """Most pictures are made while the database step runs: putting their files in moves the count too (it stayed
+    at 0 until the step ended); so do the patch files, once in place."""
+    monkeypatch.setattr(builder, 'PROGRESS_EVERY', 0)
+    seen = []
+    builder.build(catalog.open_game(installed), _project(tmp_path), str(tmp_path / 'out'), worker_count=1,
+                  progress=lambda step, done, total, **item: seen.append((step, done, total)))
+    images = [(d, t) for s, d, t in seen if s == 'images' and t > 1]
+    assert images and any(0 < d < t for d, t in images[:-1]) and images[-1][0] == images[-1][1]
+    files = [(d, t) for s, d, t in seen if s == 'files' and t > 1]
+    assert any(0 < d < t for d, t in files)
+
+
 def test_stopped_build_leaves_the_patch_as_it_was(installed, tmp_path):
     out = str(tmp_path / 'out')
     os.makedirs(out)

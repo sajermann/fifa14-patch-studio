@@ -1103,7 +1103,8 @@ export interface TeamChant {
   id: string
   name: string | null
   sample_id: number | null
-  /** the moments of the match the source game plays it in (its selection groups, e.g. TEAM_HIGH) */
+  /** the moments of the match it plays in (its selection groups, e.g. TEAM_HIGH): the ones picked on the team page,
+   * else the ones the source game played it in; none = it stays in the project and out of the game */
   groups: string[]
   size: number
   updated_at: number | null

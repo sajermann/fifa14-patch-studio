@@ -177,7 +177,11 @@ export const api = {
   removeTeamCrest: (id: number) => request<TeamDetail>('DELETE', `/api/teams/${id}/crest`),
   /** One crowd picture of the team (data null = back to the game's or the drawn one). */
   setTeamCrowdPicture: (id: number, slot: CrowdSlot, data: string | null) => request<TeamDetail>('PUT', `/api/teams/${id}/crowd/${slot}`, { data }),
-  addTeamChant: (id: number, data: string, name: string) => post<TeamDetail>(`/api/teams/${id}/chants`, { data, name }),
+  addTeamChant: (id: number, data: string, name: string, groups: string[]) => post<TeamDetail>(`/api/teams/${id}/chants`, { data, name, groups }),
+  setTeamChantGroups: (id: number, chant: string, groups: string[]) =>
+    request<TeamDetail>('PUT', `/api/teams/${id}/chants/${encodeURIComponent(chant)}/groups`, { groups }),
+  /** A sound file the user picked as a recording in the game's format (an .sps file comes back as it is). */
+  chantConvert: async (data: string, name: string) => (await send('POST', '/api/chants/convert', { data, name })).blob(),
   removeTeamChant: (id: number, chant: string) => request<TeamDetail>('DELETE', `/api/teams/${id}/chants/${encodeURIComponent(chant)}`),
   /** A recording not saved yet, decoded to WAV (fails with invalid_chant when it is not an SPS recording). */
   chantPreview: async (data: string) => (await send('POST', '/api/chants/preview', { data })).blob(),

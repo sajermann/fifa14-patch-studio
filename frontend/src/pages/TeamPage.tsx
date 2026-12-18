@@ -113,7 +113,10 @@ export function TeamPage() {
       if (pendingStadium !== null) saved = await api.setTeamStadium(id, pendingStadium === 'game' ? null : pendingStadium)
       if (pendingAdboard !== null) saved = await api.setTeamAdboard(id, pendingAdboard === 'none' ? null : pendingAdboard)
       for (const chant of pendingChants.remove) saved = await api.removeTeamChant(id, chant)
-      for (const chant of pendingChants.add) saved = await api.addTeamChant(id, chant.data, chant.name)
+      for (const [chant, groups] of Object.entries(pendingChants.groups)) {
+        if (!pendingChants.remove.includes(chant)) saved = await api.setTeamChantGroups(id, chant, groups)
+      }
+      for (const chant of pendingChants.add) saved = await api.addTeamChant(id, chant.data, chant.name, chant.groups)
       if (hide.pending !== null) saved = await api.setTeamHidden(id, hide.pending)
       clearPending()
       return saved

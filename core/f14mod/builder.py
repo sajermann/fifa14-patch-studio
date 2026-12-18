@@ -23,15 +23,17 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import wait as wait_futures
 
 import re
+from xml.etree import ElementTree
 
 from PIL import Image
 
-from . import (adboards, bh, buildcache, compdata, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
+from . import (adboards, bh, buildcache, chantbank, chants, compdata, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
                interface, leaguepictures, menus, overlays, patchlimits, rendercdb, rx3, stadium_files, t3db, teamkits,
                tournament_files, tournaments, workers)
 from .big import BigArchive, normalize, rebuild
@@ -45,6 +47,7 @@ LOCALE = 'data/loc/locale.big'
 
 
 BUILD_STEPS = ('database', 'images', 'texts', 'files')
+PROGRESS_EVERY = 0.25  # seconds between two progress calls of a step that moves many files
 # what the 'database' step is doing, in order (progress kind 'part'; the dialog names each one), with its share of
 # the step (from a project of thousands of players: going through their faces is most of it)
 DATABASE_PARTS = {'check': 1, 'read': 1, 'created': 1, 'fields': 2, 'rosters': 2, 'kits': 4, 'faces': 50, 'links': 3,
@@ -157,8 +160,11 @@ class PatchBuilder:
 
     def collect(self, progress=None, check=None) -> None:
         """Waits for the pictures (progress('images', done, total, kind=..., name=...) while waiting; check() may
-        stop the build) and puts their files in, in the order they were asked."""
+        stop the build) and puts their files in, in the order they were asked. The count also moves while the files
+        of the pictures already made are put in (most are made during the database step: then there is nothing to
+        wait for, only files to move)."""
         total = len(self.jobs)
+        told = time.monotonic()
         for k, (future, kind, name) in enumerate(self.jobs):
             while not future.done():
                 if check:
@@ -180,6 +186,12 @@ class PatchBuilder:
                     self.from_cache.add(path)
                 else:
                     self.from_cache.discard(path)
+            if time.monotonic() - told >= PROGRESS_EVERY:
+                told = time.monotonic()
+                if check:
+                    check()
+                if progress:
+                    progress('images', k + 1, total, kind=kind, name=name)
         self.jobs = []
 
     def discard(self) -> None:
@@ -210,6 +222,8 @@ class PatchBuilder:
         except OSError:  # another disk
             shutil.move(self._files_dir, out_dir)
         os.makedirs(out_dir, exist_ok=True)
+        if progress:  # the files are in place; what is left is the archives' indexes and the texts
+            progress('files', len(loose), total)
         hashes: dict[str, str] = dict(loose)  # {patch path: SHA-1}: the install copies only what differs
         indexes = self._zero_indexes(set(loose) | self.removed, out_dir, hashes)
         if to_locale:
@@ -1604,6 +1618,119 @@ def write_adboards(files: GameFiles, project: Project, builder: 'PatchBuilder') 
     return {'boards': len(own), 'game_boards': len(edited_game), 'teams': len(teams), 'leagues': len(leagues)}
 
 
+CHANT_EVENTS = 'audiodata/chants/crowdevent/chants_events.xml'
+CHANT_BANKS = 'audiodata/chants/chants/'
+ASSET_INDEX = 'audiodata/moduledefs/assetindex.xml'
+_CHANT_BANK_ENTRY = re.compile(r'<AssetDescription Name="Install" Type="EAAudioSampleBank">\s*'
+                               r'<AssetAttribute Name="Path" Value="audiodata/chants/chants" />\s*'
+                               r'<AssetAttribute Name="BankName" Value="([^"]+)" />\s*</AssetDescription>', re.I)
+
+
+def _chant_group_keys(files: GameFiles) -> dict[str, tuple[int, int]]:
+    """{sample group: (group key, sfx_team_id parameter key)} of the game's chant events."""
+    data = files.read(CHANT_EVENTS)
+    if data is None:
+        raise BuildError('chant_index', CHANT_EVENTS)
+    out = {}
+    try:
+        for bank in ElementTree.fromstring(data).iter('GraffitiBank'):
+            params = bank.findall('SelectionParm')
+            if len(params) == 1 and params[0].get('Name') == 'sfx_team_id':
+                out[bank.get('SampleGroupName')] = (int(bank.get('SampleGroupKey'), 0),
+                                                    int(params[0].get('SampleParameterKey'), 0))
+    except (ElementTree.ParseError, TypeError, ValueError) as e:
+        raise BuildError('chant_index', str(e)) from e
+    return out
+
+
+def write_chants(files: GameFiles, project: Project, builder: 'PatchBuilder') -> dict | None:
+    """The teams' crowd chants (f14mod.chants, chantbank): banks of the patch's own (chants_<n> after the game's,
+    each group with up to chantbank.MAX_ROWS rows; more teams = more banks), listed in assetindex.xml after the game's
+    banks; the game's banks stay as they are. A team's recordings go into the groups the user picked for each; a team
+    is selected by its id (sfx_team_id: the team id, which is also the asset id of the teams the Studio makes)."""
+    teams = {}
+    for tid, items in project.all_team_chants().items():
+        rows = {g: [c for c in items if g in chants.groups_of(c['meta'])] for g in chants.GROUPS}
+        rows = {g: v[:chantbank.MAX_ROWS] for g, v in rows.items() if v}
+        if rows:
+            teams[tid] = rows
+    if not teams:
+        return None
+    keys = _chant_group_keys(files)
+    index_xml = files.read(ASSET_INDEX)
+    if index_xml is None:
+        raise BuildError('chant_index', ASSET_INDEX)
+    text = index_xml.decode('utf-8-sig')
+    entries = list(_CHANT_BANK_ENTRY.finditer(text))
+    if not entries:
+        raise BuildError('chant_index', ASSET_INDEX)
+    taken = {m.group(1).lower() for m in entries}
+    sample_id = chantbank.FIRST_SAMPLE_ID
+    for name in taken:
+        found = chantbank.sample_ids(files.read(f'{CHANT_BANKS}{name}.sbr') or b'')
+        sample_id = max([sample_id, *(s + 1 for s in found)])
+
+    banks: list[dict[int, dict[str, list[dict]]]] = []  # each: {team: {group: recordings}}
+    for tid in sorted(teams):
+        rows = {g: v for g, v in teams[tid].items() if g in keys}
+        if not rows:
+            continue
+        for bank in banks:
+            if all(sum(len(t.get(g, ())) for t in bank.values()) + len(v) <= chantbank.MAX_ROWS
+                   for g, v in rows.items()):
+                bank[tid] = rows
+                break
+        else:
+            banks.append({tid: rows})
+    if not banks:
+        return None
+    number, names, recordings = 1, [], 0
+    for bank in banks:
+        while f'chants_{number:02d}' in taken:
+            number += 1
+        name = f'chants_{number:02d}'
+        taken.add(name)
+        names.append(name)
+        files_in, offsets = [], {}  # one copy of a recording per team of the bank
+        for tid, rows in bank.items():
+            for items in rows.values():
+                for c in items:
+                    if (tid, c['digest']) not in offsets:
+                        data = project.file_bytes(c['file'])
+                        if data is None:
+                            raise BuildError('chant_file', c['id'])
+                        offsets[(tid, c['digest'])] = len(files_in)
+                        files_in.append(chants.check(data))
+        stream, starts = chantbank.stream(files_in)
+        groups = []
+        for group in sorted({g for rows in bank.values() for g in rows}):
+            entry = chantbank.Group(group, *keys[group])
+            for tid, rows in bank.items():
+                if group in rows:
+                    entry.teams[tid] = []
+                    for c in rows[group]:
+                        entry.teams[tid].append((starts[offsets[(tid, c['digest'])]], sample_id))
+                        sample_id += 1
+            groups.append(entry)
+        try:
+            builder.put(f'{CHANT_BANKS}{name}.sbr', chantbank.index(chantbank.bank_id(name), groups))
+        except chantbank.BankError as e:
+            raise BuildError('chant_index', str(e)) from e
+        builder.put(f'{CHANT_BANKS}{name}.sbs', stream)
+        recordings += len(files_in)
+    last = entries[-1]
+    indent = text[text.rfind('\n', 0, last.start()) + 1:last.start()]
+    nl = '\r\n' if '\r\n' in text else '\n'
+    added = ''.join(f'{nl}{indent}<AssetDescription Name="Install" Type="EAAudioSampleBank">{nl}'
+                    f'{indent}  <AssetAttribute Name="Path" Value="audiodata/chants/chants" />{nl}'
+                    f'{indent}  <AssetAttribute Name="BankName" Value="{name}" />{nl}'
+                    f'{indent}</AssetDescription>' for name in names)
+    text = text[:last.end()] + added + text[last.end():]
+    bom = b'\xef\xbb\xbf' if index_xml.startswith(b'\xef\xbb\xbf') else b''
+    builder.put(ASSET_INDEX, bom + text.encode('utf-8'))
+    return {'teams': sum(len(b) for b in banks), 'recordings': recordings, 'banks': names}
+
+
 def write_dressings(files: GameFiles, project: Project, builder: 'PatchBuilder') -> dict | None:
     """The stadium dressings (f14mod.dressing): the fallbacks in the stadium script (after the boards, which may have
     written it already), the transparent dressing and the dressing of every stadium with a picture of the user's. Only
@@ -2213,6 +2340,7 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
             game_patches = write_game_patches(project, builder)
             part('stadiums')
             stadiums = write_stadiums(files, project, builder)
+            crowd_chants = write_chants(files, project, builder)
             part('tournaments')
             cups = write_tournaments(files, project, builder)
             step('database', DATABASE_SCALE, DATABASE_SCALE)
@@ -2274,6 +2402,8 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
         summary['font_files'] = fonts
     if stadiums:
         summary['stadiums'] = stadiums
+    if crowd_chants:
+        summary['chants'] = crowd_chants
     if menu:
         summary['menus'] = menu
     if screens:

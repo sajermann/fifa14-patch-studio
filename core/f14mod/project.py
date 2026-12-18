@@ -115,7 +115,9 @@ The other pictures of the interface (f14mod.interface: backgrounds, menu items o
 way, as kind UI_KIND (id UI_ID), pictures only, slot = the game path; no table changes.
 Schema 23 (17/12/2026) adds `team_chants`: a team's crowd chant recordings (f14mod.chants, SPS files in chants/), from a
 package or uploaded by the user, with the name, the sample id and the source's references (`meta`, JSON) they came
-with. Older files open as they are (the new table starts empty).
+with. Older files open as they are (the new table starts empty). Since 18/12/2026 `meta` may also hold 'groups', the
+sample groups the user picked for the recording (f14mod.chants.groups_of; without it, the groups of the source's
+'uses'); no table changes.
 """
 import hashlib
 import json
@@ -327,7 +329,7 @@ def _dated(method):
              'set_team_stadium': 'team', 'set_player_source': 'player',
              'set_player_files': 'player', 'set_stadium_source': 'stadium',
              'set_stadium_scene': 'stadium', 'add_team_chant': 'team',
-             'remove_team_chant': 'team'}.get(method.__name__)
+             'set_team_chant_groups': 'team', 'remove_team_chant': 'team'}.get(method.__name__)
 
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
@@ -1175,6 +1177,39 @@ class Project:
             con.close()
 
     @_dated
+    def set_team_chant_groups(self, team_id: int, chant_id: str, groups: list[str]) -> None:
+        """The sample groups the recording plays in (meta 'groups', f14mod.chants.groups_of; [] = none: it stays in
+        the project and out of the game)."""
+        from .chants import clean_groups
+        con = self.connect()
+        try:
+            r = con.execute('SELECT meta FROM team_chants WHERE team_id = ? AND chant_id = ?',
+                            (team_id, chant_id)).fetchone()
+            if r is None:
+                raise ProjectError('not_found')
+            meta = json.loads(r[0]) if r[0] else {}
+            meta['groups'] = clean_groups(groups)
+            con.execute('UPDATE team_chants SET meta = ?, updated_at = ? WHERE team_id = ? AND chant_id = ?',
+                        (json.dumps(meta, ensure_ascii=False), int(time.time()), team_id, chant_id))
+            con.execute('INSERT OR REPLACE INTO edited VALUES (?, ?, ?)', ('team', team_id, int(time.time())))
+            con.commit()
+        finally:
+            con.close()
+
+    def all_team_chants(self) -> dict[int, list[dict]]:
+        """{team id: its recordings in order, each {id, name, meta, file (stored path), digest}}."""
+        con = self.connect()
+        try:
+            out: dict[int, list[dict]] = {}
+            for r in con.execute('SELECT * FROM team_chants ORDER BY team_id, ord, rowid'):
+                out.setdefault(r['team_id'], []).append(
+                    {'id': r['chant_id'], 'name': r['name'], 'meta': json.loads(r['meta']) if r['meta'] else {},
+                     'file': r['file'], 'digest': r['digest']})
+            return out
+        finally:
+            con.close()
+
+    @_dated
     def remove_team_chant(self, team_id: int, chant_id: str) -> None:
         con = self.connect()
         try:
@@ -1942,6 +1977,10 @@ class VisibleProject:
 
     def player_stored_files(self, player_id: int) -> dict[str, StoredFile]:
         return {} if self._out('player', player_id) else self._project.player_stored_files(player_id)
+
+    def all_team_chants(self) -> dict[int, list[dict]]:
+        """Without the teams left out of the patch."""
+        return {t: v for t, v in self._project.all_team_chants().items() if not self._out('team', t)}
 
     def all_adboard_links(self, kind: str) -> dict[int, int]:
         """Without the boards left out of the patch and the teams/leagues left out of it."""

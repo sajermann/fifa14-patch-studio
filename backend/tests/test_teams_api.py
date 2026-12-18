@@ -233,6 +233,7 @@ def _sps(payload: bytes = b'audio') -> bytes:
 
 def test_team_chants_upload_play_and_remove(client, monkeypatch):
     from f14api import chant_preview
+    from f14mod import chants
     team = client.get(f'/api/teams/{fakegame.TEAM}').json()
     assert team['chants']['items'] == []
     bad = client.post(f'/api/teams/{fakegame.TEAM}/chants', json={'data': base64.b64encode(b'RIFF').decode()})
@@ -240,7 +241,7 @@ def test_team_chants_upload_play_and_remove(client, monkeypatch):
     data = base64.b64encode(_sps()).decode()
     team = client.post(f'/api/teams/{fakegame.TEAM}/chants', json={'data': data, 'name': '  My  chant '}).json()
     [chant] = team['chants']['items']
-    assert chant['name'] == 'My chant' and chant['groups'] == [] and chant['size'] == len(_sps())
+    assert chant['name'] == 'My chant' and chant['groups'] == list(chants.GROUPS) and chant['size'] == len(_sps())
 
     monkeypatch.setattr(chant_preview, 'decoder', lambda: None)
     r = client.get(f"/api/teams/{fakegame.TEAM}/chants/{chant['id']}/audio")
@@ -262,3 +263,59 @@ def test_team_chants_upload_play_and_remove(client, monkeypatch):
 
     team = client.delete(f"/api/teams/{fakegame.TEAM}/chants/{chant['id']}").json()
     assert team['chants']['items'] == []
+
+
+def test_team_chant_groups_and_a_sound_converted_on_upload(client, monkeypatch):
+    import numpy as np
+    from f14api import chant_preview
+    from f14mod import chants
+    data = base64.b64encode(_sps()).decode()
+    team = client.post(f'/api/teams/{fakegame.TEAM}/chants',
+                       json={'data': data, 'name': 'A', 'groups': ['CLUB_ANTHEM', 'bad']}).json()
+    [chant] = team['chants']['items']
+    assert chant['groups'] == ['CLUB_ANTHEM']
+    url = f"/api/teams/{fakegame.TEAM}/chants/{chant['id']}/groups"
+    team = client.put(url, json={'groups': ['TEAM_LOW', 'EXPECTING_WIN']}).json()
+    assert team['chants']['items'][0]['groups'] == ['EXPECTING_WIN', 'TEAM_LOW']
+    assert client.put(url, json={'groups': []}).json()['chants']['items'][0]['groups'] == []
+    assert client.put(f'/api/teams/{fakegame.TEAM}/chants/nope/groups', json={'groups': []}).status_code == 404
+
+    # an SPS file stays as it is; another sound is decoded and converted; anything else is refused
+    r = client.post('/api/chants/convert', json={'data': data, 'name': 'x.sps'})
+    assert r.status_code == 200 and r.content == _sps()
+    bad = client.post('/api/chants/convert', json={'data': base64.b64encode(b'x').decode(), 'name': 'a.txt'})
+    assert bad.status_code == 400 and bad.json()['detail']['code'] == 'invalid_chant'
+    monkeypatch.setattr(chant_preview, 'decoder', lambda: None)
+    sound = {'data': base64.b64encode(b'ID3sound').decode(), 'name': 'Song.MP3'}
+    assert client.post('/api/chants/convert', json=sound).json()['detail']['code'] == 'chant_decoder_missing'
+    monkeypatch.setattr(chant_preview, 'decoder', lambda: 'vgmstream-cli')
+    seen = []
+
+    def decode(exe, raw, kind):
+        seen.append((raw, kind))
+        return (np.sin(np.arange(24000) / 10) * 9000).astype('<i2'), 24000
+    monkeypatch.setattr(chant_preview, 'decode_sound', decode)
+    r = client.post('/api/chants/convert', json=sound)
+    assert r.status_code == 200 and seen == [(b'ID3sound', 'mp3')] and chants.check(r.content) == r.content
+    monkeypatch.setattr(chant_preview, 'decode_sound', lambda *a: (np.zeros((48000 * 601, 1), '<i2'), 48000))
+    assert client.post('/api/chants/convert', json=sound).json()['detail']['code'] == 'chant_too_long'
+
+
+def test_a_wav_is_decoded_by_the_bundled_decoder():
+    import io
+    import wave
+
+    import numpy as np
+    import pytest
+    from f14api import chant_preview
+    exe = chant_preview.decoder()
+    if exe is None:
+        pytest.skip('no audio decoder on this machine')
+    buffer = io.BytesIO()
+    with wave.open(buffer, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(22050)
+        w.writeframes((np.sin(np.arange(22050) / 5) * 8000).astype('<i2').tobytes())
+    samples, rate = chant_preview.decode_sound(exe, buffer.getvalue(), 'wav')
+    assert rate == 22050 and samples.shape == (22050, 1)

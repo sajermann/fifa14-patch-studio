@@ -1,8 +1,11 @@
-"""A team's crowd chants (f14mod.chants): list them with the team, play one (decoded to WAV), add one the user uploads
-(an SPS recording) and remove one. Registered by main (imported before the interface's catch-all route)."""
+"""A team's crowd chants (f14mod.chants): list them with the team, play one (decoded to WAV), convert a sound the user
+uploads (any of chant_preview.SOUND_TYPES) into a recording, add one, pick the groups it plays in and remove one.
+Registered by main (imported before the interface's catch-all route)."""
 import base64
 import binascii
 from typing import Optional
+
+from fastapi import Response
 
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -49,9 +52,43 @@ def chant_preview_audio(body: ChantAudioBody):
     return _wav(_audio(body.data))
 
 
+class SoundBody(BaseModel):
+    data: str  # base64 file
+    name: str  # the file's name (its extension says what it is)
+
+
+@app.post('/api/chants/convert')
+def chant_convert(body: SoundBody):
+    """The recording (SPS bytes) of an uploaded sound: an SPS file as it is, any other sound converted
+    (f14mod.chants.from_pcm). 400 invalid_chant (not a sound the app reads), 422 chant_convert_failed."""
+    try:
+        data = base64.b64decode(body.data, validate=True)
+    except binascii.Error:
+        raise ApiError(400, 'invalid_chant')
+    if len(data) > 4 * chants.MAX_SIZE:
+        raise ApiError(400, 'invalid_chant')
+    kind = body.name.rsplit('.', 1)[-1].lower() if '.' in body.name else ''
+    if kind == 'sps' or chants.is_sps(data):
+        return Response(_audio(body.data), media_type='application/octet-stream')
+    if kind not in chant_preview.SOUND_TYPES:
+        raise ApiError(400, 'invalid_chant')
+    exe = chant_preview.decoder()
+    if exe is None:
+        raise ApiError(503, 'chant_decoder_missing')
+    try:
+        samples, rate = chant_preview.decode_sound(exe, data, kind)
+        sps = chants.from_pcm(samples, rate)
+    except chant_preview.PreviewError as error:
+        raise ApiError(422, 'chant_convert_failed', str(error))
+    except chants.ChantError as error:
+        raise ApiError(422, 'chant_too_long' if str(error) == 'too_long' else 'chant_convert_failed', str(error))
+    return Response(sps, media_type='application/octet-stream')
+
+
 class ChantBody(BaseModel):
     data: str  # base64 SPS recording
     name: Optional[str] = None
+    groups: Optional[list[str]] = None  # f14mod.chants.GROUPS; None = the default ones (all)
 
 
 @app.post('/api/teams/{tid}/chants')
@@ -59,7 +96,23 @@ def add_team_chant(tid: int, body: ChantBody):
     data = _audio(body.data)
     with db() as con:
         _team(con, tid)
-    project().add_team_chant(tid, chants.new_id(data), data, chants.clean_name(body.name))
+    groups = chants.clean_groups(body.groups) if body.groups is not None else list(chants.DEFAULT_GROUPS)
+    project().add_team_chant(tid, chants.new_id(data), data, chants.clean_name(body.name), meta={'groups': groups})
+    with db() as con:
+        return _team(con, tid)
+
+
+class ChantGroupsBody(BaseModel):
+    groups: list[str]
+
+
+@app.put('/api/teams/{tid}/chants/{chant_id}/groups')
+def set_team_chant_groups(tid: int, chant_id: str, body: ChantGroupsBody):
+    with db() as con:
+        _team(con, tid)
+    if not any(c['id'] == chant_id for c in project().team_chants(tid)):
+        raise ApiError(404, 'not_found')
+    project().set_team_chant_groups(tid, chant_id, body.groups)
     with db() as con:
         return _team(con, tid)
 
