@@ -9,7 +9,7 @@ import { OriginalBadge, Section } from '@/components/common/detail'
 import { EditActions, useEntityForm } from '@/components/common/edit'
 import { EntityIssues } from '@/components/common/form'
 import { HideButton, OutOfPatchBadge, usePendingHide } from '@/components/common/HideButton'
-import { readPicture } from '@/components/common/pictures'
+import { readPicture, ZoomDialog } from '@/components/common/pictures'
 import { LoadingBlock } from '@/components/layout/LoadingBlock'
 import {
   AlertDialog,
@@ -33,24 +33,17 @@ import { ExportButton } from '@/components/common/ShareExport'
 type PendingPicture = { data: string; url: string } | 'remove' | null
 
 /** The board picture as the game gets it, with its bands numbered (one ad per band, top to bottom). */
-function BandsPreview({ url, bands }: { url: string | null; bands: number }) {
-  const { t } = useI18n()
-  if (!url)
-    return (
-      <div className="flex aspect-[1/2] w-64 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
-        {t('adboards.noPicture')}
-      </div>
-    )
+function BandsPreview({ url, bands, title }: { url: string; bands: number; title: string }) {
   return (
-    <div className="flex items-stretch gap-1">
-      <div className="flex w-6 flex-col">
+    <div className="mx-auto grid w-full max-w-[17.75rem] grid-cols-[1.5rem_minmax(0,1fr)] gap-1 lg:max-w-[calc(50cqh+1.75rem)]">
+      <div className="flex flex-col">
         {Array.from({ length: bands }, (_, i) => (
           <span key={i} className="flex flex-1 items-center justify-end pr-1 text-[10px] text-muted-foreground tabular-nums">
             {i + 1}
           </span>
         ))}
       </div>
-      <img src={url} alt="" className="aspect-[1/2] w-64 rounded-lg border object-fill" />
+      <ZoomDialog src={url} alt={title} trigger={<img src={url} alt="" className="aspect-[1/2] w-full rounded-lg border object-fill" />} />
     </div>
   )
 }
@@ -152,11 +145,13 @@ export function AdboardPage() {
     }
   }
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4 lg:h-full lg:min-h-[32rem]">
       <BackButton back={back} />
-      <div className="flex flex-wrap justify-between gap-x-4 gap-y-3">
+      <div className="flex shrink-0 flex-wrap justify-between gap-x-4 gap-y-3">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
-          {shownUrl ? <img src={shownUrl} alt="" className="aspect-[1/2] w-12 shrink-0 rounded border object-fill" /> : <AdboardThumb board={undefined} width={48} />}
+          {shownUrl ? (
+            <ZoomDialog src={shownUrl} alt={title} trigger={<img src={shownUrl} alt="" className="aspect-[1/2] w-12 rounded border object-fill" />} />
+          ) : <AdboardThumb board={undefined} width={48} />}
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <h1 className="min-w-0 text-2xl font-semibold break-words">{title}</h1>
@@ -187,20 +182,18 @@ export function AdboardPage() {
         </div>
       </div>
 
-      {/* the data on the left; the picture on the right, as narrow as the picture, with its buttons below it (the
-          player's photo card) */}
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="space-y-4">
+      <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-2">
+        <div className="flex min-h-0 flex-col gap-4">
           {isNew ? (
-            <Section title={t('adboards.name')} description={t('adboards.nameHint')}>
+            <Section className="shrink-0" title={t('adboards.name')} description={t('adboards.nameHint')}>
               <Input value={name} maxLength={60} onChange={(e) => entity.setField('name', e.target.value)} />
             </Section>
           ) : (
-            <Section title={t('adboards.gameTitle')} description={t('adboards.gameHint')}>
+            <Section className="shrink-0" title={t('adboards.gameTitle')} description={t('adboards.gameHint')}>
               <GameBoardWarning board={data} />
             </Section>
           )}
-          <Section title={t('adboards.usedBy')} description={t('adboards.usedByHint')}>
+          <Section scroll className="flex-1" title={t('adboards.usedBy')} description={t('adboards.usedByHint')}>
             {data.teams.length || data.leagues.length ? (
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
@@ -236,23 +229,32 @@ export function AdboardPage() {
           </Section>
         </div>
         <Section
-          className="lg:w-[22rem]"
+          scroll
           title={t('adboards.picture')}
           description={t('adboards.pictureHint', { width: size[0], height: size[1], bands, band: size[1] / bands })}
         >
-          <div className="space-y-3">
+          <div className="flex flex-col gap-3 lg:h-full">
             <div
-              className="mx-auto w-fit cursor-pointer"
-              onClick={() => input.current?.click()}
+              className="flex w-full items-center lg:min-h-40 lg:flex-1 lg:[container-type:size]"
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault()
                 const f = e.dataTransfer.files[0]
                 if (f) void pick(f)
               }}
-              title={t('image.clickOrDrop')}
             >
-              <BandsPreview url={shownUrl} bands={bands} />
+              {shownUrl ? (
+                <BandsPreview url={shownUrl} bands={bands} title={title} />
+              ) : (
+                <button
+                  type="button"
+                  className="mx-auto flex aspect-[1/2] w-full max-w-64 cursor-pointer items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground lg:max-w-[50cqh]"
+                  onClick={() => input.current?.click()}
+                  title={t('image.clickOrDrop')}
+                >
+                  {t('adboards.noPicture')}
+                </button>
+              )}
             </div>
             <input
               ref={input}
