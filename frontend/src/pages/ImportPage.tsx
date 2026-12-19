@@ -5,7 +5,7 @@ import { toast } from '@/lib/notify'
 import { api, ApiError } from '@/api/client'
 import type { ShareInspect } from '@/api/types'
 import { Section } from '@/components/common/detail'
-import { KindChoice, ShareTreeView, TreeLegend, useTreeChoice } from '@/components/common/shareTree'
+import { keepOf, KindChoice, ShareTreeView, TreeLegend, useTreeChoice } from '@/components/common/shareTree'
 import { ZipReadDialog, type ZipReading } from '@/components/layout/ImportProgress'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -70,7 +70,7 @@ export function ImportPage() {
     setStarting(true)
     try {
       const asNew = [...choice.asNew].filter((k) => choice.picked.has(k))
-      const started = await api.shareApply(found.token, [...choice.picked], fillMissing, asNew)
+      const started = await api.shareApply(found.token, [...choice.picked], fillMissing, asNew, keepOf(choice))
       setJobId(started.id)
       await queryClient.invalidateQueries({ queryKey: ['status'] })
     } catch (e) {
@@ -85,7 +85,10 @@ export function ImportPage() {
   const replacing = nodes.filter((n) => choice.picked.has(n.key) && n.reason === 'replaces').length
   // items that came in from the same origin before and are updated (and the ones the user changed since)
   const updating = nodes.filter((n) => choice.picked.has(n.key) && n.reason === 'updates' && !choice.asNew.has(n.key))
-  const updatingChanged = updating.filter((n) => n.changed).length
+  const kept = keepOf(choice)
+  const keeping = Object.keys(kept).length
+  // the changed ones that keep nothing of theirs (the ones that keep parts are counted in `keeping`)
+  const updatingChanged = updating.filter((n) => n.changed && !kept[n.key]).length
 
   return (
     <div className="flex h-full flex-col gap-4">
@@ -136,6 +139,7 @@ export function ImportPage() {
               {found.origin === 'package' && !found.patch_name && <p className="text-amber-700 dark:text-amber-300">{t('share.noPatchName')}</p>}
               {updating.length > 0 && <p>{t('share.updating', { count: updating.length })}</p>}
               {updatingChanged > 0 && <p className="text-amber-700 dark:text-amber-300">{t('share.updatingChanged', { count: updatingChanged })}</p>}
+              {keeping > 0 && <p>{t('share.keeping', { count: keeping })}</p>}
               {renumbered > 0 && <p className="text-amber-700 dark:text-amber-300">{t('share.renumbered', { count: renumbered })}</p>}
               {replacing > 0 && <p className="text-amber-700 dark:text-amber-300">{t('share.replacing', { count: replacing })}</p>}
               {found.warnings.length > 0 && <p className="text-amber-700 dark:text-amber-300">{t('share.warnings', { count: found.warnings.length })}</p>}

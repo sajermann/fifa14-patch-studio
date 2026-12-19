@@ -81,6 +81,42 @@ TREE_ORDER = ('country', 'league', 'team', 'stadium', 'adboard', 'ball', 'player
 PACKAGE_SOURCE, PROJECT_SOURCE = 'pkg:', 'prj:'
 MAX_SOURCE = 512
 
+# The parts of an entity an update may leave as the project has them (apply's `keep`), in the order the screen shows
+# them: kind -> {group: (field groups of fields.SPECS, tables of project.OWN_TABLES, picture slots)}; a slot ending in
+# '*' is every slot that starts with it. The kind's UPDATE_DEFAULT group also takes the names of NAME_TABLES, the
+# hidden flag and whatever no group lists (a field, table or picture added later is never left without one).
+UPDATE_GROUPS: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]]] = {
+    'team': {
+        'club': (('colors', 'club', 'equipment'), ('team_sources',), ()),
+        'crest': (('crest',), (), ('crest',)),
+        # the formation, the squad (its order, numbers and spots) and the captain / takers go together: a spot is one
+        # of the formation's and a taker is one of the squad
+        'lineup': (('lineup', 'takers'), ('team_rosters_set', 'team_rosters'), ()),
+        'tactics': (('tactics',), (), ()),
+        'kits': ((), ('team_kits',), ('kit*',)),
+        'stadium': ((), ('team_stadiums',), ()),
+        'adboard': ((), ('team_adboards',), ()),
+        'crowd': ((), ('team_chants',), ('crowd_*',)),
+    },
+    'player': {
+        'names': (('names',), (), ()),
+        'data': (('info', 'career'), ('player_sources',), ()),
+        'positions': (('positions',), (), ()),
+        'ratings': (('pace', 'shooting', 'passing', 'dribbling', 'defending', 'physical', 'goalkeeping', 'style',
+                     'traits'), (), ()),
+        'look': (('look', 'body', 'accessories', 'face'), ('player_files',), ('photo',)),
+        'animations': (('animations',), (), ()),
+        'equipment': (('equipment',), (), ()),
+    },
+    'league': {
+        'data': (('info', 'countries'), (), ()),
+        'logo': ((), (), ('*',)),
+        'teams': ((), ('league_members_set', 'league_members'), ()),
+        'adboard': ((), ('league_adboards',), ()),
+    },
+}
+UPDATE_DEFAULT = {'team': 'club', 'player': 'data', 'league': 'data'}
+
 
 def package_source(patch_name) -> str | None:
     """The origin of a package's items: its patch name, the same however it was typed (case, accents, spaces);
@@ -194,6 +230,8 @@ class Destination(Protocol):
     # it since (without them nothing is ever an update)
     # def match(self, kind: str, source: str, source_id: int) -> int | None: ...
     # def changed_since_import(self, kind: str, oid: int) -> bool: ...
+    # optional: the entity as the project has it now (current_record); without it an update has no groups to keep
+    # def current(self, kind: str, oid: int) -> dict: ...
 
 
 # ---------------------------------------------------------------- export
@@ -577,8 +615,9 @@ def plan(bundle: Bundle, dest: Destination, progress=None) -> dict[str, dict]:
     'default': picked at first, 'error': a record that cannot come in, 'game_has': a country of a package the game
     already has}. 'updates': a created record whose origin came in before (Destination.match) takes the id of what came
     in then and replaces it; 'changed' = the user changed that entity since, 'alt' = {id, reason} it takes if it comes
-    in as a new one instead (as_new), None when no id is left. progress(done, total): the records gone through
-    (each is looked at in three passes)."""
+    in as a new one instead (as_new), None when no id is left, 'groups' = the parts of a changed one that differ from
+    the zip's (update_groups; Destination.current), the ones the user may keep as they are (apply's keep).
+    progress(done, total): the records gone through (each is looked at in three passes)."""
     out: dict[str, dict] = {}
     total = 3 * len(bundle.records)
     seen = [0]
@@ -649,10 +688,46 @@ def plan(bundle: Bundle, dest: Destination, progress=None) -> dict[str, dict]:
         if alt is not None:
             reserved[kind].add(alt['id'])
         out[key] = {'id': matched[key], 'reason': 'updates', 'default': True,
-                    'changed': bool(since(kind, matched[key])) if since else False, 'alt': alt}
+                    'changed': bool(since(kind, matched[key])) if since else False, 'alt': alt, 'groups': []}
     for r in bundle.records:
         if game_has(r):
             out[bundle.key(r)]['game_has'] = True
+    # what the user changed in an update since it came in. An entity whose parts were kept at its import
+    # (Destination.imported_groups, remember_groups) is looked at when its parts are not the ones kept: an import that
+    # left a part as the user had it (keep) also moved its dates. One without them: its dates (changed), and a league
+    # anyway (an import before the parts were kept may have left its team lists as the user had them; few leagues).
+    current = getattr(dest, 'current', None)
+    imported = getattr(dest, 'imported_groups', None)
+    updates = [r for r in bundle.records if out.get(bundle.key(r), {}).get('reason') == 'updates']
+    if current is not None and updates:
+        kept_before, now, looked = {}, {}, []
+        for r in updates:
+            key = bundle.key(r)
+            if r['kind'] not in UPDATE_GROUPS:
+                if out[key].get('changed'):  # updated whole: what the user did here wins, unless they tick it
+                    out[key]['default'] = False
+                continue
+            kept_before[key] = imported(r['kind'], out[key]['id']) if imported else None
+            if kept_before[key] is None:
+                if out[key].get('changed') or r['kind'] == 'league':
+                    looked.append(r)
+                continue
+            now[key] = current(r['kind'], out[key]['id'])
+            mine = group_digests(r['kind'], now[key])
+            if any(kept_before[key].get(g) != mine.get(g) for g in {*kept_before[key], *mine}):
+                looked.append(r)
+            else:
+                out[key]['changed'] = False  # as it came in: a save that changed nothing loses nothing
+        # as picked at first (a country the game already has stays the game's)
+        fix = resolver(bundle, out, {k for k, v in out.items() if v.get('default') and v.get('id') is not None}, dest)
+        with bundle.opened():
+            for r in looked:
+                key = bundle.key(r)
+                mine = now.get(key) or current(r['kind'], out[key]['id'])
+                groups = update_groups(bundle, r, mine, fix, kept_before[key])
+                out[key]['groups'] = groups
+                # changed = something of the user's would be lost: a part they changed (not a save that kept the same)
+                out[key]['changed'] = any(g['edited'] for g in groups)
     if progress:
         progress(total, total)
     return out
@@ -673,6 +748,212 @@ def _changed(dest, kind, oid) -> bool:
     return bool(check(kind, oid)) if check else False
 
 
+# ---------------------------------------------------------------- the parts an update may leave as they are
+
+def update_group(kind: str, what: str, name: str) -> str | None:
+    """The UPDATE_GROUPS group of a field ('field', its name), table ('table') or picture slot ('picture') of an entity
+    of this kind; None for a kind without groups (it is always updated whole)."""
+    groups = UPDATE_GROUPS.get(kind)
+    if not groups:
+        return None
+    if what == 'field':
+        spec = fieldspecs.BY_NAME.get(kind, {}).get(name)
+        found = next((g for g, (fs, _, _) in groups.items() if spec is not None and spec.group in fs), None)
+    elif what == 'table':
+        found = next((g for g, (_, ts, _) in groups.items() if name in ts), None)
+    else:
+        found = next((g for g, (_, _, ss) in groups.items()
+                      if any(name == s or (s.endswith('*') and name.startswith(s[:-1])) for s in ss)), None)
+    return found or UPDATE_DEFAULT[kind]
+
+
+def kept_groups(kind: str, groups) -> set[str]:
+    """The groups of `groups` this kind has (anything else is ignored)."""
+    return set(groups or ()) & set(UPDATE_GROUPS.get(kind, {}))
+
+
+def current_record(project: Project, kind: str, oid: int) -> dict:
+    """The entity as the project has it now, in the shape of a record (Writer.add), its pictures and files by their
+    digest instead of a file: what update_groups compares the zip's record with."""
+    values = project.fields(kind, oid)
+    shape = project.formation(values.get('formation')) if kind == 'team' and isinstance(
+        values.get('formation'), int) else None
+    if shape:  # as an export writes it
+        values = {**values, 'formation': shape['base'], 'formation_shape': shape}
+    rec = {'kind': kind, 'id': oid, 'created': project.is_created(kind, oid), 'names': project.names(kind, oid),
+           'fields': values, 'hidden': oid in project.hidden(kind), 'pictures': {}, 'tables': {}}
+    con = project.connect()
+    try:
+        for r in _rows(con, 'pictures', 'id', oid, kind):
+            rec['pictures'][r['slot']] = r['digest']
+        for table, column in OWN_TABLES.get(kind, ()):
+            rows = _rows(con, table, column, oid)
+            for r in rows:
+                r.pop(column, None)
+                if table in BLOB_COLUMNS:
+                    r[BLOB_COLUMNS[table]] = r.get('digest')
+            if rows:
+                rec['tables'][table] = rows
+    finally:
+        con.close()
+    return rec
+
+
+_ROW_SKIP = ('file', 'size', 'digest', 'updated_at')  # where a file is kept and when: not what it is
+_ROW_DEFAULTS = {'hidden': 0}
+
+
+def _group_contents(kind: str, rec: dict) -> dict[str, str]:
+    """{group: its content in the record, as comparable text}; pictures and files are digests (current_record, or
+    update_groups for a zip's record). A group the record has nothing of is not in it."""
+    out: dict[str, dict] = {}
+    names = {k: {lang: text for lang, text in by.items() if isinstance(text, str) and text.strip()}
+             for k, by in (rec.get('names') or {}).items() if isinstance(by, dict)}
+    names = {k: by for k, by in names.items() if by}
+    if names and kind in NAME_TABLES:
+        out.setdefault(UPDATE_DEFAULT[kind], {})['names'] = names
+    if rec.get('hidden'):
+        out.setdefault(UPDATE_DEFAULT[kind], {})['hidden'] = True
+    values = dict(rec.get('fields') or {})
+    shape = values.pop('formation_shape', None)
+    if isinstance(shape, dict):  # the drawing, whatever it is called here or there
+        values['formation'] = {'base': shape.get('base'), 'columns': shape.get('columns')}
+    for name, value in values.items():
+        if value is not None:
+            out.setdefault(update_group(kind, 'field', name), {}).setdefault('fields', {})[name] = value
+    for slot, value in (rec.get('pictures') or {}).items():
+        out.setdefault(update_group(kind, 'picture', slot), {}).setdefault('pictures', {})[slot] = value
+    for table, rows in (rec.get('tables') or {}).items():
+        if table.endswith('_set'):  # only says the list is the project's (a list of none is still a list)
+            continue
+        kept = []
+        for r in rows:
+            row = {c: v for c, v in r.items()
+                   if c not in _ROW_SKIP and v is not None and _ROW_DEFAULTS.get(c, object()) != v}
+            kept.append(json.dumps(row, sort_keys=True, default=str))
+        if kept:
+            out.setdefault(update_group(kind, 'table', table), {}).setdefault('tables', {})[table] = sorted(kept)
+    return {g: json.dumps(v, sort_keys=True, default=str) for g, v in out.items()}
+
+
+def _with_original(rec: dict, original: dict) -> dict:
+    """The record with the fields it does not have at their original value (Destination.current's 'original'): a
+    save keeps only what differs from it, an import writes every value, and both mean the same."""
+    values = {n: v for n, v in original.items() if v is not None and n != 'formation_shape'}
+    values.update({n: v for n, v in (rec.get('fields') or {}).items() if v is not None})
+    return {**rec, 'fields': values}
+
+
+def _same_fonts(theirs: dict, current: dict) -> None:
+    """The fonts a team's kits get from the zip's kit_fonts are only known when the import places them (_kit_fonts):
+    the kits are compared with the project's fonts in their place."""
+    mine = {r.get('kind'): r for r in (current.get('tables') or {}).get('team_kits') or []}
+    rows = {r.get('kind'): r for r in (theirs.get('tables') or {}).get('team_kits') or [] if isinstance(r, dict)}
+    for item in theirs.pop('kit_fonts', None) or []:
+        row, have = rows.get(item.get('kind')), mine.get(item.get('kind'))
+        if row is None or not isinstance(row.get('config'), str):
+            continue
+        try:
+            config = json.loads(row['config'])
+            shown = (json.loads(have['config']) if have and isinstance(have.get('config'), str) else {}).get('print') or {}
+        except ValueError:
+            continue
+        key = item.get('key')
+        keys = (key,) if key == fontitems.NAME_KEY else (key, dict(fontitems.NUMBER_KEYS).get(key))
+        target = config.setdefault('print', {})
+        for k in keys:
+            if k is None:
+                continue
+            if k in shown:
+                target[k] = shown[k]
+            else:
+                target.pop(k, None)
+        row['config'] = json.dumps(config, ensure_ascii=False)
+
+
+def _digest_text(text: str | None) -> str | None:
+    return None if text is None else digest(text.encode('utf-8'))
+
+
+def group_digests(kind: str, current: dict) -> dict[str, str]:
+    """{group: digest} of the entity as the project has it (Destination.current, with its 'original'): what
+    remember_groups keeps after an import and update_groups compares with on the next one."""
+    contents = _group_contents(kind, _with_original(current, current.get('original') or {}))
+    return {g: _digest_text(text) for g, text in contents.items()}
+
+
+def remember_groups(project: Project, dest, records: list[tuple[int, dict]]) -> None:
+    """Keeps the digests of the parts of each entity that came in with an origin (records: apply's (id, record)), so
+    the next import tells the parts the user changed since. A part kept as it was (keep) keeps the digest it had: it
+    is still the user's."""
+    current = getattr(dest, 'current', None)
+    if current is None:
+        return
+    entries = []
+    for oid, rec in records:
+        kind = rec['kind']
+        if kind not in UPDATE_GROUPS:
+            continue
+        if not rec.get('origin'):  # a copy of its own: nothing to update it later
+            entries.append((kind, oid, None))
+            continue
+        digests = group_digests(kind, current(kind, oid))
+        kept = set(rec.get('keep') or ())
+        if kept:
+            before = project.imported_groups(kind, oid) or {}
+            digests = {g: d for g, d in digests.items() if g not in kept}
+            digests.update({g: d for g, d in before.items() if g in kept})
+        entries.append((kind, oid, digests))
+    project.set_imported_groups(entries)
+
+
+def update_groups(bundle: Bundle, rec: dict, current: dict, fix, imported: dict[str, str] | None = None
+                  ) -> list[dict]:
+    """The groups of an update where the zip's record and the project's entity (current_record) differ, in the
+    order of UPDATE_GROUPS: [{key, edited, outside?}]; edited = the user changed that part since it came in (its
+    digest is not the one remember_groups kept; imported None = none kept: every part that differs); outside = how
+    many players of the zip's squad are not in the project's (lineup), or teams of the zip's league are not in the
+    project's (teams): left out of it when the group is kept.
+    fix: the resolver of the import (the record's references as the project will have them)."""
+    kind = rec['kind']
+    if kind not in UPDATE_GROUPS:
+        return []
+    theirs = json.loads(json.dumps(rec))
+    theirs.pop('generic', None)
+    theirs.pop('fill', None)
+    _walk(theirs, fix)
+    _same_fonts(theirs, current)
+    original = current.get('original') or {}
+    current = _with_original(current, original)
+    theirs = _with_original(theirs, original)
+    theirs['pictures'] = {slot: digest(bundle.read_file(name)) for slot, name in (theirs.get('pictures') or {}).items()}
+    for table, rows in (theirs.get('tables') or {}).items():
+        col = BLOB_COLUMNS.get(table)
+        if col:
+            for r in rows:
+                name, paint = r.get(col), r.pop('paint', None)
+                if not isinstance(name, str):
+                    r[col] = None
+                    continue
+                content = bundle.read_file(name)
+                if table == 'player_files' and paint is not None:  # as _write keeps it
+                    content = facefill.paint_hair(content, paint)
+                r[col] = digest(content)
+    mine, other = _group_contents(kind, current), _group_contents(kind, theirs)
+    out = []
+    for group in UPDATE_GROUPS[kind]:
+        if mine.get(group) == other.get(group):
+            continue
+        item = {'key': group,
+                'edited': imported is None or imported.get(group) != _digest_text(mine.get(group))}
+        if (kind, group) in (('team', 'lineup'), ('league', 'teams')):
+            table, column = ('team_rosters', 'player_id') if kind == 'team' else ('league_members', 'team_id')
+            have = {r.get(column) for r in current['tables'].get(table, [])}
+            item['outside'] = len({r.get(column) for r in theirs['tables'].get(table, [])} - have)
+        out.append(item)
+    return out
+
+
 def resolver(bundle: Bundle, ids: dict[str, dict], chosen: set[str], dest: Destination | None = None):
     """fix(kind, id) for _walk: the id a reference takes in the project (None = dropped)."""
     keys = bundle.by_key()
@@ -689,8 +970,11 @@ def resolver(bundle: Bundle, ids: dict[str, dict], chosen: set[str], dest: Desti
             if bundle.origin != 'package':
                 return oid
             return oid if kind in GAME_SHARED and in_game(kind, oid) else None
-        if key in chosen and ids.get(key, {}).get('id') is not None:
-            return ids[key]['id']
+        plan = ids.get(key, {})
+        if key in chosen and plan.get('id') is not None:
+            return plan['id']
+        if plan.get('reason') == 'updates' and plan.get('id') is not None and not plan.get('as_new'):
+            return plan['id']  # left out of this import, but already in the project from an earlier one: that one
         if not rec['created']:
             return oid if ids.get(key, {}).get('error') is None else None  # the game's entity, unchanged here
         if bundle.origin == 'package' and kind in ('country', *GAME_SHARED) and in_game(kind, oid):
@@ -1129,7 +1413,8 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
           progress=None, cancel: threading.Event | None = None, workers: int = 1,
           memory_budget: int = 512 * 2 ** 20, fill_missing: bool = False,
           generic: dict[str, set[int]] | None = None, game_files=None, notes: list | None = None,
-          choices: dict[str, dict] | None = None, defaults: dict[str, int] | None = None) -> dict:
+          choices: dict[str, dict] | None = None, defaults: dict[str, int] | None = None,
+          keep: dict[str, set[str]] | None = None) -> dict:
     """Writes the chosen records into the project, in one transaction; {kind: [ids]} of what came in.
     progress(step, done, total, item): step of APPLY_STEPS, item = {'kind', 'name', 'id'} of the record being
     written. cancel: set it to stop (ImportCancelled; the transaction is rolled back, nothing changes). workers:
@@ -1139,7 +1424,9 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
     eyes / hair and the kit fonts of a package the game lacks (_generic, _kit_fonts; None = not kept); notes gets the
     generic parts' codes that changed. choices: the parts the user could leave out (PART_KEY, as the previews gave
     them): the ones not in `chosen` stay out and who had them gets the game's (defaults = {kind: the game's code}, else
-    the closest one); a chosen one comes in even when nobody who has it does."""
+    the closest one); a chosen one comes in even when nobody who has it does. keep: {record key: UPDATE_GROUPS groups}
+    of the updates (reason 'updates', not as_new) whose groups stay as the project has them; the rest of the entity
+    is updated."""
     def report(step, done=0, total=0, item=None):
         if progress:
             progress(step, done, total, item)
@@ -1159,11 +1446,19 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
             report('prepare', i, len(picked))
             check()
         rec = json.loads(json.dumps(r))  # a copy: the bundle stays as read
-        if ids[bundle.key(r)].get('as_new'):
+        plan = ids[bundle.key(r)]
+        if plan.get('as_new'):
             rec['origin'] = None  # a copy of its own: the next import from that origin updates the other one
+        kept = kept_groups(r['kind'], (keep or {}).get(bundle.key(r))) if plan.get('reason') == 'updates' else set()
+        if kept:
+            _leave_out(rec, kept)
+            rec['keep'] = sorted(kept)
         _fill(rec, fill_missing, generic)
         _walk(rec, fix)
-        records.append((ids[bundle.key(r)]['id'], rec))
+        if plan.get('reason') == 'updates':
+            # already in the project: the leagues and squads it is in are theirs (their lists), not the zip's links
+            rec.pop('links', None)
+        records.append((plan['id'], rec))
     done: dict[str, list[int]] = {}
     imported = {(rec['kind'], new) for new, rec in records}
     # the lists the links join, read before writing: the destination reads them through a connection of its own,
@@ -1245,6 +1540,7 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
             project.prune_files(min_age=30)
         except OSError:
             pass
+    remember_groups(project, dest, records)  # the parts as they came in: the next import tells what the user changed
     return done
 
 
@@ -1274,10 +1570,11 @@ def _write(con: sqlite3.Connection, bundle: Bundle, rec: dict, oid: int, data: d
             columns[table] = found
         return found
     kind = rec['kind']
+    kept = set(rec.get('keep') or ())
     # an update keeps the date the entity was first created in this project
     before = con.execute('SELECT COALESCE(d.created_at, c.created_at) FROM created c LEFT JOIN dates d '
                          'ON d.kind = c.kind AND d.id = c.id WHERE c.kind = ? AND c.id = ?', (kind, oid)).fetchone()
-    _clear(con, kind, oid)
+    _clear(con, kind, oid, kept)
     dates = rec.get('dates') or {}
     now = int(datetime.datetime.now().timestamp())
     updated = dates.get('updated_at') or now
@@ -1350,14 +1647,45 @@ def _write(con: sqlite3.Connection, bundle: Bundle, rec: dict, oid: int, data: d
                 (kind, oid, (dates.get('created_at') or now) if rec['created'] else None, updated))
 
 
-def _clear(con: sqlite3.Connection, kind: str, oid: int) -> None:
-    """Everything the project had of the entity (an import replaces it whole)."""
-    if kind in NAME_TABLES:
+def _leave_out(rec: dict, kept: set[str]) -> None:
+    """Takes out of the record what is in the groups that stay as the project has them (apply's keep)."""
+    kind = rec['kind']
+    if UPDATE_DEFAULT[kind] in kept:
+        rec['names'] = {} if kind in NAME_TABLES else rec.get('names') or {}
+        rec['hidden'] = False
+    rec['fields'] = {n: v for n, v in (rec.get('fields') or {}).items() if update_group(kind, 'field', n) not in kept}
+    rec['pictures'] = {s: f for s, f in (rec.get('pictures') or {}).items()
+                       if update_group(kind, 'picture', s) not in kept}
+    rec['tables'] = {t: rows for t, rows in (rec.get('tables') or {}).items()
+                     if update_group(kind, 'table', t) not in kept}
+    if 'look' in kept:  # the face stays: nothing of the package's comes to complete it
+        rec.pop('generic', None)
+        rec.pop('fill', None)
+    if 'kits' in kept:  # the kits stay: the fonts they would print come only with them
+        rec.pop('kit_fonts', None)
+
+
+def _clear(con: sqlite3.Connection, kind: str, oid: int, kept: set[str] = frozenset()) -> None:
+    """Everything the project had of the entity (an import replaces it whole), except the groups kept as they are
+    (UPDATE_GROUPS, apply's keep)."""
+    whole = UPDATE_DEFAULT.get(kind) in kept
+    if kind in NAME_TABLES and not whole:
         table, column = NAME_TABLES[kind]
         con.execute(f'DELETE FROM {table} WHERE {column} = ?', (oid,))
     for table in ('fields', 'pictures', 'hidden', 'created', 'edited', 'dates', 'origins'):
+        if kept and table in ('fields', 'pictures'):
+            what, column = ('field', 'field') if table == 'fields' else ('picture', 'slot')
+            gone = [r[0] for r in con.execute(f'SELECT {column} FROM {table} WHERE kind = ? AND id = ?', (kind, oid))
+                    if update_group(kind, what, r[0]) not in kept]
+            con.executemany(f'DELETE FROM {table} WHERE kind = ? AND id = ? AND {column} = ?',
+                            [(kind, oid, name) for name in gone])
+            continue
+        if table == 'hidden' and whole:
+            continue
         con.execute(f'DELETE FROM {table} WHERE kind = ? AND id = ?', (kind, oid))
     for table, column in OWN_TABLES.get(kind, ()):
+        if kept and update_group(kind, 'table', table) in kept:
+            continue
         con.execute(f'DELETE FROM {table} WHERE {column} = ?', (oid,))
     if kind in EQUIPMENT_KINDS:
         con.execute('DELETE FROM equipment_files WHERE kind = ? AND id = ?', (kind, oid))

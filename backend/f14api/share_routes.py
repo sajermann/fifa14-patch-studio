@@ -4,8 +4,8 @@ anything happens. Registered by main (imported before the interface's catch-all 
 
 Import: POST /api/share/inspect (the zip as the request body) keeps it in cache/share/ and answers the tree, the id
 each item gets and why (an item that came in from the same origin before updates it: reason 'updates'); POST
-/api/share/apply {token, keys, as_new} (as_new: updates that come in as new items instead) starts writing the chosen
-items into the project (a job: GET /api/share/apply/progress, POST /api/share/apply/cancel).
+/api/share/apply {token, keys, as_new, keep} (as_new: updates that come in as new items instead; keep: the parts of
+an update that stay as the project has them, share.UPDATE_GROUPS) starts writing the chosen items into the project (a job: GET /api/share/apply/progress, POST /api/share/apply/cancel).
 Export: POST /api/share/export {kind, id} answers the tree of the entity and what it takes along (only what the
 project created or changed: the game's own entities are the extractor's job); POST /api/share/export/{token}/zip
 {keys} answers the zip.
@@ -155,6 +155,15 @@ class GameDestination:
     def changed_since_import(self, kind, oid):
         return self.p.changed_since_import(kind, oid)
 
+    def current(self, kind, oid):
+        """The entity as the project has it, with 'original': the values a save leaves out (equal to them)."""
+        out = share.current_record(self.p, kind, oid)
+        out['original'] = queries.original_values(self.con, kind, oid)
+        return out
+
+    def imported_groups(self, kind, oid):
+        return self.p.imported_groups(kind, oid)
+
     def league_members(self, league_id):
         return [r[0] for r in self.con.execute(
             'SELECT team_id FROM v_league_teams WHERE league_id = ? ORDER BY ord, team_id', (league_id,))]
@@ -236,7 +245,7 @@ def _tree(con, bundle: share.Bundle, ids: dict | None, generic: dict[str, list[d
             if plan.get('reason') == 'updates':  # what it updates, and the id it takes as a new item instead
                 alt = plan.get('alt') or {}
                 node.update({'changed': bool(plan.get('changed')), 'alt_id': alt.get('id'),
-                             'alt_reason': alt.get('reason')})
+                             'alt_reason': alt.get('reason'), 'groups': plan.get('groups') or []})
         nodes[key] = node
     if progress:
         progress(len(bundle.records), len(bundle.records), None)
@@ -400,6 +409,8 @@ class ApplyBody(BaseModel):
     keys: list[str]
     # items that would update what came in from the same origin before and come in as new items instead
     as_new: list[str] = []
+    # updates whose parts stay as the project has them: {item key: [share.UPDATE_GROUPS group]}
+    keep: dict[str, list[str]] = {}
     # complete the faces of a package that lack their eyes or hair with the generic ones (share._fill)
     fill_missing: bool = True
 
@@ -445,7 +456,8 @@ def apply_import(body: ApplyBody):
                 done = share.apply(project(), bundle, ids, chosen, GameDestination(con), progress, import_cancel,
                                    workers=workers.plan(cfg.build_cores, cfg.build_memory_percent),
                                    fill_missing=body.fill_missing, generic=generic, game_files=files, notes=notes,
-                                   choices=staged['choices'], defaults=staged['defaults'])
+                                   choices=staged['choices'], defaults=staged['defaults'],
+                                   keep={k: set(v) for k, v in body.keep.items()})
         except share.ImportCancelled:
             prog['cancelled'] = True
             raise

@@ -84,3 +84,54 @@ def test_import_refuses_what_it_does_not_know(client):
 def test_an_untouched_game_entity_has_nothing_to_export(client):
     r = client.post('/api/share/export', json={'kind': 'player', 'id': fakegame.STAR})
     assert r.status_code == 409 and r.json()['detail']['code'] == 'share_nothing_to_export'
+
+
+def test_an_update_keeps_the_parts_sent_in_keep(client):
+    team = client.post('/api/teams', json={'names': {'full': {'*': 'T02 Keep'}}, 'template': fakegame.TEAM,
+                                           'league_ids': [fakegame.PLAIN_LEAGUE]}).json()
+    tid = team['id']
+    a = client.post('/api/players', json={'fields': {'name.common': 'A03 Keep'}, 'template': fakegame.STAR}).json()
+    b = client.post('/api/players', json={'fields': {'name.common': 'A04 Keep'}, 'template': fakegame.STAR}).json()
+    rows = [{'player': a['id'], 'jersey': 10, 'slot': 25}, {'player': b['id'], 'jersey': 1, 'slot': 0}]
+    assert client.put(f'/api/teams/{tid}/roster', json={'rows': rows}).status_code == 200
+    tree = client.post('/api/share/export', json={'kind': 'team', 'id': tid}).json()
+    keys = [f'team:{tid}', f"player:{a['id']}", f"player:{b['id']}"]
+    content = client.post(f"/api/share/export/{tree['token']}/zip", json={'keys': keys}).content
+
+    # after the export: another squad and name in the project
+    mine = [{'player': b['id'], 'jersey': 7, 'slot': 25}, {'player': a['id'], 'jersey': 3, 'slot': 0}]
+    assert client.put(f'/api/teams/{tid}/roster', json={'rows': mine}).status_code == 200
+    found = client.post('/api/share/inspect', content=content, headers={'content-type': 'application/zip'}).json()
+    node = found['nodes'][f'team:{tid}']
+    assert node['reason'] == 'updates' and node['groups'] == []  # never imported: not changed since an import
+    r = client.post('/api/share/apply', json={'token': found['token'], 'keys': list(found['nodes']),
+                                              'keep': {f'team:{tid}': ['lineup', 'nonsense']}})
+    assert r.status_code == 200, r.text
+    wait(lambda: client.get('/api/job').json()['state'] != 'running')
+    assert client.get('/api/job').json()['state'] == 'done'
+    squad = client.get(f'/api/teams/{tid}').json()['roster']
+    assert [(p['id'], p['jersey']) for p in squad] == [(b['id'], 7), (a['id'], 3)]
+
+    for kind, ids in (('team', [tid]), ('player', [a['id'], b['id']])):
+        r = client.post('/api/bulk-delete', json={'kind': kind, 'ids': ids})
+        assert sorted(r.json()['deleted']) == sorted(ids), r.json()
+
+
+def test_the_original_values_an_import_compares_with_are_the_screens(client):
+    from f14api import main, queries
+    team = client.post('/api/teams', json={'names': {'full': {'*': 'T03 Original'}}, 'template': fakegame.TEAM,
+                                           'league_ids': [fakegame.PLAIN_LEAGUE]}).json()
+    blank = client.post('/api/teams', json={'names': {'full': {'*': 'T04 Original'}}, 'template': None,
+                                            'league_ids': [fakegame.PLAIN_LEAGUE]}).json()
+    player = client.post('/api/players', json={'fields': {'name.common': 'A05 Original'},
+                                               'template': fakegame.STAR}).json()
+    cases = [('team', team['id']), ('team', blank['id']), ('team', fakegame.TEAM), ('player', player['id']),
+             ('player', fakegame.STAR), ('league', fakegame.PLAIN_LEAGUE)]
+    with main.db() as con:
+        for kind, oid in cases:
+            screen = client.get(f'/api/{kind}s/{oid}').json()
+            assert queries.original_values(con, kind, oid) == screen['values'], (kind, oid)
+        assert queries.original_values(con, 'stadium', 1) == {}
+    for kind, ids in (('team', [team['id'], blank['id']]), ('player', [player['id']])):
+        r = client.post('/api/bulk-delete', json={'kind': kind, 'ids': ids})
+        assert sorted(r.json()['deleted']) == sorted(ids), r.json()

@@ -751,6 +751,39 @@ def league(con, lang: str, lid: int) -> dict | None:
             **_form(con, 'league', lid, raw), 'raw': raw}
 
 
+def original_values(con, kind: str, oid: int) -> dict:
+    """The `values` of the team, league or player screen (what a save leaves out when equal), without the rest of the
+    screen: an import compares thousands of them. {} for another kind or an id the game and project lack."""
+    view = {'team': 'v_teams', 'league': 'v_leagues', 'player': 'v_players'}.get(kind)
+    row = con.execute(f'SELECT * FROM {view} WHERE id = ?', (oid,)).fetchone() if view else None
+    if not row:
+        return {}
+    raw = json.loads(row['raw'] or '{}')
+    if kind == 'player':
+        names = {k: row[k] for k in ('first', 'last', 'common', 'jersey_name') if row[k]}
+        out = fields.original_values('player', raw, names)
+        if row['is_new']:  # as player()
+            out.update({k: '' for k in fields.NAME_FIELDS})
+            out['face'] = None
+        return out
+    if kind == 'league':
+        if row['is_new']:  # as league()
+            model = con.execute('SELECT raw FROM leagues ORDER BY id = ? DESC, id LIMIT 1',
+                                (fifa14.TEMPLATE_LEAGUE,)).fetchone()
+            if model and model['raw']:
+                raw = json.loads(model['raw'])
+                raw.update({k: v for k, v in fifa14.new_league_values(oid).items() if k in raw})
+        return fields.original_values('league', raw)
+    out = fields.original_values('team', raw)  # as team()
+    source = con.execute('SELECT template FROM p.team_sources WHERE team_id = ?', (oid,)).fetchone()
+    template = source['template'] if source else (MODEL_TEAM if row['is_new'] else oid)
+    own = con.execute('SELECT base FROM formations WHERE team_id = ? AND generic = 0', (template,)).fetchone()
+    out['formation'] = own['base'] if own else None
+    game_national = con.execute('SELECT national_of FROM teams WHERE id = ?', (oid,)).fetchone()
+    out['national_of'] = game_national[0] if game_national else None
+    return out
+
+
 def adboard_of(con, kind: str, oid: int) -> int | None:
     """The advertising board linked to a team or a league (f14mod.project.ADBOARD_LINKS), or None."""
     table, column = {'team': ('team_adboards', 'team_id'), 'league': ('league_adboards', 'league_id')}[kind]

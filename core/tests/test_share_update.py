@@ -114,6 +114,20 @@ def test_an_update_can_come_in_as_a_new_item_and_is_then_a_copy_of_its_own(tmp_p
     assert share.plan(share.read(_repack(tmp_path, 'v3.zip')), OriginDest(dst))['team:1043']['id'] == 131001
 
 
+def test_an_item_left_out_of_an_update_is_still_what_the_others_point_to(tmp_path):
+    dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
+    first = _import(dst, _repack(tmp_path, 'v1.zip'))
+    captain = first['player:9001']['id']
+    assert dst.fields('team', 131001)['captainid'] == captain
+    bundle = share.read(_repack(tmp_path, 'v2.zip', change=_v2))
+    ids = share.plan(bundle, OriginDest(dst))
+    chosen = {k for k, v in ids.items() if v['default']} - {'player:9001'}
+    share.apply(dst, bundle, ids, chosen, OriginDest(dst))
+    assert dst.names('team', 131001)['full'] == {'*': 'T01 v2'}  # updated
+    assert dst.fields('team', 131001)['captainid'] == captain  # still the one that came in before
+    assert captain in [r['player'] for r in dst.roster(131001)]
+
+
 def test_an_item_changed_after_the_import_is_flagged(tmp_path):
     dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
     _import(dst, _repack(tmp_path, 'v1.zip'))

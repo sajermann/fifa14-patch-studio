@@ -297,8 +297,10 @@ export const api = {
       xhr.send(file)
     }),
   /** Starts the import of the chosen items (a job: importProgress says where it is). */
-  /** asNew: items that would update what came in from the same origin before and come in as new items instead */
-  shareApply: (token: string, keys: string[], fillMissing = true, asNew: string[] = []) => post<Job>('/api/share/apply', { token, keys, fill_missing: fillMissing, as_new: asNew }),
+  /** asNew: items that would update what came in from the same origin before and come in as new items instead;
+   * keep: the parts of an update that stay as the project has them ({item key: [group]}) */
+  shareApply: (token: string, keys: string[], fillMissing = true, asNew: string[] = [], keep: Record<string, string[]> = {}) =>
+    post<Job>('/api/share/apply', { token, keys, fill_missing: fillMissing, as_new: asNew, keep }),
   importProgress: () => get<ImportProgress>('/api/share/apply/progress'),
   /** Where the zip shareInspect sent is being read. */
   shareInspectProgress: () => get<InspectProgress>('/api/share/inspect/progress'),

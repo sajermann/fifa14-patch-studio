@@ -1,7 +1,7 @@
 import { ArrowRight, Building2, Check, ChevronDown, ChevronRight, CaseSensitive, CircleDot, Eye, Footprints, Hand, Hash, Megaphone, Minus, Music, Scissors, Smile, Volleyball } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { shareFontUrl, sharePictureUrl } from '@/api/client'
-import type { ChantOutcome, FontOutcome, GenericOutcome, ShareKind, ShareNode, ShareTree } from '@/api/types'
+import type { ChantOutcome, FontOutcome, GenericOutcome, ShareKind, ShareNode, ShareTree, UpdateGroup } from '@/api/types'
 import { Badge } from '@/components/common/detail'
 import { CountryFlag, Crest, LeagueImage, Photo } from '@/components/common/pictures'
 import { Swatch } from '@/components/equipment/fonts'
@@ -107,17 +107,32 @@ const usable = (n: ShareNode | undefined) => !!n && !n.error
 const KIND_ORDER = ['country', 'league', 'team', 'player', 'stadium', 'ball', 'adboard', 'boot', 'glove', 'font', 'chant', 'eyes', 'hair', 'beard']
 const kindGroup = (kind: string) => (kind === 'numberfont' || kind === 'namefont' ? 'font' : kind)
 
+/** The parts the user changed since the last import, of every update: they start unticked (what the user did here
+ * wins over the file; ticking one brings the file's). */
+const editedParts = (tree: ShareTree | null): Record<string, Set<string>> => {
+  const out: Record<string, Set<string>> = {}
+  if (tree)
+    for (const n of Object.values(tree.nodes)) {
+      const mine = (n.groups ?? []).filter((g) => g.edited).map((g) => g.key)
+      if (mine.length) out[n.key] = new Set(mine)
+    }
+  return out
+}
+
 /** The picked items of a tree and the clicks that change them. `initial`: the keys picked at first. */
 export function useTreeChoice(tree: ShareTree | null, initial: (n: ShareNode) => boolean) {
   const [picked, setPicked] = useState<Set<string>>(() => new Set(tree ? Object.values(tree.nodes).filter((n) => usable(n) && initial(n)).map((n) => n.key) : []))
   // updates (an item that came in from the same origin before) that come in as new items instead
   const [asNew, setAsNew] = useState<Set<string>>(() => new Set())
+  // the parts of an update that stay as the project has them: {item key: groups} (unticked under "Choose what to update")
+  const [kept, setKept] = useState<Record<string, Set<string>>>(() => editedParts(tree))
   const [forToken, setForToken] = useState(tree?.token)
   if (tree && forToken !== tree.token) {
     // a new tree (another zip): its own first choice
     setForToken(tree.token)
     setPicked(new Set(Object.values(tree.nodes).filter((n) => usable(n) && initial(n)).map((n) => n.key)))
     setAsNew(new Set())
+    setKept(editedParts(tree))
   }
   const insideOf = useMemo(() => {
     const out: Record<string, string[]> = {}
@@ -162,6 +177,15 @@ export function useTreeChoice(tree: ShareTree | null, initial: (n: ShareNode) =>
   return {
     picked,
     asNew,
+    kept,
+    /** a part of an update: comes from the file (the first choice) or stays as the project has it */
+    toggleKeep: (key: string, group: string) =>
+      setKept((prev) => {
+        const next = new Set(prev[key])
+        if (next.has(group)) next.delete(group)
+        else next.add(group)
+        return { ...prev, [key]: next }
+      }),
     /** an update: comes in as a new item, or updates what came in before (the first choice) */
     toggleNew: (key: string) =>
       setAsNew((prev) => {
@@ -208,6 +232,14 @@ export function useTreeChoice(tree: ShareTree | null, initial: (n: ShareNode) =>
 }
 
 export type TreeChoice = ReturnType<typeof useTreeChoice>
+
+/** The parts each picked update keeps as the project has them, as the import sends them ({item key: [group]}). */
+export function keepOf(choice: TreeChoice): Record<string, string[]> {
+  const out: Record<string, string[]> = {}
+  for (const [key, groups] of Object.entries(choice.kept))
+    if (groups.size > 0 && choice.picked.has(key) && !choice.asNew.has(key)) out[key] = [...groups]
+  return out
+}
 
 /** One box per kind of item in the tree: unticked, every item of that kind is left out (the tree shows it); the
  * items can still be picked one by one below. */
@@ -260,7 +292,7 @@ function NodePicture({ token, n, live }: { token: string; n: ShareNode; live: bo
 /** What happens to the item's id (import): kept, a new one (taken, or out of the range the app uses), it replaces
  * the changes the project already has, or it updates what came in from the same origin before (`asNew`: it comes in
  * as a new item instead). */
-function IdNote({ n, picked, asNew }: { n: ShareNode; picked: boolean; asNew: boolean }) {
+function IdNote({ n, picked, asNew, keeping }: { n: ShareNode; picked: boolean; asNew: boolean; keeping: number }) {
   const { t } = useI18n()
   if (n.error) return <Badge tone="warn">{t(`share.error.${n.error}`)}</Badge>
   // left out, the game's own is used: no new id to warn about (ticked, it comes in as a new country)
@@ -269,6 +301,7 @@ function IdNote({ n, picked, asNew }: { n: ShareNode; picked: boolean; asNew: bo
     if (n.alt_reason === 'taken') return <Badge tone="warn">{t('share.idTaken', { id: n.id, newId: n.alt_id ?? '' })}</Badge>
     return <span className="shrink-0 text-xs text-muted-foreground">{t('share.idNew', { newId: n.alt_id ?? '' })}</span>
   }
+  if (n.reason === 'updates' && keeping > 0) return <Badge>{t('share.updatesKeeping', { id: n.new_id ?? '', count: keeping })}</Badge>
   if (n.reason === 'updates')
     return n.changed ? <Badge tone="warn">{t('share.updatesChanged', { id: n.new_id ?? '' })}</Badge> : <Badge>{t('share.updates', { id: n.new_id ?? '' })}</Badge>
   if (n.reason === 'taken') return <Badge tone="warn">{t('share.idTaken', { id: n.id, newId: n.new_id ?? '' })}</Badge>
@@ -407,6 +440,38 @@ function ChantRow({ c, depth, choice }: { c: ChantOutcome; depth: number; choice
   )
 }
 
+/** The parts of an update that differ from the file (new in this Studio: the extractor's tree has no such rows):
+ * ticked, the part comes from the file; unticked, it stays as the project has it. */
+function UpdateParts({ n, groups, choice, depth }: { n: ShareNode; groups: UpdateGroup[]; choice: TreeChoice; depth: number }) {
+  const { t } = useI18n()
+  const name = (g: UpdateGroup) => {
+    const key = `share.group.${n.kind}.${g.key}`
+    return hasMessage(key) ? t(key as MessageKey) : g.key
+  }
+  return (
+    <div className="border-b bg-muted/30 py-2 pr-3" style={{ paddingLeft: 8 + depth * 22 + 28 }}>
+      <p className="pb-1.5 text-xs text-muted-foreground">{t('share.partsHint')}</p>
+      <div className="flex flex-col gap-1.5">
+        {groups.map((g) => {
+          const keep = !!choice.kept[n.key]?.has(g.key)
+          const outside = keep && !!g.outside && (g.key === 'lineup' || g.key === 'teams')
+          return (
+            // a div, not a label: a label would click the box a second time
+            <div key={g.key} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+              <div className="flex cursor-pointer items-center gap-2 select-none" onClick={() => choice.toggleKeep(n.key, g.key)}>
+                <TreeBox state={keep ? 'none' : 'full'} onClick={() => choice.toggleKeep(n.key, g.key)} label={name(g)} />
+                {name(g)}
+              </div>
+              {g.edited && <Badge tone="warn">{t('share.editedPart')}</Badge>}
+              {outside && <span className="text-xs text-amber-700 dark:text-amber-300">{t(`share.outside.${g.key}` as MessageKey, { count: g.outside ?? 0 })}</span>}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 const isFont = (g: GenericOutcome | FontOutcome | ChantOutcome): g is FontOutcome => g.part === 'numberfont' || g.part === 'namefont'
 
 function TreeRow({ tree, choice, nodeKey, depth, ids, open: startOpen, path }: { tree: ShareTree; choice: TreeChoice; nodeKey: string; depth: number; ids: boolean; open: boolean; path: string[] }) {
@@ -416,7 +481,10 @@ function TreeRow({ tree, choice, nodeKey, depth, ids, open: startOpen, path }: {
   const extras = ids ? (n.generic ?? []) : [] // the generic eyes and hair under the player, the kit fonts under the team
   const expandable = kids.length > 0 || extras.length > 0
   const [open, setOpen] = useState(startOpen)
+  const [parts, setParts] = useState(false) // the parts of an update shown under the row
   const state = choice.state(n.key)
+  const groups = ids && n.reason === 'updates' && choice.picked.has(n.key) && !choice.asNew.has(n.key) ? (n.groups ?? []) : []
+  const keeping = groups.filter((g) => choice.kept[n.key]?.has(g.key)).length
   const count = expandable ? choice.count(n.key) : null
   return (
     <>
@@ -442,7 +510,12 @@ function TreeRow({ tree, choice, nodeKey, depth, ids, open: startOpen, path }: {
         </button>
         {n.id >= 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">ID {n.id}</span>}
         {!n.created && <Badge>{t('share.gameItem')}</Badge>}
-        {ids && <IdNote n={n} picked={choice.picked.has(n.key)} asNew={choice.asNew.has(n.key)} />}
+        {ids && <IdNote n={n} picked={choice.picked.has(n.key)} asNew={choice.asNew.has(n.key)} keeping={keeping} />}
+        {groups.length > 0 && (
+          <button type="button" className="shrink-0 text-xs text-primary hover:underline" aria-expanded={parts} onClick={() => setParts(!parts)}>
+            {parts ? t('share.closeParts') : t('share.chooseParts')}
+          </button>
+        )}
         {ids && n.reason === 'updates' && n.alt_id != null && choice.picked.has(n.key) && (
           <button type="button" className="shrink-0 text-xs text-primary hover:underline" onClick={() => choice.toggleNew(n.key)}>
             {choice.asNew.has(n.key) ? t('share.updateExisting') : t('share.comeInAsNewItem')}
@@ -466,6 +539,7 @@ function TreeRow({ tree, choice, nodeKey, depth, ids, open: startOpen, path }: {
           </button>
         )}
       </div>
+      {parts && groups.length > 0 && <UpdateParts n={n} groups={groups} choice={choice} depth={depth + 1} />}
       {open &&
         extras.map((g) =>
           g.part === 'chant' ? (

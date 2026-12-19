@@ -118,6 +118,10 @@ package or uploaded by the user, with the name, the sample id and the source's r
 with. Older files open as they are (the new table starts empty). Since 18/12/2026 `meta` may also hold 'groups', the
 sample groups the user picked for the recording (f14mod.chants.groups_of; without it, the groups of the source's
 'uses'); no table changes.
+Schema 24 (18/12/2026) adds `origin_groups`: for an entity that came in by an import, a digest of each of its parts
+(f14mod.share.UPDATE_GROUPS) as it came in, and a row with `grp` '' that says they were kept; the next import from the
+same source tells the parts the user changed since (f14mod.share.update_groups). Older files open as they are (the
+table starts empty: every part that differs counts as changed by the user).
 """
 import hashlib
 import json
@@ -128,7 +132,7 @@ import time
 from . import fifa14, formation as formations
 from .filestore import CHANTS, EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, GENERIC, PICTURES, STADIUMS, FileStore, StoredFile
 
-SCHEMA_VERSION = 23  # 22: tournaments (tournament_names); 23: team_chants
+SCHEMA_VERSION = 24  # 22: tournaments (tournament_names); 23: team_chants; 24: origin_groups
 FILES_SUFFIX = '_files'  # project.sqlite keeps its files in project_files/ (f14mod.filestore)
 DEFAULT_LANG = '*'
 KINDS = ('team', 'league', 'player', 'country', 'stadium', 'adboard', 'boot', 'glove', 'ball', 'formation', 'eyes',
@@ -196,6 +200,7 @@ CREATE TABLE IF NOT EXISTS generic_files (part TEXT, code INTEGER, name TEXT, fi
 CREATE TABLE IF NOT EXISTS team_chants (team_id INTEGER, chant_id TEXT, ord INTEGER, name TEXT, sample_id INTEGER,
                                         meta TEXT, file TEXT, size INTEGER, digest TEXT, updated_at INTEGER,
                                         PRIMARY KEY (team_id, chant_id));
+CREATE TABLE IF NOT EXISTS origin_groups (kind TEXT, id INTEGER, grp TEXT, digest TEXT, PRIMARY KEY (kind, id, grp));
 CREATE INDEX IF NOT EXISTS origins_source ON origins (source, kind, source_id);
 CREATE INDEX IF NOT EXISTS pictures_file ON pictures (file);
 CREATE INDEX IF NOT EXISTS player_files_file ON player_files (file);
@@ -536,6 +541,7 @@ class Project:
                 if not con.execute("SELECT 1 FROM created WHERE kind = 'stadium' AND id = ?", (oid,)).fetchone():
                     con.execute('DELETE FROM stadium_sources WHERE stadium_id = ?', (oid,))  # a game stadium's folder
             con.execute('DELETE FROM origins WHERE kind = ? AND id = ?', (kind, oid))  # no longer what came in
+            con.execute('DELETE FROM origin_groups WHERE kind = ? AND id = ?', (kind, oid))
             con.commit()
             self.files.release(con, left)
         finally:
@@ -755,6 +761,31 @@ class Project:
                             'EXISTS (SELECT 1 FROM created c WHERE c.kind = o.kind AND c.id = o.id) ORDER BY o.id',
                             (kind, source, source_id)).fetchone()
             return r[0] if r else None
+        finally:
+            con.close()
+
+    def imported_groups(self, kind: str, oid: int) -> dict[str, str] | None:
+        """{part: digest} of the entity's parts as they came in by its last import (f14mod.share.remember_groups); None
+        when they were not kept (an import before schema 24)."""
+        con = self.connect()
+        try:
+            rows = con.execute('SELECT g.grp, g.digest FROM origin_groups g WHERE g.kind = ? AND g.id = ? AND EXISTS '
+                               '(SELECT 1 FROM origins o WHERE o.kind = g.kind AND o.id = g.id)', (kind, oid)).fetchall()
+            return {r[0]: r[1] for r in rows if r[0]} if rows else None
+        finally:
+            con.close()
+
+    def set_imported_groups(self, entries) -> None:
+        """entries: [(kind, id, {part: digest} or None = none kept)], replacing what was kept of each."""
+        con = self.connect()
+        try:
+            for kind, oid, digests in entries:
+                con.execute('DELETE FROM origin_groups WHERE kind = ? AND id = ?', (kind, oid))
+                if digests is None:
+                    continue
+                con.executemany('INSERT INTO origin_groups VALUES (?, ?, ?, ?)',
+                                [(kind, oid, '', '')] + [(kind, oid, g, d) for g, d in digests.items()])
+            con.commit()
         finally:
             con.close()
 

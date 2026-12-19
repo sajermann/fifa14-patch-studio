@@ -1002,6 +1002,13 @@ export interface EquipmentFiles {
 
 /** Import and export (backend share_routes): one item of the tree of what goes. */
 export type ShareKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | 'boot' | 'glove' | 'ball' | 'numberfont' | 'namefont' | 'chant'
+/** A part of an item an update may leave as the project has it (share.UPDATE_GROUPS). */
+export interface UpdateGroup {
+  key: string
+  /** the user changed this part since the last import: it starts unticked (stays as the project has it) */
+  edited?: boolean
+  outside?: number
+}
 export interface ShareNode {
   key: string
   kind: ShareKind
@@ -1024,6 +1031,9 @@ export interface ShareNode {
   /** an update: the id it takes if it comes in as a new item instead (null = none left), and why */
   alt_id?: number | null
   alt_reason?: 'taken' | 'range' | null
+  /** an update the user changed since it came in: the parts that differ from the file, which may stay as the project
+   * has them (keep); outside = players of the file left out of the squad (lineup) or teams out of the league (teams) */
+  groups?: UpdateGroup[]
   /** import only: what happens to the generic eyes and hair a player brings, or to the kit fonts a team brings (they
    * come in with it) */
   generic?: (GenericOutcome | FontOutcome | ChantOutcome)[]
