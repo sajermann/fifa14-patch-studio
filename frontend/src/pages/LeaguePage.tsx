@@ -38,6 +38,8 @@ import { ExportButton } from '@/components/common/ShareExport'
 import { LeaguePictures, type LeagueSlot, type PendingPicture, type PendingPictures } from '@/components/league/LeaguePictures'
 
 const TABS = ['data', 'images', 'countries', 'teams', 'adboard', 'raw'] as const
+const DATA_COLUMNS = 'grid-cols-[minmax(0,210px)] sm:grid-cols-[minmax(9rem,15rem)_minmax(0,210px)]'
+const DATA_ROW = `grid items-center gap-1 sm:gap-3 ${DATA_COLUMNS}`
 /** The league's teams shown on the page (a league can have more: the rest is counted). */
 const SHOWN_TEAMS = 100
 
@@ -174,9 +176,10 @@ export function LeaguePage() {
   }
   // the league's countries: its own first (countryid), then the ones it also shows in (extra_countries)
   const pickField = (name: string) => (entity.form.fields[name] === undefined ? data?.values[name] : entity.form.fields[name])
-  const ownId = pickField(LEAGUE_COUNTRIES.own)
+  const ownValue = pickField(LEAGUE_COUNTRIES.own)
+  const ownId = typeof ownValue === 'number' && ownValue > 0 ? ownValue : null
   const extraIds = pickField(LEAGUE_COUNTRIES.extra)
-  const countryIds = [...(typeof ownId === 'number' && ownId > 0 ? [ownId] : []), ...(Array.isArray(extraIds) ? (extraIds as number[]) : [])]
+  const countryIds = [...(ownId !== null ? [ownId] : []), ...(Array.isArray(extraIds) ? (extraIds as number[]) : [])]
   const hiddenValue = pickField(LEAGUE_COUNTRIES.hidden)
   const hiddenCountryIds = Array.isArray(hiddenValue) ? (hiddenValue as number[]) : []
   const setCountries = (ids: number[]) => {
@@ -229,8 +232,10 @@ export function LeaguePage() {
       />
     )
   const gameTeams = !data.is_new && !sameSet(teamIds, data.game_team_ids)
+  const adboardCount = pendingAdboard !== 'none' && (pendingAdboard ?? data.adboard_id) !== null ? 1 : 0
+  const fillAdboard = tabs.value === 'adboard'
   return (
-    <div className="space-y-4">
+    <div className={fillAdboard ? 'flex h-full min-h-[32rem] flex-col gap-4' : 'space-y-4'}>
       <BackButton back={back} />
       <div className="flex flex-wrap justify-between gap-x-4 gap-y-3">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
@@ -280,8 +285,8 @@ export function LeaguePage() {
         </div>
       </div>
       <p className="text-sm text-muted-foreground">{t('league.freeHint')}</p>
-      <Tabs {...tabs}>
-        <TabsList>
+      <Tabs {...tabs} className={fillAdboard ? 'min-h-0 flex-1' : undefined}>
+        <TabsList className="shrink-0">
           <TabsTrigger value="data">{t('team.tab.data')}</TabsTrigger>
           <TabsTrigger value="images">{t('tab.images')}</TabsTrigger>
           <TabsTrigger value="countries">
@@ -290,24 +295,38 @@ export function LeaguePage() {
           <TabsTrigger value="teams">
             {t('col.teams')} ({teamIds.length})
           </TabsTrigger>
-          <TabsTrigger value="adboard">{t('tab.adboard')}</TabsTrigger>
+          <TabsTrigger value="adboard">{t('tab.adboard')} ({adboardCount})</TabsTrigger>
           <TabsTrigger value="raw">{t('tab.raw')}</TabsTrigger>
         </TabsList>
         <TabsContent value="data" className="space-y-4">
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_14rem]">
-            <FieldsEditor
-              form={data}
-              groups={['info']}
-              skip={[LEAGUE_COUNTRIES.own, LEAGUE_COUNTRIES.extra]}
-              fields={entity.form.fields}
-              setField={entity.setField}
-              columns=""
-              title={() => t('league.dataTitle')}
-            />
-            <Section title={t('leaguePicture.logo')}>
-              <div className="flex justify-center rounded-md bg-muted/40 p-3">{logo(256, 'size-32')}</div>
-            </Section>
-          </div>
+          <FieldsEditor
+            form={data}
+            groups={['info']}
+            skip={[LEAGUE_COUNTRIES.own, LEAGUE_COUNTRIES.extra]}
+            fields={entity.form.fields}
+            setField={entity.setField}
+            columns=""
+            title={() => t('league.dataTitle')}
+            rowClassName={DATA_COLUMNS}
+            afterFields={{
+              info: <>
+                <div className={DATA_ROW}>
+                  <span>{t('col.country')}</span>
+                  <span>
+                    {ownId !== null ? (
+                      <Link to={`/countries/${ownId}`} state={from.state} className="font-medium underline-offset-4 hover:underline focus-visible:underline">
+                        {countriesById.get(ownId)?.name ?? nations.find((n) => n.id === ownId)?.name ?? (data.country_id === ownId ? data.country : null) ?? `#${ownId}`}
+                      </Link>
+                    ) : '—'}
+                  </span>
+                </div>
+                <div className={DATA_ROW}>
+                  <span>{t('col.teams')}</span>
+                  <span className="tabular-nums">{teamIds.length}</span>
+                </div>
+              </>,
+            }}
+          />
           <NamesGrid
             kind="league"
             columns={['abbr', 'abbr15', 'full', 'trophy_abbr15', 'trophy'].filter((k) => data.name_keys.includes(k))}
@@ -364,16 +383,17 @@ export function LeaguePage() {
                   )}
                   {countryIds.map((cid, i) => {
                     const c = countriesById.get(cid)
+                    const name = c?.name ?? nations.find((n) => n.id === cid)?.name ?? `#${cid}`
                     const countryOut = !!c?.hidden || !!c?.game_hidden // out of the patch (or the game) everywhere
                     const hiddenHere = hiddenCountryIds.includes(cid)
                     return (
                     <TableRow key={cid}>
                       <TableCell>
-                        <CountryFlag id={cid} size={64} className="h-5 w-8" />
+                        <CountryFlag id={c?.flag_id ?? cid} size={64} version={c?.own_flag} alt={name} zoom className="h-5 w-8" />
                       </TableCell>
                       <TableCell>
                         <Link to={`/countries/${cid}`} state={from.state} className="font-medium underline-offset-4 hover:underline">
-                          {nations.find((n) => n.id === cid)?.name ?? `#${cid}`}
+                          {name}
                         </Link>{' '}
                         {i === 0 && <span className="text-xs text-muted-foreground">({t('field.countries.own')})</span>}
                         {c?.game_hidden && <GameHiddenBadge country />}
@@ -457,7 +477,7 @@ export function LeaguePage() {
                     return (
                       <TableRow key={tid}>
                         <TableCell>
-                          <Crest id={tid} size={64} available={tm?.has_crest} className="size-8" />
+                          <Crest id={tid} size={64} available={tm?.has_crest} version={tm?.own_crest} alt={tm?.name ?? `#${tid}`} zoom className="size-8" />
                         </TableCell>
                         <TableCell>
                           <Link to={`/teams/${tid}`} state={from.state} className="font-medium underline-offset-4 hover:underline">
@@ -495,8 +515,8 @@ export function LeaguePage() {
             </FillScroll>
           </Section>
         </TabsContent>
-        <TabsContent value="adboard">
-          <AdboardChoice kind="league" saved={data.adboard_id} pending={pendingAdboard} onPending={setPendingAdboard} />
+        <TabsContent value="adboard" className="flex min-h-0 flex-col">
+          <AdboardChoice kind="league" saved={data.adboard_id} pending={pendingAdboard} onPending={setPendingAdboard} state={from.state} />
         </TabsContent>
         <TabsContent value="raw">
           <Section title={t('tab.raw')}>

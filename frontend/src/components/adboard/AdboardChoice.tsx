@@ -28,20 +28,22 @@ export function useAdboardName() {
 }
 
 /** The board picture (its 16 bands, top to bottom), or an empty box when it has none. */
-export function AdboardThumb({ board, width = 48, className, zoomLabel }: { board: Pick<Adboard, 'id' | 'picture'> | undefined; width?: number; className?: string; zoomLabel?: string }) {
+export function AdboardThumb({ board, width = 48, className, zoomLabel, fill }: { board: Pick<Adboard, 'id' | 'picture'> | undefined; width?: number; className?: string; zoomLabel?: string; fill?: boolean }) {
+  const style = fill ? undefined : { width }
+  const frame = cn('aspect-[1/2] shrink-0 rounded', fill && 'h-[min(100cqh,200cqw)] w-auto', className)
   if (!board || board.picture === null)
     return (
-      <span className={cn('inline-flex aspect-[1/2] shrink-0 items-center justify-center rounded bg-muted text-muted-foreground/50', className)} style={{ width }}>
+      <span className={cn('inline-flex items-center justify-center bg-muted text-muted-foreground/50', frame)} style={style}>
         <Megaphone className="size-1/2" />
       </span>
     )
   const src = `/api/image/adboard/${board.id}?v=${board.picture}`
   const thumb = (
     <img
-      src={`${src}&width=${Math.min(512, width * 2)}`}
+      src={fill ? src : `${src}&width=${Math.min(512, width * 2)}`}
       alt=""
-      className={cn('aspect-[1/2] shrink-0 rounded border object-cover', className)}
-      style={{ width }}
+      className={cn('border object-cover', frame)}
+      style={style}
     />
   )
   return zoomLabel ? <ZoomDialog src={src} alt={zoomLabel} trigger={thumb} /> : thumb
@@ -94,7 +96,7 @@ export function GameBoardWarning({ board, className }: { board: Adboard; classNa
 
 /** The board tab of a team or a league: the board it has (the saved one, or the one chosen and not saved yet) and the
  * buttons to choose another (the user's or the game's) or none. The choice is saved with the rest of the screen. */
-export function AdboardChoice({ kind, saved, pending, onPending }: { kind: 'team' | 'league'; saved: number | null; pending: PendingAdboard; onPending: (p: PendingAdboard) => void }) {
+export function AdboardChoice({ kind, saved, pending, onPending, state }: { kind: 'team' | 'league'; saved: number | null; pending: PendingAdboard; onPending: (p: PendingAdboard) => void; state?: ReturnType<typeof useFrom>['state'] }) {
   const { t } = useI18n()
   const nameOf = useAdboardName()
   const list = useAdboards()
@@ -103,6 +105,7 @@ export function AdboardChoice({ kind, saved, pending, onPending }: { kind: 'team
   const [q, setQ] = useState('')
   const currentId = pending === 'none' ? null : typeof pending === 'number' ? pending : saved
   const current = boards.find((b) => b.id === currentId)
+  const fill = kind === 'league'
   const choose = (id: number | null) => onPending(id === saved ? null : id === null ? 'none' : id)
   const query = q.trim().toLowerCase()
   const item = (b: Adboard) => ({
@@ -123,6 +126,8 @@ export function AdboardChoice({ kind, saved, pending, onPending }: { kind: 'team
     <Section
       title={t('adboard.title')}
       description={t(kind === 'team' ? 'adboard.teamHint' : 'adboard.leagueHint')}
+      scroll={fill}
+      className={fill ? 'flex-1' : undefined}
       action={
         <div className="flex flex-wrap gap-2">
           {currentId !== null && (
@@ -136,29 +141,36 @@ export function AdboardChoice({ kind, saved, pending, onPending }: { kind: 'team
         </div>
       }
     >
-      {pending !== null && (
-        <p className="mb-3 text-xs text-amber-600 dark:text-amber-400">
-          {pending === 'none' ? t('adboard.pendingNone') : t('adboard.pending', { name: current ? nameOf(current) : `#${pending}` })}
-        </p>
-      )}
-      {current ? (
-        <div className="flex items-start gap-4">
-          <AdboardThumb board={current} width={160} />
-          <div className="min-w-0 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Link to={`/adboards/${current.id}`} className="font-medium underline-offset-4 hover:underline">
-                {nameOf(current)}
-              </Link>
-              {!current.is_new && <OriginalBadge edited={current.edited} />}
+      <div className={fill ? 'flex h-full min-h-48 flex-col' : undefined}>
+        {pending !== null && (
+          <p className="mb-3 text-xs text-amber-600 dark:text-amber-400">
+            {pending === 'none' ? t('adboard.pendingNone') : t('adboard.pending', { name: current ? nameOf(current) : `#${pending}` })}
+          </p>
+        )}
+        {current ? (
+          <div className={fill ? 'flex min-h-0 flex-1 flex-col gap-2' : 'flex items-start gap-4'}>
+            {!fill && <AdboardThumb board={current} width={160} />}
+            <div className="min-w-0 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link to={`/adboards/${current.id}`} state={state} className="font-medium underline-offset-4 hover:underline focus-visible:underline">
+                  {nameOf(current)}
+                </Link>
+                {!current.is_new && <OriginalBadge edited={current.edited} />}
+              </div>
+              {current.is_new && current.picture === null && <p className="text-sm text-amber-600 dark:text-amber-400">{t('adboards.noPictureWarning')}</p>}
+              {current.hidden && <p className="text-sm text-amber-600 dark:text-amber-400">{t('adboards.hideHint')}</p>}
+              {current.edited && <GameBoardWarning board={current} />}
             </div>
-            {current.is_new && current.picture === null && <p className="text-sm text-amber-600 dark:text-amber-400">{t('adboards.noPictureWarning')}</p>}
-            {current.hidden && <p className="text-sm text-amber-600 dark:text-amber-400">{t('adboards.hideHint')}</p>}
-            {current.edited && <GameBoardWarning board={current} />}
+            {fill && (
+              <div className="@container-size flex min-h-20 flex-1 items-start">
+                <AdboardThumb board={current} fill zoomLabel={nameOf(current)} />
+              </div>
+            )}
           </div>
-        </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">{t('adboard.none')}</p>
-      )}
+        ) : (
+          <p className="text-sm text-muted-foreground">{t('adboard.none')}</p>
+        )}
+      </div>
       <PickerDialog
         open={picking}
         onOpenChange={(o) => {

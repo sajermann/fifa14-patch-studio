@@ -57,13 +57,14 @@ export function ZoomDialog({ open, onOpenChange, src, alt, trigger }: { open?: b
 
 /** A team's crest (`version` = when the user's picture was saved, so a new one is fetched). */
 /** A team's crest (`plain` = a copied team's choice not saved yet: true = the plain crest, false = the copied one). */
-export function Crest({ id, size = 64, className, available, version, plain }: { id: number; size?: number; className?: string; available?: boolean; version?: number | null; plain?: boolean }) {
+export function Crest({ id, size = 64, className, available, version, plain, zoom, alt = '' }: { id: number; size?: number; className?: string; available?: boolean; version?: number | null; plain?: boolean; zoom?: boolean; alt?: string }) {
   return (
     <GameImage
       url={`/api/image/crest/${id}?size=${size}${version ? `&own=${version}` : ''}${plain === undefined ? '' : `&plain=${plain}`}`}
-      alt=""
+      alt={alt}
       className={className}
       available={available}
+      zoom={zoom}
       fallback={<Shield className="size-1/2" />}
     />
   )

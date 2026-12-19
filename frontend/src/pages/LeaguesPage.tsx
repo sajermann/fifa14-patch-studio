@@ -130,7 +130,11 @@ export function LeaguesPage() {
                 {!l.hidden && l.hidden_by_countries && <HiddenByProjectBadge label={t('leagues.countryHidden')} />}
               </TableCell>
               <TableCell className="text-right">
-                {l.country ?? '—'}
+                {l.country_id !== null && l.country ? (
+                  <Link to={`/countries/${l.country_id}`} state={from.state} className="font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline">
+                    {l.country}
+                  </Link>
+                ) : l.country ?? '—'}
                 {l.extra_countries.length > 0 && <span className="text-muted-foreground"> +{l.extra_countries.length}</span>}
               </TableCell>
               <TableCell className="text-center tabular-nums">{l.level ?? '—'}</TableCell>

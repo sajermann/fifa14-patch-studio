@@ -721,9 +721,11 @@ export function FieldsEditor({
   columns = 'md:grid-cols-2',
   title,
   extra,
+  afterFields,
   bars = false,
   skip = [],
   headings = {},
+  rowClassName,
 }: {
   form: EditForm
   groups: string[]
@@ -739,6 +741,8 @@ export function FieldsEditor({
   columns?: string
   title?: (group: string) => ReactNode
   extra?: Record<string, ReactNode>
+  afterFields?: Record<string, ReactNode>
+  rowClassName?: string
 }) {
   const { t } = useI18n()
   const { label, hint } = useFieldLabel()
@@ -757,7 +761,7 @@ export function FieldsEditor({
                 return (
                   <Fragment key={spec.name}>
                   {headings[name] && <p className="pt-1 text-xs font-medium tracking-wide text-muted-foreground uppercase first:pt-0">{headings[name]}</p>}
-                  <div className="grid items-center gap-1 sm:grid-cols-[minmax(9rem,40%)_1fr] sm:gap-3">
+                  <div className={cn('grid items-center gap-1 sm:grid-cols-[minmax(9rem,40%)_1fr] sm:gap-3', rowClassName)}>
                     <div className="min-w-0">
                       <p className="truncate text-sm">{label(name)}</p>
                       {hint(name) && <p className="text-xs text-muted-foreground">{hint(name)}</p>}
@@ -767,6 +771,7 @@ export function FieldsEditor({
                   </Fragment>
                 )
               })}
+              {afterFields?.[group]}
             </div>
           </Section>
         )
