@@ -747,6 +747,7 @@ export const ptBR = {
   'league.showTeamHere': 'Colocar o time no patch nesta liga',
   'league.outOfPatchHere': 'fora do patch nesta liga',
   'image.clickOrDrop': 'Clique ou arraste uma imagem',
+  'image.zoom': 'Ampliar imagem',
   'common.replace': 'Trocar',
   'form.pickColor': 'Escolher cor',
   'kit.title': 'Uniformes',

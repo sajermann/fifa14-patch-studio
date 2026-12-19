@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Medal, Plus, RotateCcw, Trash2, UserMinus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { usePickerList } from '@/lib/pickerList'
 import { AdboardChoice, type PendingAdboard } from '@/components/adboard/AdboardChoice'
@@ -28,7 +28,7 @@ import { GameHiddenBadge, HiddenByProjectBadge, HideButton, OutOfPatchBadge, use
 import { PickerDialog } from '@/components/common/PickerDialog'
 import { BackButton, useBack, useFrom, useTabParam } from '@/lib/back'
 import { cn } from '@/lib/utils'
-import { CountryFlag, Crest, LeagueImage, readPicture } from '@/components/common/pictures'
+import { CountryFlag, Crest, LeagueImage, readPicture, ZoomDialog } from '@/components/common/pictures'
 import { LoadingBlock } from '@/components/layout/LoadingBlock'
 import { useI18n } from '@/i18n'
 import { useOptions, useStatus, useToken } from '@/state/queries'
@@ -104,10 +104,14 @@ export function LeaguePage() {
   const [pendingAdboard, setPendingAdboard] = useState<PendingAdboard>(null)
   const pendingLogo = pendingPictures.logo
   const pendingUrl = pendingLogo && pendingLogo !== 'remove' ? pendingLogo.url : null
-  // a preview no longer shown is let go
-  const previewUrls = Object.values(pendingPictures).flatMap((p) => (p && p !== 'remove' ? [p.url] : []))
-  const previewKey = previewUrls.join(' ')
-  useEffect(() => () => previewKey.split(' ').forEach((u) => u && URL.revokeObjectURL(u)), [previewKey])
+  // Keep the logo preview usable in the header while other picture slots are edited.
+  const previewUrls = useRef<string[]>([])
+  useEffect(() => {
+    const current = Object.values(pendingPictures).flatMap((p) => (p && p !== 'remove' ? [p.url] : []))
+    for (const url of previewUrls.current) if (!current.includes(url)) URL.revokeObjectURL(url)
+    previewUrls.current = current
+  }, [pendingPictures])
+  useEffect(() => () => previewUrls.current.forEach((url) => URL.revokeObjectURL(url)), [])
   const setPicture = (slot: LeagueSlot, change: PendingPicture | null) =>
     setPendingPictures((current) => {
       const next = { ...current }
@@ -211,11 +215,18 @@ export function LeaguePage() {
   if (isLoading || !data) return <LoadingBlock />
   const logo = (size: number, className: string) =>
     pendingUrl ? (
-      <img src={pendingUrl} alt="" className={cn('object-contain', className)} />
-    ) : pendingLogo === 'remove' ? (
-      <LeagueImage id={data.id} size={size} gameOnly available={data.game_has_logo} className={className} />
+      <ZoomDialog src={pendingUrl} alt={data.name} trigger={<img src={pendingUrl} alt="" className={cn('object-contain', className)} />} />
     ) : (
-      <LeagueImage id={data.id} size={size} version={data.own_logo} available={data.has_logo} className={className} />
+      <LeagueImage
+        id={data.id}
+        size={size}
+        gameOnly={pendingLogo === 'remove'}
+        version={pendingLogo === 'remove' ? null : data.own_logo}
+        available={pendingLogo === 'remove' ? data.game_has_logo : data.has_logo || data.is_new}
+        alt={data.name}
+        zoom
+        className={className}
+      />
     )
   const gameTeams = !data.is_new && !sameSet(teamIds, data.game_team_ids)
   return (
@@ -283,15 +294,20 @@ export function LeaguePage() {
           <TabsTrigger value="raw">{t('tab.raw')}</TabsTrigger>
         </TabsList>
         <TabsContent value="data" className="space-y-4">
-          <FieldsEditor
-            form={data}
-            groups={['info']}
-            skip={[LEAGUE_COUNTRIES.own, LEAGUE_COUNTRIES.extra]}
-            fields={entity.form.fields}
-            setField={entity.setField}
-            columns=""
-            title={() => t('league.dataTitle')}
-          />
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_14rem]">
+            <FieldsEditor
+              form={data}
+              groups={['info']}
+              skip={[LEAGUE_COUNTRIES.own, LEAGUE_COUNTRIES.extra]}
+              fields={entity.form.fields}
+              setField={entity.setField}
+              columns=""
+              title={() => t('league.dataTitle')}
+            />
+            <Section title={t('leaguePicture.logo')}>
+              <div className="flex justify-center rounded-md bg-muted/40 p-3">{logo(256, 'size-32')}</div>
+            </Section>
+          </div>
           <NamesGrid
             kind="league"
             columns={['abbr', 'abbr15', 'full', 'trophy_abbr15', 'trophy'].filter((k) => data.name_keys.includes(k))}

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ImageOff, Loader2, Plus, Trash2, Upload, UserMinus } from 'lucide-react'
+import { Loader2, Plus, Trash2, Upload, UserMinus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
@@ -24,7 +24,7 @@ import { Facts, FillScroll, OriginalBadge, RawTable, Section } from '@/component
 import { ALL, EditActions, FieldsEditor, NamesGrid, useEntityForm } from '@/components/common/edit'
 import { GameHiddenBadge, HiddenByProjectBadge, HideButton, OutOfPatchBadge, usePendingHide } from '@/components/common/HideButton'
 import { PickerDialog, type PickerItem } from '@/components/common/PickerDialog'
-import { CountryFlag, LeagueImage, readPicture } from '@/components/common/pictures'
+import { CountryFlag, LeagueImage, readPicture, ZoomDialog } from '@/components/common/pictures'
 import { LeagueAdboard } from '@/components/adboard/AdboardChoice'
 import { LoadingBlock } from '@/components/layout/LoadingBlock'
 import { hasMessage, useI18n, type MessageKey } from '@/i18n'
@@ -159,7 +159,7 @@ export function CountryPage() {
   const chooseFlag = useMutation({
     mutationFn: async (file: File) => {
       const picture = await readPicture(file)
-      return { data: picture, url: URL.createObjectURL(await api.flagPreview(picture, 256)) }
+      return { data: picture, url: URL.createObjectURL(await api.flagPreview(picture, 512)) }
     },
     onSuccess: (chosen) => setPendingFlag(chosen),
     onError: (e: Error) => toast.error(e.message),
@@ -178,20 +178,32 @@ export function CountryPage() {
   })
   if (isLoading || !data) return <LoadingBlock />
   const hasOwnFlag = pendingFlag === 'remove' ? false : !!pendingFlag || !!data.own_flag
-  const flag = (size: number, className: string) =>
-    pendingUrl ? (
-      <img src={pendingUrl} alt="" className={cn('object-contain', className)} />
-    ) : pendingFlag === 'remove' ? (
-      <CountryFlag id={data.base_flag_id} size={size} gameOnly available={data.has_flag || data.is_new || data.base_flag_id !== data.id} className={className} />
-    ) : (
-      <CountryFlag id={data.flag_id} size={size} version={data.own_flag} available={data.has_flag || data.is_new || data.flag_id !== data.id || !!data.own_flag} className={className} />
+  const flagId = pendingFlag === 'remove' ? data.base_flag_id : data.flag_id
+  const hasFlag = data.has_flag || data.is_new || flagId !== data.id || hasOwnFlag
+  const flag = (className: string) => {
+    if (pendingUrl) {
+      const image = <img src={pendingUrl} alt="" className={cn('object-contain', className)} />
+      return <ZoomDialog src={pendingUrl} alt={data.name} trigger={image} />
+    }
+    return (
+      <CountryFlag
+        id={flagId}
+        size={256}
+        gameOnly={pendingFlag === 'remove'}
+        version={pendingFlag === 'remove' ? null : data.own_flag}
+        available={hasFlag}
+        zoom
+        alt={data.name}
+        className={className}
+      />
     )
+  }
   return (
     <div className="space-y-4">
       <BackButton back={back} />
       <div className="flex flex-wrap justify-between gap-x-4 gap-y-3">
         <div className="flex min-w-0 items-center gap-3">
-          {flag(256, 'h-16 w-24 shrink-0')}
+          {flag('h-16 w-24 shrink-0')}
           {/* the name with its details and badges on one line, the dates under it */}
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -233,47 +245,6 @@ export function CountryPage() {
           <TabsTrigger value="raw">{t('tab.raw')}</TabsTrigger>
         </TabsList>
         <TabsContent value="data" className="space-y-4">
-          <FieldsEditor
-            form={data}
-            groups={['info']}
-            fields={entity.form.fields}
-            setField={entity.setField}
-            columns=""
-            title={() => t('country.flagTitle')}
-            extra={{
-              info: (
-                <div className="flex flex-wrap items-center gap-4 border-b pb-4">
-                  <div className="flex shrink-0 justify-center rounded-md bg-muted/40 p-3">{flag(256, 'h-24 w-36')}</div>
-                  <div className="min-w-0 flex-1 basis-64 space-y-2">
-                    <p className="text-xs text-muted-foreground">{hasOwnFlag ? t('country.flagOwn') : t('country.flagHint')}</p>
-                    {pendingFlag && <p className="text-xs text-amber-600 dark:text-amber-400">{t(pendingFlag === 'remove' ? 'country.flagRemovePending' : 'country.flagPending')}</p>}
-                    <div className="flex flex-wrap gap-2">
-                      <input
-                        ref={fileInput}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp,image/bmp,image/gif"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0]
-                          if (file) chooseFlag.mutate(file)
-                          e.target.value = ''
-                        }}
-                      />
-                      <Button variant="outline" size="sm" disabled={chooseFlag.isPending} onClick={() => fileInput.current?.click()}>
-                        {chooseFlag.isPending ? <Loader2 className="animate-spin" /> : <Upload />} {t('country.flagUpload')}
-                      </Button>
-                      {hasOwnFlag && (
-                        <Button variant="ghost" size="sm" onClick={() => setPendingFlag(data.own_flag ? 'remove' : null)}>
-                          <ImageOff /> {t('country.flagRemove')}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ),
-            }}
-          />
-          {/* read-only for now: what the game has for the country (the Street Studio has no country screen) */}
           <div className="grid gap-4 lg:grid-cols-2">
             <Section title={t('section.details')}>
               <Facts
@@ -285,21 +256,59 @@ export function CountryPage() {
                 ]}
               />
             </Section>
-            <Section title={t('nations.audio')}>
-              {data.audio ? (
-                <Facts
-                  items={Object.entries(data.audio)
-                    .filter(([k]) => k !== 'nationid')
-                    .map(([k, v]) => {
-                      const key = `audio.${k}`
-                      return [hasMessage(key) ? t(key as MessageKey) : k, v ?? '—'] as [string, React.ReactNode]
-                    })}
-                />
-              ) : (
-                <p className="text-sm text-muted-foreground">{t('nations.noAudio')}</p>
-              )}
-            </Section>
+            <FieldsEditor
+              form={data}
+              groups={['info']}
+              fields={entity.form.fields}
+              setField={entity.setField}
+              columns=""
+              title={() => t('country.flagTitle')}
+              extra={{
+                info: (
+                  <div className="space-y-3 border-b pb-4">
+                    <div className="flex justify-center rounded-md bg-muted/40 p-3">{flag('h-24 w-36')}</div>
+                    <input
+                      ref={fileInput}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/bmp,image/gif"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (file) chooseFlag.mutate(file)
+                        e.target.value = ''
+                      }}
+                    />
+                    <p className="text-xs text-muted-foreground">{hasOwnFlag ? t('country.flagOwn') : t('country.flagHint')}</p>
+                    {pendingFlag && <p className="text-xs text-amber-600 dark:text-amber-400">{t(pendingFlag === 'remove' ? 'country.flagRemovePending' : 'country.flagPending')}</p>}
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <Button variant="outline" size="sm" disabled={chooseFlag.isPending} onClick={() => fileInput.current?.click()}>
+                        {chooseFlag.isPending ? <Loader2 className="animate-spin" /> : <Upload />} {t(hasFlag ? 'common.replace' : 'country.flagUpload')}
+                      </Button>
+                      {hasOwnFlag && (
+                        <Button variant="outline" size="sm" disabled={chooseFlag.isPending} onClick={() => setPendingFlag(data.own_flag ? 'remove' : null)}>
+                          <Trash2 /> {t('common.remove')}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ),
+              }}
+            />
           </div>
+          <Section title={t('nations.audio')}>
+            {data.audio ? (
+              <Facts
+                items={Object.entries(data.audio)
+                  .filter(([k]) => k !== 'nationid')
+                  .map(([k, v]) => {
+                    const key = `audio.${k}`
+                    return [hasMessage(key) ? t(key as MessageKey) : k, v ?? '—'] as [string, React.ReactNode]
+                  })}
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground">{t('nations.noAudio')}</p>
+            )}
+          </Section>
           <NamesGrid
             kind="country"
             columns={[...data.name_keys].reverse()}
@@ -343,7 +352,7 @@ export function CountryPage() {
                     return (
                       <TableRow key={lid}>
                         <TableCell>
-                          <LeagueImage id={lid} size={64} version={l?.own_logo} available={!!l?.has_logo} className="size-8 shrink-0" />
+                          <LeagueImage id={lid} size={64} version={l?.own_logo} available={!!(l?.has_logo || l?.is_new)} alt={l?.name} zoom className="size-8 shrink-0" />
                         </TableCell>
                         <TableCell>
                           <Link to={`/leagues/${lid}`} state={from.state} className={cn('font-medium underline-offset-4 hover:underline', leagueOut || hiddenHere ? 'text-muted-foreground' : 'text-foreground')}>
@@ -357,7 +366,7 @@ export function CountryPage() {
                         <TableCell className="text-center tabular-nums">{l?.level ?? '—'}</TableCell>
                         <TableCell className="text-center tabular-nums">{l?.team_count ?? '—'}</TableCell>
                         <TableCell>
-                          <LeagueAdboard id={l?.adboard_id ?? null} />
+                          <LeagueAdboard id={l?.adboard_id ?? null} state={from.state} />
                         </TableCell>
                         <TableCell className="text-center tabular-nums">{lid}</TableCell>
                         <TableCell className="text-center">

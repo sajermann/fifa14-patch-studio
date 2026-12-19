@@ -121,7 +121,7 @@ export function LeaguesPage() {
             <TableRow key={l.id} className={l.is_new ? undefined : 'text-muted-foreground'}>
               <TableCell>{own(l) && <RowCheckbox selection={selection} value={l.id} />}</TableCell>
               <TableCell>
-                <LeagueImage id={l.id} size={64} available={!!l.has_logo} className="size-8" />
+                <LeagueImage id={l.id} size={64} available={!!l.has_logo || l.is_new} version={l.own_logo} alt={l.name} zoom className="size-8" />
               </TableCell>
               <TableCell data-grow>
                 <Link to={`/leagues/${l.id}`} state={from.state} className={cn('font-medium underline-offset-4 hover:underline', l.hidden ? 'text-muted-foreground' : 'text-foreground')}>{l.name}</Link> {!l.is_new && <OriginalBadge edited={l.edited} />}
@@ -136,7 +136,7 @@ export function LeaguesPage() {
               <TableCell className="text-center tabular-nums">{l.level ?? '—'}</TableCell>
               <TableCell className="text-center tabular-nums">{l.team_count}</TableCell>
               <TableCell>
-                <LeagueAdboard id={l.adboard_id} />
+                <LeagueAdboard id={l.adboard_id} state={from.state} />
               </TableCell>
               <TableCell className="text-center text-muted-foreground tabular-nums">{l.id}</TableCell>
               <DateCells entry={l} />

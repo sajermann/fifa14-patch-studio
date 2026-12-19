@@ -6,8 +6,10 @@ import { api } from '@/api/client'
 import type { Adboard } from '@/api/types'
 import { OriginalBadge, Section } from '@/components/common/detail'
 import { PickerDialog } from '@/components/common/PickerDialog'
+import { ZoomDialog } from '@/components/common/pictures'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
+import type { useFrom } from '@/lib/back'
 import { cn } from '@/lib/utils'
 import { useToken } from '@/state/queries'
 
@@ -26,33 +28,42 @@ export function useAdboardName() {
 }
 
 /** The board picture (its 16 bands, top to bottom), or an empty box when it has none. */
-export function AdboardThumb({ board, width = 48, className }: { board: Pick<Adboard, 'id' | 'picture'> | undefined; width?: number; className?: string }) {
+export function AdboardThumb({ board, width = 48, className, zoomLabel }: { board: Pick<Adboard, 'id' | 'picture'> | undefined; width?: number; className?: string; zoomLabel?: string }) {
   if (!board || board.picture === null)
     return (
       <span className={cn('inline-flex aspect-[1/2] shrink-0 items-center justify-center rounded bg-muted text-muted-foreground/50', className)} style={{ width }}>
         <Megaphone className="size-1/2" />
       </span>
     )
-  return (
+  const src = `/api/image/adboard/${board.id}?v=${board.picture}`
+  const thumb = (
     <img
-      src={`/api/image/adboard/${board.id}?width=${Math.min(512, width * 2)}&v=${board.picture}`}
+      src={`${src}&width=${Math.min(512, width * 2)}`}
       alt=""
       className={cn('aspect-[1/2] shrink-0 rounded border object-cover', className)}
       style={{ width }}
     />
   )
+  return zoomLabel ? <ZoomDialog src={src} alt={zoomLabel} trigger={thumb} /> : thumb
 }
 
 /** The league's board in a league list (the leagues screen, a country's leagues): its picture and name, or a dash (the game's boards). */
-export function LeagueAdboard({ id }: { id: number | null }) {
+export function LeagueAdboard({ id, state }: { id: number | null; state?: ReturnType<typeof useFrom>['state'] }) {
   const { t } = useI18n()
   const nameOf = useAdboardName()
   const board = useAdboards().data?.items.find((b) => b.id === id)
   if (id === null) return <span className="block text-center text-muted-foreground" title={t('adboard.none')}>—</span>
+  const name = board ? nameOf(board) : `#${id}`
   return (
-    <span className="flex items-center justify-center gap-2" title={board ? nameOf(board) : undefined}>
-      <AdboardThumb board={board} width={14} />
-      <span className="max-w-40 truncate text-xs">{board ? nameOf(board) : `#${id}`}</span>
+    <span className="flex items-center justify-center gap-2">
+      <AdboardThumb board={board} width={14} zoomLabel={state ? name : undefined} />
+      {state ? (
+        <Link to={`/adboards/${id}`} state={state} title={name} className="max-w-40 truncate text-xs/6 font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline">
+          {name}
+        </Link>
+      ) : (
+        <span title={name} className="max-w-40 truncate text-xs">{name}</span>
+      )}
     </span>
   )
 }

@@ -747,6 +747,7 @@ export const en: Record<MessageKey, string> = {
   'league.outOfPatchHere': 'out of the patch in this league',
   'image.clickOrDrop': 'Click or drop an image',
   'common.replace': 'Replace',
+  'image.zoom': 'Enlarge image',
   'form.pickColor': 'Pick color',
   'kit.title': 'Kits',
   'kit.hint': "Each kit can come from another team, from your pictures (jersey and shorts in the FIFA 14–16 layout, like the packs) or be generic: one of the game's models painted with two colors, with the team's crest.",

@@ -1,6 +1,7 @@
 import { Flag, ImageOff, Shield, Trophy, User } from 'lucide-react'
-import { useState } from 'react'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { useState, type ReactNode } from 'react'
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { useI18n } from '@/i18n'
 import { useToken } from '@/state/queries'
 import { cn } from '@/lib/utils'
 
@@ -18,49 +19,39 @@ function fullSize(url: string) {
 function GameImage({ url, alt, className, fallback, available = true, zoom = false }: { url: string; alt: string; className?: string; fallback: React.ReactNode; available?: boolean; zoom?: boolean }) {
   const token = useToken()
   const [failed, setFailed] = useState<string | null>(null)
-  const [open, setOpen] = useState(false)
   const src = `${url}${url.includes('?') ? '&' : '?'}v=${token}`
   if (!available || failed === src) return <span className={cn('inline-flex items-center justify-center text-muted-foreground/50', className)}>{fallback}</span>
-  const big = `${fullSize(url)}${fullSize(url).includes('?') ? '&' : '?'}v=${token}`
-  return (
-    <>
-      <img
-        src={src}
-        alt={alt}
-        loading="lazy"
-        className={cn('object-contain', zoom && 'cursor-zoom-in', className)}
-        onError={() => setFailed(src)}
-        onClick={
-          zoom
-            ? (e) => {
-                e.stopPropagation() // a picture inside a clickable row opens itself, not the row
-                setOpen(true)
-              }
-            : undefined
-        }
-      />
-      {zoom && (
-        // React events of the dialog (a portal) still bubble up the component tree: a row around the picture must
-        // not get the clicks of the dialog or of its backdrop
-        <span className="contents" onClick={(e) => e.stopPropagation()}>
-          <ZoomDialog open={open} onOpenChange={setOpen} src={big} alt={alt} />
-        </span>
-      )}
-    </>
-  )
+  const image = <img src={src} alt={alt} loading="lazy" className={cn('object-contain', className)} onError={() => setFailed(src)} />
+  if (!zoom) return image
+  const big = fullSize(url)
+  return <ZoomDialog src={`${big}${big.includes('?') ? '&' : '?'}v=${token}`} alt={alt} trigger={image} />
 }
 
 /** A picture big in a dialog (the extractor's zoom). */
-export function ZoomDialog({ open, onOpenChange, src, alt }: { open: boolean; onOpenChange: (open: boolean) => void; src: string; alt: string }) {
+export function ZoomDialog({ open, onOpenChange, src, alt, trigger }: { open?: boolean; onOpenChange?: (open: boolean) => void; src: string; alt: string; trigger?: ReactNode }) {
+  const { t } = useI18n()
+  const label = alt ? `${t('image.zoom')}: ${alt}` : t('image.zoom')
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent width="picture">
-        <DialogTitle className="sr-only">{alt || 'picture'}</DialogTitle>
-        <div className="flex max-h-[80vh] items-center justify-center overflow-auto rounded bg-[repeating-conic-gradient(#8881_0_25%,transparent_0_50%)] bg-[length:16px_16px]">
-          {open && <img src={src} alt={alt} className="h-[70vh] w-full object-contain" />}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <span className="contents" onClick={(e) => e.stopPropagation()}>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        {trigger && (
+          <DialogTrigger
+            type="button"
+            className="inline-flex shrink-0 cursor-zoom-in rounded-sm focus-visible:outline-2 focus-visible:outline-ring [&>img]:pointer-events-none"
+            aria-label={label}
+            title={label}
+          >
+            {trigger}
+          </DialogTrigger>
+        )}
+        <DialogContent width="picture" aria-describedby={undefined}>
+          <DialogTitle className="sr-only">{alt || t('image.zoom')}</DialogTitle>
+          <div className="flex max-h-[80vh] items-center justify-center overflow-auto rounded bg-[repeating-conic-gradient(#8881_0_25%,transparent_0_50%)] bg-[length:16px_16px]">
+            {open !== false && <img src={src} alt={alt} className="h-[70vh] w-full object-contain" />}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </span>
   )
 }
 
@@ -92,9 +83,9 @@ export function Photo({ id, size = 64, className, available }: { id: number; siz
 /** One of a league's pictures (`slot`: the logo by default; f14mod.leaguepictures), as it goes to the game (`version` =
  * when the user's pictures were saved, so a new one is fetched; `gameOnly` = the game's picture even when the user has
  * one). */
-export function LeagueImage({ id, size, className, available, version, gameOnly, slot }: { id: number; size?: number; className?: string; available?: boolean; version?: number | string | null; gameOnly?: boolean; slot?: string }) {
+export function LeagueImage({ id, size, className, available, version, gameOnly, slot, zoom, alt = '' }: { id: number; size?: number; className?: string; available?: boolean; version?: number | string | null; gameOnly?: boolean; slot?: string; zoom?: boolean; alt?: string }) {
   const params = [size ? `size=${size}` : '', version ? `own=${version}` : '', gameOnly ? 'game_only=true' : '', slot && slot !== 'logo' ? `slot=${slot}` : ''].filter(Boolean).join('&')
-  return <GameImage url={`/api/image/league/${id}${params ? `?${params}` : ''}`} alt="" className={className} available={available} fallback={<ImageOff className="size-1/2" />} />
+  return <GameImage url={`/api/image/league/${id}${params ? `?${params}` : ''}`} alt={alt} className={className} available={available} zoom={zoom} fallback={<ImageOff className="size-1/2" />} />
 }
 
 /** A tournament's trophy (`version` = when the user's picture was saved, so a new one is fetched; `gameOnly` = the game's
@@ -105,9 +96,9 @@ export function TrophyImage({ id, size = 64, className, version, gameOnly }: { i
 }
 
 /** A country's flag (`id` = the country whose flag is shown: a created country shows the one it copies). */
-export function CountryFlag({ id, size = 64, className, available, version, gameOnly }: { id: number; size?: number; className?: string; available?: boolean; version?: number | null; gameOnly?: boolean }) {
+export function CountryFlag({ id, size = 64, className, available, version, gameOnly, zoom, alt = '' }: { id: number; size?: number; className?: string; available?: boolean; version?: number | null; gameOnly?: boolean; zoom?: boolean; alt?: string }) {
   const url = `/api/image/flag/${id}?size=${size}${version ? `&own=${version}` : ''}${gameOnly ? '&game_only=true' : ''}`
-  return <GameImage url={url} alt="" className={className} available={available} fallback={<Flag className="size-1/2" />} />
+  return <GameImage url={url} alt={alt} className={className} available={available} zoom={zoom} fallback={<Flag className="size-1/2" />} />
 }
 
 /** A menu picture of a stadium (`variant` = which of the game's pictures). */
