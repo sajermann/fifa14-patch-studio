@@ -16,7 +16,7 @@ function fullSize(url: string) {
 
 /** Picture of the loaded game (the URL carries the game's token); a missing or broken file shows `fallback`. With
  * `zoom`, a click opens it big in a dialog (the extractor's zoom; off by default here: many pictures sit in buttons). */
-function GameImage({ url, alt, className, fallback, available = true, zoom = false }: { url: string; alt: string; className?: string; fallback: React.ReactNode; available?: boolean; zoom?: boolean }) {
+function GameImage({ url, alt, className, fallback, available = true, zoom = false, triggerClassName }: { url: string; alt: string; className?: string; fallback: React.ReactNode; available?: boolean; zoom?: boolean; triggerClassName?: string }) {
   const token = useToken()
   const [failed, setFailed] = useState<string | null>(null)
   const src = `${url}${url.includes('?') ? '&' : '?'}v=${token}`
@@ -24,11 +24,11 @@ function GameImage({ url, alt, className, fallback, available = true, zoom = fal
   const image = <img src={src} alt={alt} loading="lazy" className={cn('object-contain', className)} onError={() => setFailed(src)} />
   if (!zoom) return image
   const big = fullSize(url)
-  return <ZoomDialog src={`${big}${big.includes('?') ? '&' : '?'}v=${token}`} alt={alt} trigger={image} />
+  return <ZoomDialog src={`${big}${big.includes('?') ? '&' : '?'}v=${token}`} alt={alt} trigger={image} triggerClassName={triggerClassName} />
 }
 
 /** A picture big in a dialog (the extractor's zoom). */
-export function ZoomDialog({ open, onOpenChange, src, alt, trigger }: { open?: boolean; onOpenChange?: (open: boolean) => void; src: string; alt: string; trigger?: ReactNode }) {
+export function ZoomDialog({ open, onOpenChange, src, alt, trigger, triggerClassName }: { open?: boolean; onOpenChange?: (open: boolean) => void; src: string; alt: string; trigger?: ReactNode; triggerClassName?: string }) {
   const { t } = useI18n()
   const label = alt ? `${t('image.zoom')}: ${alt}` : t('image.zoom')
   return (
@@ -37,7 +37,7 @@ export function ZoomDialog({ open, onOpenChange, src, alt, trigger }: { open?: b
         {trigger && (
           <DialogTrigger
             type="button"
-            className="inline-flex shrink-0 cursor-zoom-in rounded-sm focus-visible:outline-2 focus-visible:outline-ring [&>img]:pointer-events-none"
+            className={cn('inline-flex max-w-full shrink-0 cursor-zoom-in rounded-sm focus-visible:outline-2 focus-visible:outline-ring [&>img]:pointer-events-none', triggerClassName)}
             aria-label={label}
             title={label}
           >
@@ -72,9 +72,9 @@ export function Crest({ id, size = 64, className, available, version, plain, zoo
 
 /** A picture of the team's crowd (`slot`: crowd_flag0-3 or crowd_banner): the user's, the game's, or a drawn flag
  * (`colors` = the team's two colors not saved yet; `gameOnly` = what shows without the user's picture). */
-export function CrowdPicture({ id, slot, size = 256, className, version, colors, gameOnly }: { id: number; slot: string; size?: number; className?: string; version?: number | null; colors?: [string, string]; gameOnly?: boolean }) {
+export function CrowdPicture({ id, slot, size = 256, className, version, colors, gameOnly, zoom, alt = '' }: { id: number; slot: string; size?: number; className?: string; version?: number | null; colors?: [string, string]; gameOnly?: boolean; zoom?: boolean; alt?: string }) {
   const params = [`size=${size}`, version ? `own=${version}` : '', colors ? `c1=${colors[0]}&c2=${colors[1]}` : '', gameOnly ? 'game_only=true' : ''].filter(Boolean).join('&')
-  return <GameImage url={`/api/image/crowd/${id}/${slot}?${params}`} alt="" className={className} fallback={<ImageOff className="size-1/3" />} />
+  return <GameImage url={`/api/image/crowd/${id}/${slot}?${params}`} alt={alt} className={className} zoom={zoom} triggerClassName="size-full" fallback={<ImageOff className="size-1/3" />} />
 }
 
 export function Photo({ id, size = 64, className, available }: { id: number; size?: number; className?: string; available?: boolean }) {

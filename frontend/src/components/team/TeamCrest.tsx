@@ -4,7 +4,7 @@ import { useRef } from 'react'
 import type { FieldValue, TeamDetail } from '@/api/types'
 import { Section } from '@/components/common/detail'
 import { ColorInput } from '@/components/common/form'
-import { Crest, readPicture } from '@/components/common/pictures'
+import { Crest, readPicture, ZoomDialog } from '@/components/common/pictures'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { useI18n, type MessageKey } from '@/i18n'
@@ -34,6 +34,7 @@ export function TeamCrest({
   setField: (name: string, value: FieldValue) => void
 }) {
   const { t } = useI18n()
+  const crestLabel = t('team.crest')
   const input = useRef<HTMLInputElement>(null)
   const choose = useMutation({
     mutationFn: async (file: File) => {
@@ -61,11 +62,10 @@ export function TeamCrest({
   }
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Section title={t('team.crest')} description={t('team.crestHint')}>
+      <Section title={crestLabel} description={t('team.crestHint')}>
         <div className="space-y-3">
           <div
-            className="flex h-48 cursor-pointer items-center justify-center rounded-lg border border-dashed bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-[length:16px_16px]"
-            onClick={() => input.current?.click()}
+            className="flex h-48 items-center justify-center rounded-lg border border-dashed bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-[length:16px_16px]"
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault()
@@ -76,13 +76,30 @@ export function TeamCrest({
             {choose.isPending ? (
               <Loader2 className="animate-spin" />
             ) : pending && pending !== 'remove' ? (
-              <img src={pending.url} alt="" className="max-h-40 max-w-full object-contain" />
+              <ZoomDialog
+                src={pending.url}
+                alt={crestLabel}
+                trigger={<img src={pending.url} alt="" className="max-h-40 max-w-full object-contain" />}
+              />
             ) : team.has_crest || team.is_new || hasOwn ? (
-              <Crest id={team.id} size={256} available version={pending === 'remove' ? null : team.own_crest} plain={copy ? plain : undefined} className="max-h-40 max-w-full" />
+              <Crest
+                id={team.id}
+                size={256}
+                available
+                version={pending === 'remove' ? null : team.own_crest}
+                plain={copy ? plain : undefined}
+                alt={crestLabel}
+                zoom
+                className="max-h-40 max-w-full"
+              />
             ) : (
-              <span className="flex flex-col items-center gap-2 text-sm text-muted-foreground">
+              <button
+                type="button"
+                className="flex size-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg text-sm text-muted-foreground"
+                onClick={() => input.current?.click()}
+              >
                 <Upload /> {t('image.clickOrDrop')}
-              </span>
+              </button>
             )}
           </div>
           <input

@@ -148,8 +148,7 @@ export function AdboardChoice({ kind, saved, pending, onPending, state }: { kind
           </p>
         )}
         {current ? (
-          <div className={fill ? 'flex min-h-0 flex-1 flex-col gap-2' : 'flex items-start gap-4'}>
-            {!fill && <AdboardThumb board={current} width={160} />}
+          <div className={cn('flex flex-col gap-2', fill && 'min-h-0 flex-1')}>
             <div className="min-w-0 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <Link to={`/adboards/${current.id}`} state={state} className="font-medium underline-offset-4 hover:underline focus-visible:underline">
@@ -161,9 +160,13 @@ export function AdboardChoice({ kind, saved, pending, onPending, state }: { kind
               {current.hidden && <p className="text-sm text-amber-600 dark:text-amber-400">{t('adboards.hideHint')}</p>}
               {current.edited && <GameBoardWarning board={current} />}
             </div>
-            {fill && (
+            {fill ? (
               <div className="@container-size flex min-h-20 flex-1 items-start">
                 <AdboardThumb board={current} fill zoomLabel={nameOf(current)} />
+              </div>
+            ) : (
+              <div className="flex items-start">
+                <AdboardThumb board={current} width={200} zoomLabel={nameOf(current)} className="max-w-full" />
               </div>
             )}
           </div>

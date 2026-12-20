@@ -1,4 +1,3 @@
-import { cn } from '@/lib/utils'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -22,7 +21,7 @@ import type { CrowdSlot, KitPart, SquadRow, TeamDetail } from '@/api/types'
 import { Facts, OriginalBadge, OverallBadge, RawTable, Section } from '@/components/common/detail'
 import { EditActions, FieldsEditor, NamesGrid, useEntityForm } from '@/components/common/edit'
 import { HideButton, OutOfPatchBadge, usePendingHide } from '@/components/common/HideButton'
-import { Crest } from '@/components/common/pictures'
+import { Crest, ZoomDialog } from '@/components/common/pictures'
 import { AdboardChoice, type PendingAdboard } from '@/components/adboard/AdboardChoice'
 import { EquipmentChoice } from '@/components/equipment/EquipmentChoice'
 import { TeamCrest } from '@/components/team/TeamCrest'
@@ -152,22 +151,28 @@ export function TeamPage() {
   const setSquad = (rows: SquadRow[]) => setPendingSquad(sameSquad(rows, savedSquad(team)) ? null : rows)
   const formationValue = entity.form.fields.formation ?? team.values.formation
   const formation = typeof formationValue === 'number' ? formationValue : null
+  const fitRoster = tabs.value === 'roster'
   return (
-    <div className="space-y-4">
+    <div className={fitRoster ? 'flex h-full min-h-[28rem] flex-col gap-4' : 'space-y-4'}>
       <BackButton back={back} />
       <div className="flex flex-wrap justify-between gap-x-4 gap-y-3">
         {/* one line like the league and country headers: crest, name, leagues · ID, badges */}
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           {crestUrl ? (
-            <img src={crestUrl} alt="" className="size-24 shrink-0 rounded-lg bg-muted/40 object-contain" />
+            <ZoomDialog
+              src={crestUrl}
+              alt={team.name}
+              trigger={<img src={crestUrl} alt="" className="size-24 shrink-0 rounded-lg object-contain" />}
+            />
           ) : (
-            // the same rounded square as the player's photo: the user's own picture gets the box the game's crests have
             <Crest
               id={team.id}
               size={256}
               available={team.has_crest || team.is_new}
               version={team.own_crest}
-              className={cn('size-24 shrink-0 rounded-lg', team.own_crest && 'bg-muted/40')}
+              alt={team.name}
+              zoom
+              className="size-24 shrink-0 rounded-lg"
             />
           )}
           {/* the name with its details and badges on one line, the dates under it */}
@@ -213,8 +218,8 @@ export function TeamPage() {
       </div>
       {team.is_new && team.leagues.length === 0 && <p className="text-sm text-amber-600 dark:text-amber-400">{t('team.noLeague')}</p>}
 
-      <Tabs {...tabs}>
-        <TabsList>
+      <Tabs {...tabs} className={fitRoster ? 'min-h-0 flex-1' : undefined}>
+        <TabsList className="shrink-0">
           <TabsTrigger value="data">{t('team.tab.data')}</TabsTrigger>
           <TabsTrigger value="crest">{t('team.tab.crest')}</TabsTrigger>
           <TabsTrigger value="kits">
@@ -304,7 +309,7 @@ export function TeamPage() {
         <TabsContent value="leagues">
           <TeamLeagues ids={leagueIds} hidden={hiddenLeagues} setLeagues={setLeagues} linkState={from.state} />
         </TabsContent>
-        <TabsContent value="roster" className="space-y-4">
+        <TabsContent value="roster" className="min-h-0 overflow-auto">
           <TeamSquad
             team={team}
             rows={squad}
@@ -324,12 +329,13 @@ export function TeamPage() {
             gameStadium={team.game_stadium_id}
             pending={pendingStadium}
             onPending={setPendingStadium}
+            linkState={from.state}
           />
         </TabsContent>
         {/* what else the team takes into its matches: its advertising board, its ball and its crowd's chants */}
         <TabsContent value="other">
           <div className="grid items-start gap-4 lg:grid-cols-2">
-            <AdboardChoice kind="team" saved={team.adboard_id} pending={pendingAdboard} onPending={setPendingAdboard} />
+            <AdboardChoice kind="team" saved={team.adboard_id} pending={pendingAdboard} onPending={setPendingAdboard} state={from.state} />
             <EquipmentChoice kind="ball" owner={team.name} values={team.values} fields={entity.form.fields} setField={entity.setField} />
             <TeamChants
               team={team}

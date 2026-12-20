@@ -1,10 +1,10 @@
-import { ChevronDown, CornerUpLeft, CornerUpRight, Crown, Dices, Goal, Loader2, type LucideIcon, MoveUpRight, Plus, ScanFace, Target, UserMinus, Wand2 } from 'lucide-react'
+import { ChevronDown, CircleHelp, CornerUpLeft, CornerUpRight, Crown, Dices, Goal, Loader2, type LucideIcon, MoveUpRight, Plus, ScanFace, Target, UserMinus, Wand2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { usePickerList } from '@/lib/pickerList'
 import { ApiError, api } from '@/api/client'
 import type { FieldValue, Formation, PlayerRow, SquadRow, TeamDetail } from '@/api/types'
-import { FillScroll, OriginalBadge, OverallBadge, Section } from '@/components/common/detail'
+import { OriginalBadge, OverallBadge, Section } from '@/components/common/detail'
 import { EntityIssues } from '@/components/common/form'
 import { OutOfPatchBadge } from '@/components/common/HideButton'
 import { PickerDialog, type PickerItem } from '@/components/common/PickerDialog'
@@ -22,10 +22,12 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useI18n, type MessageKey } from '@/i18n'
 import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
@@ -57,8 +59,6 @@ const infoOf = (p: PlayerInfo): PlayerInfo => ({
   edited: p.edited,
   hidden: !!p.hidden,
 })
-
-const SCROLL_RESERVE = 330 // height kept under the table for the captain and takers card
 
 /** A place of the lineup: a player (where he is now) or a starter's slot with nobody in it. */
 interface Place {
@@ -298,18 +298,22 @@ export function TeamSquad({
   }
   return (
     // as the extractor: the list and the takers on the left, the lineup on a vertical pitch in its own card on the right
-    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="min-w-0 space-y-4">
-      <Section
-        title={
-          <>
-            {t('squad.title')}{' '}
-            <span className="font-normal text-muted-foreground">({t('squad.count', { count: inPatch, max: team.max_squad, total: rows.length })})</span>
-          </>
-        }
-        description={t('squad.hint', { max: team.max_squad })}
-        action={
-          <div className="flex flex-wrap justify-end gap-2">
+    <div className="grid h-full min-h-96 grid-rows-[100%_auto] gap-4 xl:grid-cols-[minmax(0,1fr)_360px] xl:grid-rows-[minmax(0,1fr)]">
+      <div className="flex min-h-0 min-w-0 flex-col gap-4">
+      <Card className="min-h-0 flex-1 gap-2 py-3">
+        <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="flex items-center gap-2">
+            {t('squad.title')}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button type="button" aria-label={t('squad.hint', { max: team.max_squad })} className="cursor-help rounded-sm text-muted-foreground">
+                  <CircleHelp className="size-4" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>{t('squad.hint', { max: team.max_squad })}</TooltipContent>
+            </Tooltip>
+          </CardTitle>
+          <CardAction className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" size="sm" onClick={autoPick} disabled={slots.length === 0 || kept.length === 0} title={t('squad.autoHint')}>
               <Wand2 /> {t('squad.auto')}
             </Button>
@@ -321,16 +325,16 @@ export function TeamSquad({
                 {generating ? <Loader2 className="animate-spin" /> : <Dices />} {t('roster.generatePlayers')}
               </Button>
             )}
-          </div>
-        }
-      >
-        <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+          </CardAction>
+        </CardHeader>
+        <CardContent className="min-h-0 flex-1 overflow-auto [&>[data-slot=table-container]]:overflow-visible">
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <span className="text-muted-foreground">{t('squad.count', { count: inPatch, max: team.max_squad, total: rows.length })}</span>
           <span className={cn('tabular-nums', starters.length !== 11 && 'text-amber-600 dark:text-amber-400')}>{t('squad.starters', { count: starters.length })}</span>
           <span className="tabular-nums">{t('squad.bench', { count: rows.filter((r) => r.slot === BENCH).length })}</span>
         </div>
         {starters.length < 11 && rows.length >= 11 && <p className="mb-2 text-xs text-amber-600 dark:text-amber-400">{t('squad.fillHint')}</p>}
         {kept.length < 11 && <p className="mb-2 text-xs text-amber-600 dark:text-amber-400">{t('squad.tooFew')}</p>}
-        <FillScroll reserve={SCROLL_RESERVE}>
         <Table>
           <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--border)]">
             <TableRow>
@@ -446,7 +450,7 @@ export function TeamSquad({
             )}
           </TableBody>
         </Table>
-        </FillScroll>
+        </CardContent>
         <AddPlayerDialog
           open={adding}
           onOpenChange={setAdding}
@@ -473,8 +477,8 @@ export function TeamSquad({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-      </Section>
-      <Section title={t('takers.title')} description={t('takers.description')}>
+      </Card>
+      <Section title={t('takers.title')} description={t('takers.description')} scroll className="max-h-[max(9rem,calc(100%-17rem))] shrink-0 gap-2 py-3">
         <div className="grid gap-4 sm:grid-cols-2">
           {ROLES.map(({ column, label, icon: Icon }) => {
             const value = roleValue(column)
@@ -501,7 +505,7 @@ export function TeamSquad({
         </div>
       </Section>
       </div>
-      <Section title={t('squad.formation')} className="xl:sticky xl:top-0">
+      <Section title={t('squad.formation')} scroll className="self-start xl:max-h-full">
         <div className="space-y-2">
           {/* the formation picked here; the pitch below shows the lineup in it */}
           <Button

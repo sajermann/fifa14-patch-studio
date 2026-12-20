@@ -3,7 +3,7 @@ import { Loader2, Trash2, Upload } from 'lucide-react'
 import { useRef } from 'react'
 import { CROWD_FLAG_SLOTS, type CrowdSlot, type FieldValue, type TeamDetail } from '@/api/types'
 import { Section } from '@/components/common/detail'
-import { CrowdPicture, readPicture } from '@/components/common/pictures'
+import { CrowdPicture, readPicture, ZoomDialog } from '@/components/common/pictures'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
 import { toast } from '@/lib/notify'
@@ -70,7 +70,7 @@ export function TeamCrowd({
   )
 }
 
-/** One crowd picture: click or drop to choose; Upload / Replace and Remove under it (the crest tab's buttons). */
+/** One crowd picture with zoom, a drop zone and the crest tab's Upload / Replace and Remove buttons. */
 function CrowdBox({
   team,
   slot,
@@ -109,10 +109,9 @@ function CrowdBox({
       <p className="text-sm font-medium">{label}</p>
       <div
         className={cn(
-          'flex cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-[length:16px_16px]',
+          'flex items-center justify-center overflow-hidden rounded-lg border border-dashed bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-[length:16px_16px]',
           aspect,
         )}
-        onClick={() => input.current?.click()}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault()
@@ -123,7 +122,12 @@ function CrowdBox({
         {choose.isPending ? (
           <Loader2 className="animate-spin" />
         ) : pending && pending !== 'remove' ? (
-          <img src={pending.url} alt="" className="size-full object-contain" />
+          <ZoomDialog
+            src={pending.url}
+            alt={label}
+            trigger={<img src={pending.url} alt="" className="size-full object-contain" />}
+            triggerClassName="size-full"
+          />
         ) : shown ? (
           <CrowdPicture
             id={team.id}
@@ -132,12 +136,18 @@ function CrowdBox({
             version={pending === 'remove' ? null : saved}
             gameOnly={pending === 'remove'}
             colors={drawn ? colors : undefined}
-            className="size-full object-contain"
+            alt={label}
+            zoom
+            className="size-full"
           />
         ) : (
-          <span className="flex flex-col items-center gap-2 p-2 text-center text-sm text-muted-foreground">
+          <button
+            type="button"
+            className="flex size-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg p-2 text-center text-sm text-muted-foreground"
+            onClick={() => input.current?.click()}
+          >
             <Upload /> {t('image.clickOrDrop')}
-          </span>
+          </button>
         )}
       </div>
       <input

@@ -115,7 +115,7 @@ export function TeamsPage() {
             <TableRow key={tm.id} className={cn(!tm.edited && !tm.is_new && 'text-muted-foreground')}>
               <TableCell>{own(tm) && <RowCheckbox selection={selection} value={tm.id} />}</TableCell>
               <TableCell>
-                <Crest id={tm.id} size={64} available={tm.has_crest} version={tm.own_crest} className="size-8" />
+                <Crest id={tm.id} size={64} available={tm.has_crest} version={tm.own_crest} alt={tm.name} zoom className="size-8" />
               </TableCell>
               <TableCell data-grow>
                 <div className="flex items-center gap-2">
@@ -126,7 +126,15 @@ export function TeamsPage() {
                 </div>
                 {tm.abbr15 && tm.abbr15 !== tm.name && <div className="text-xs text-muted-foreground">{tm.abbr15}</div>}
               </TableCell>
-              <TableCell className="text-right">{tm.national_of !== null ? t('teams.nationalTeam') : (tm.league ?? '—')}</TableCell>
+              <TableCell className="text-right">
+                {tm.national_of !== null ? t('teams.nationalTeam') : tm.league != null && tm.league_id != null ? (
+                  <Link to={`/leagues/${tm.league_id}`} state={from.state} className="underline-offset-4 hover:underline">
+                    {tm.league}
+                  </Link>
+                ) : (
+                  tm.league ?? '—'
+                )}
+              </TableCell>
               <TableCell className="text-center">
                 <OverallBadge value={tm.overall} />
               </TableCell>

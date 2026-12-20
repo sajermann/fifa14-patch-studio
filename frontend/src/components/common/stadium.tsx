@@ -6,6 +6,7 @@ import type { StadiumInfo } from '@/api/types'
 import { Badge, Facts, RawTable, Section } from '@/components/common/detail'
 import { StadiumImage } from '@/components/common/pictures'
 import { hasMessage, useI18n, type MessageKey } from '@/i18n'
+import type { useFrom } from '@/lib/back'
 import { cn } from '@/lib/utils'
 
 const StadiumPreview = lazy(() => import('@/components/common/StadiumPreview')) // three.js only loads when asked
@@ -110,6 +111,7 @@ export function StadiumDetails({
   action,
   notice,
   picture,
+  linkState,
 }: {
   stadium: StadiumInfo
   customName?: string | null
@@ -119,27 +121,36 @@ export function StadiumDetails({
   grid?: boolean
   action?: React.ReactNode
   notice?: React.ReactNode
+  linkState?: ReturnType<typeof useFrom>['state']
   /** each menu picture drawn by the caller instead (the stadium screen: with its buttons to replace it) */
   picture?: (variant: number) => React.ReactNode
 }) {
   const { t } = useI18n()
+  const stadiumTitle = t('section.stadium', { name: s.name })
+  const cardTitle = linkState ? (
+    <Link to={`/stadiums/${s.id}`} state={linkState} className="underline-offset-4 hover:underline focus-visible:underline">
+      {stadiumTitle}
+    </Link>
+  ) : stadiumTitle
+  const names = Object.entries(s.names).filter(([key]) => !linkState || key !== 'database')
   return (
-    <Section scroll={scroll} className={className} title={title ?? t('section.stadium', { name: s.name })} action={action}>
+    <Section scroll={scroll} className={className} title={title ?? cardTitle} action={action}>
       {notice}
       <div className={grid ? 'grid items-start gap-4 lg:grid-cols-3' : undefined}>
         <Facts
           items={[
-            ...Object.entries(s.names).map(
-              ([k, v]) => [hasMessage(`stadiumName.${k}`) ? t(`stadiumName.${k}` as MessageKey) : k, v] as [string, React.ReactNode],
-            ),
-            ...(customName ? [[t('stadium.customName'), customName] as [string, React.ReactNode]] : []),
+            ...names.map(([k, v]): [string, React.ReactNode] => [
+              hasMessage(`stadiumName.${k}`) ? t(`stadiumName.${k}` as MessageKey) : k,
+              v,
+            ]),
+            ...(linkState ? [[t('stadium.customName'), customName || '—'] as [string, React.ReactNode]] : []),
             [t('stadium.capacity'), s.capacity?.toLocaleString() ?? '—'],
             [t('stadium.yearBuilt'), s.year_built || '—'],
             [t('stadium.conditions'), <StadiumConditions key="w" conditions={s.conditions} />],
             [
               t('col.country'),
               s.country_id !== null && s.country ? (
-                <Link key="c" to={`/nations/${s.country_id}`} className="hover:underline">
+                <Link key="c" to={`/countries/${s.country_id}`} state={linkState} className="underline-offset-4 hover:underline focus-visible:underline">
                   {s.country}
                 </Link>
               ) : (
@@ -157,12 +168,7 @@ export function StadiumDetails({
               ),
             ],
             [t('stadium.teamCount'), s.team_count],
-            [
-              t('col.id'),
-              <Link key="i" to={`/stadiums/${s.id}`} className="hover:underline">
-                {s.id}
-              </Link>,
-            ],
+            [t('col.id'), s.id],
           ]}
         />
         <div className={grid ? 'grid content-start gap-3 sm:grid-cols-2 lg:col-span-2' : 'mt-4 space-y-3'}>

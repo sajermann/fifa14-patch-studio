@@ -15,6 +15,7 @@ import { Switch } from '@/components/ui/switch'
 import { EntityIssues } from '@/components/common/form'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useI18n } from '@/i18n'
+import type { useFrom } from '@/lib/back'
 import { useStatus, useToken } from '@/state/queries'
 
 /** Dialog: every league the team is not in yet, with a search; the team stays in its other leagues. */
@@ -62,7 +63,7 @@ export function TeamLeagues({
   /** the leagues where the team is out of the patch */
   hidden: number[]
   setLeagues: (ids: number[], hidden: number[]) => void
-  linkState?: unknown
+  linkState: ReturnType<typeof useFrom>['state']
 }) {
   const { t } = useI18n()
   const token = useToken()
@@ -114,7 +115,15 @@ export function TeamLeagues({
               return (
                 <TableRow key={lid}>
                   <TableCell>
-                    <LeagueImage id={lid} size={64} available={l ? !!l.has_logo : undefined} className="size-8" />
+                    <LeagueImage
+                      id={lid}
+                      size={64}
+                      available={l ? !!l.has_logo || l.is_new : undefined}
+                      version={l?.own_logo}
+                      alt={l?.name}
+                      zoom
+                      className="size-8"
+                    />
                   </TableCell>
                   <TableCell>
                     <Link to={`/leagues/${lid}`} state={linkState} className="font-medium underline-offset-4 hover:underline">
@@ -125,11 +134,17 @@ export function TeamLeagues({
                     {l?.hidden && (l.is_new ? <OutOfPatchBadge /> : <HiddenByProjectBadge label={t('leagues.hiddenByProject')} />)}
                     {l && !l.hidden && l.hidden_by_countries && <HiddenByProjectBadge label={t('leagues.countryHidden')} />}
                   </TableCell>
-                  <TableCell className="text-right">{l?.country ?? '—'}</TableCell>
+                  <TableCell className="text-right">
+                    {l && l.country_id !== null && l.country ? (
+                      <Link to={`/countries/${l.country_id}`} state={linkState} className="font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline">
+                        {l.country}
+                      </Link>
+                    ) : l?.country ?? '—'}
+                  </TableCell>
                   <TableCell className="text-center tabular-nums">{l?.level ?? '—'}</TableCell>
                   <TableCell className="text-center tabular-nums">{l?.team_count ?? '—'}</TableCell>
                   <TableCell>
-                    <LeagueAdboard id={l?.adboard_id ?? null} />
+                    <LeagueAdboard id={l?.adboard_id ?? null} state={linkState} />
                   </TableCell>
                   <TableCell className="text-center tabular-nums">{lid}</TableCell>
                   <TableCell className="text-center">

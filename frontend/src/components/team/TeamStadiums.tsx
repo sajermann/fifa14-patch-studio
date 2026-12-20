@@ -10,6 +10,7 @@ import { PickerDialog } from '@/components/common/PickerDialog'
 import { StadiumImage } from '@/components/common/pictures'
 import { Stadium3D, StadiumDetails } from '@/components/common/stadium'
 import { useI18n } from '@/i18n'
+import type { useFrom } from '@/lib/back'
 import { useOptions, useStatus, useToken } from '@/state/queries'
 
 /** The stadium chosen on the team's screen but not saved yet: a stadium id, or 'game' = the game's again. */
@@ -93,6 +94,7 @@ export function TeamStadiums({
   gameStadium,
   pending,
   onPending,
+  linkState,
 }: {
   stadiums: StadiumInfo[]
   customName: string | null
@@ -102,6 +104,7 @@ export function TeamStadiums({
   gameStadium: number | null
   pending: PendingStadium
   onPending: (p: PendingStadium) => void
+  linkState: ReturnType<typeof useFrom>['state']
 }) {
   const { t } = useI18n()
   const names = new Map((useOptions().data?.stadiums ?? []).map((s) => [s.id, s.name]))
@@ -136,7 +139,7 @@ export function TeamStadiums({
     <div className="space-y-4">
       {stadium ? (
         <>
-          <StadiumDetails stadium={stadium} customName={pendingId === null ? customName : null} grid action={actions} notice={notice} />
+          <StadiumDetails stadium={stadium} customName={pendingId === null ? customName : null} grid action={actions} notice={notice} linkState={linkState} />
           <Stadium3D stadium={stadium} open className="h-[70vh]" />
         </>
       ) : pendingId !== null ? (
