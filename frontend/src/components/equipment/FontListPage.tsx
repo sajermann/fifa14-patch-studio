@@ -340,7 +340,7 @@ export function FontListPage() {
                 )}
               </TableCell>
               <TableCell>
-                <EquipmentThumb kind={e.kind} item={e} />
+                <EquipmentThumb kind={e.kind} item={e} zoomLabel={nameOf(e)} />
               </TableCell>
               <TableCell data-grow>
                 <span className="flex flex-wrap items-center gap-2">

@@ -201,7 +201,7 @@ export function AdboardPage() {
                   <ul className="space-y-1 text-sm">
                     {data.teams.map((tm) => (
                       <li key={tm.id}>
-                        <Link to={`/teams/${tm.id}?tab=adboard`} state={from.state} className="underline-offset-4 hover:underline">
+                        <Link to={`/teams/${tm.id}?tab=other`} state={from.state} className="underline-offset-4 hover:underline">
                           {tm.name}
                         </Link>
                       </li>

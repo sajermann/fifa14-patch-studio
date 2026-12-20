@@ -259,7 +259,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
   const fields = entity.form.fields as Record<string, unknown>;
   const name = text(fields, "name");
   const title = name.trim() || nameOf(data);
-  const zoomPicture = kind === "boot" || kind === "glove" || kind === "ball";
+  const isAppearanceOrFont = kind === "eyes" || kind === "hair" || kind === "beard" || isFont(kind);
   const has = (file: string) =>
     !pending.remove.includes(file) && data.files.includes(file);
   const pickFile = (file: ItemFile) => async (f: File) => {
@@ -319,9 +319,9 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
           <EquipmentThumb
             kind={kind}
             item={data}
-            className="h-10 w-20"
-            pictureUrl={zoomPicture ? shownUrl : undefined}
-            zoomLabel={zoomPicture ? title : undefined}
+            className={isAppearanceOrFont ? "h-10 w-20 bg-transparent" : "h-10 w-20"}
+            pictureUrl={shownUrl}
+            zoomLabel={title}
           />
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -329,7 +329,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                 {title}
               </h1>
               <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
-                {t("equipment.code", { code })}
+                {isAppearanceOrFont ? `${t("col.id")} ${code}` : t("equipment.code", { code })}
               </span>
               {!isNew && <OriginalBadge edited={data.edited} />}
               {hide.hidden && <OutOfPatchBadge alert />}
@@ -576,7 +576,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
                                   ? `/teams/${w.id}`
                                   : isFont(kind)
                                     ? `/teams/${w.id}?tab=kits`
-                                  : kind === "eyes" || kind === "hair"
+                                  : kind === "eyes" || kind === "hair" || kind === "beard"
                                     ? `/players/${w.id}?tab=look`
                                     : `/players/${w.id}?tab=accessories`
                               }
@@ -604,27 +604,21 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
           >
             <div className="space-y-3">
               <div
-                className={`flex h-40 w-full items-center justify-center rounded-lg bg-gradient-to-b from-muted to-background ${zoomPicture ? "" : "cursor-pointer"}`}
-                onClick={zoomPicture ? undefined : () => pictureInput.current?.click()}
+                className="flex h-40 w-full items-center justify-center rounded-lg bg-gradient-to-b from-muted to-background"
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault();
                   const f = e.dataTransfer.files[0];
                   if (f) void pickPicture(f);
                 }}
-                title={zoomPicture ? undefined : t("image.clickOrDrop")}
               >
                 {shownUrl ? (
-                  zoomPicture ? (
-                    <ZoomDialog
-                      src={shownUrl}
-                      alt={title}
-                      triggerClassName="h-full items-center justify-center"
-                      trigger={<img src={shownUrl} alt="" className="max-h-full max-w-full object-contain" />}
-                    />
-                  ) : (
-                    <img src={shownUrl} alt="" className="max-h-full max-w-full object-contain" />
-                  )
+                  <ZoomDialog
+                    src={shownUrl}
+                    alt={title}
+                    triggerClassName="h-full items-center justify-center"
+                    trigger={<img src={shownUrl} alt="" className="max-h-full max-w-full object-contain" />}
+                  />
                 ) : (
                   <ImageOff className="size-8 text-muted-foreground" />
                 )}
