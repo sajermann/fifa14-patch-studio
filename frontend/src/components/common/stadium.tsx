@@ -132,7 +132,7 @@ export function StadiumDetails({
       {stadiumTitle}
     </Link>
   ) : stadiumTitle
-  const names = Object.entries(s.names).filter(([key]) => !linkState || key !== 'database')
+  const names = Object.entries(s.names).filter(([key]) => customName === undefined || key !== 'database')
   return (
     <Section scroll={scroll} className={className} title={title ?? cardTitle} action={action}>
       {notice}
@@ -143,7 +143,7 @@ export function StadiumDetails({
               hasMessage(`stadiumName.${k}`) ? t(`stadiumName.${k}` as MessageKey) : k,
               v,
             ]),
-            ...(linkState ? [[t('stadium.customName'), customName || '—'] as [string, React.ReactNode]] : []),
+            ...(customName !== undefined ? [[t('stadium.customName'), customName || '—'] as [string, React.ReactNode]] : []),
             [t('stadium.capacity'), s.capacity?.toLocaleString() ?? '—'],
             [t('stadium.yearBuilt'), s.year_built || '—'],
             [t('stadium.conditions'), <StadiumConditions key="w" conditions={s.conditions} />],
@@ -160,7 +160,7 @@ export function StadiumDetails({
             [
               t('stadium.homeTeam'),
               s.home_team ? (
-                <Link key="h" to={`/teams/${s.home_team.id}`} className="hover:underline">
+                <Link key="h" to={`/teams/${s.home_team.id}`} state={linkState} className="underline-offset-4 hover:underline focus-visible:underline">
                   {s.home_team.name}
                 </Link>
               ) : (

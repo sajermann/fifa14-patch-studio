@@ -2,7 +2,7 @@ import { FolderOpen, Loader2, Trash2, Undo2, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { api } from '@/api/client'
 import type { StadiumDetail } from '@/api/types'
-import { readPicture, StadiumImage } from '@/components/common/pictures'
+import { readPicture, StadiumImage, ZoomDialog } from '@/components/common/pictures'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
 import { toast } from '@/lib/notify'
@@ -17,8 +17,7 @@ export type PendingPictures = Record<number, PendingPicture>
 
 const MB = 1024 * 1024
 
-/** One menu picture of the stadium, editable like the team's crest: a click or a dropped file replaces it, Remove
- * brings back the stadium's own (the game's, the folder's or the copied stadium's). Saved with the screen's Save. */
+/** A stadium menu picture with zoom. Replace or drop a file to edit it, and use Remove to restore the original. */
 export function StadiumPictureEdit({
   stadium: s,
   variant,
@@ -47,12 +46,11 @@ export function StadiumPictureEdit({
     }
   }
   const imageClass = 'aspect-[23/10] w-full rounded border bg-muted/40 object-cover'
+  const label = t('stadium.picture', { variant })
   return (
     <figure className="space-y-1">
       <div
-        className="cursor-pointer"
-        title={t('stadium.pictureClick')}
-        onClick={() => input.current?.click()}
+        className="grid"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault()
@@ -65,14 +63,18 @@ export function StadiumPictureEdit({
             <Loader2 className="animate-spin" />
           </span>
         ) : pending && pending !== 'remove' ? (
-          <img src={pending.url} alt="" className={imageClass} />
+          <ZoomDialog src={pending.url} alt={label} trigger={<img src={pending.url} alt={label} className={imageClass} />} />
         ) : empty || (pending === 'remove' && !s.template && !s.own_scene) ? (
-          <span className={`${imageClass} flex flex-col items-center justify-center gap-2 border-dashed text-sm text-muted-foreground`}>
+          <button
+            type="button"
+            className={`${imageClass} flex cursor-pointer flex-col items-center justify-center gap-2 border-dashed text-sm text-muted-foreground`}
+            onClick={() => input.current?.click()}
+          >
             <Upload /> {t('image.clickOrDrop')}
-          </span>
+          </button>
         ) : (
           // 'remove' pending: the stadium's own picture is only known after Save, so the saved one stays shown
-          <StadiumImage id={s.id} variant={variant} size={512} version={s.updated_at} className={imageClass} />
+          <StadiumImage id={s.id} variant={variant} size={512} version={s.updated_at} className={imageClass} zoom alt={label} />
         )}
       </div>
       <input
@@ -88,7 +90,7 @@ export function StadiumPictureEdit({
       />
       <figcaption className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">
-          {t('stadium.picture', { variant })}
+          {label}
           {hasOwn && ` · ${t('stadium.pictureOwn')}`}
         </span>
         <span className="flex gap-1">

@@ -1479,7 +1479,7 @@ export const en: Record<MessageKey, string> = {
   'stadium.sceneTemplate': 'No folder of its own: the 3D is the one of {name}.',
   'stadium.scenePending': "The folder's files go in on Save (Discard keeps the current ones).",
   'stadium.sceneFolder': 'Change the 3D folder…',
-  'stadium.picturesHint': 'The pictures the game shows in its menus. Click a picture (or drop another on it) to replace it; the game shows a wide strip (about 3.5 × 1), so what goes beyond it is cut at the top and bottom.',
+  'stadium.picturesHint': 'Click a menu picture to enlarge it. To change it, use Replace or drop another picture onto it. The game shows a wide strip (about 3.5 × 1) and crops the top and bottom.',
   'stadium.pictureClick': 'Click or drop a picture to replace it',
   'stadium.pictureOwn': 'your picture',
   'stadium.picturePending': 'The new picture goes in on Save.',

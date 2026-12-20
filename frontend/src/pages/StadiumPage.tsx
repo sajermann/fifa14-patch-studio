@@ -144,7 +144,7 @@ export function StadiumPage() {
       <div className="flex flex-wrap justify-between gap-x-4 gap-y-3">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           {data.pictures.length ? (
-            <StadiumImage id={data.id} variant={data.pictures[0]} size={256} version={data.updated_at} className="h-24 w-[150px] shrink-0 rounded-lg object-cover" />
+            <StadiumImage id={data.id} variant={data.pictures[0]} size={256} version={data.updated_at} className="h-24 w-[150px] shrink-0 rounded-lg object-cover" zoom alt={data.name} />
           ) : (
             <span className="inline-flex h-24 w-[150px] shrink-0 items-center justify-center rounded-lg bg-muted/40 text-muted-foreground/50">
               <Landmark className="size-6" />
@@ -189,6 +189,7 @@ export function StadiumPage() {
             stadium={data.is_new ? { ...data, pictures: MENU_PICTURES } : data}
             title={t('section.details')}
             grid
+            linkState={from.state}
             action={<StadiumFolderButton scene={scene} setScene={setScene} />}
             notice={
               <>

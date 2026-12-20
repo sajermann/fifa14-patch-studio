@@ -1477,7 +1477,7 @@ export const ptBR = {
   'stadium.sceneTemplate': 'Sem pasta própria: o 3D é o do estádio {name}.',
   'stadium.scenePending': 'Os arquivos da pasta entram ao Salvar (Descartar mantém os de agora).',
   'stadium.sceneFolder': 'Trocar pasta do 3D…',
-  'stadium.picturesHint': 'As imagens que o jogo mostra nos menus. Clique numa imagem (ou arraste outra por cima) para trocar; o jogo mostra uma faixa larga (cerca de 3,5 × 1), então o que passar disso é cortado em cima e embaixo.',
+  'stadium.picturesHint': 'Clique numa imagem de menu para ampliar. Use o botão Trocar ou arraste outra imagem por cima. O jogo mostra uma faixa larga (cerca de 3,5 × 1) e corta o que passar em cima e embaixo.',
   'stadium.pictureClick': 'Clique ou arraste uma imagem para trocar',
   'stadium.pictureOwn': 'imagem sua',
   'stadium.picturePending': 'A imagem nova entra ao Salvar.',
