@@ -915,7 +915,7 @@ export const en: Record<MessageKey, string> = {
   'field.runningcode2': 'Running style (with the ball)',
   'field.finishingcode1': 'Celebration 1',
   'field.finishingcode2': 'Celebration 2',
-  'field.animfreekickstartposcode': 'Free kick: run-up',
+  'field.animfreekickstartposcode': 'Free kick: start position',
   'field.animpenaltieskickstylecode': 'Penalty: kick style',
   'field.animpenaltiesmotionstylecode': 'Penalty: run-up style',
   'field.animpenaltiesstartposcode': 'Penalty: start position',

@@ -86,6 +86,11 @@ def _players():
             # boot (the generic one, the game's colors) and goalkeeper glove (the goalkeepers' 1)
             'shoetypecode': 0, 'shoecolorcode1': 2, 'shoecolorcode2': 5, 'shoedesigncode': 1,
             'gkglovetypecode': GAME_GLOVE if position == 0 else 0,
+            # animation codes: the game's generic ones
+            **{code: 0 for code in ('runningcode1', 'runningcode2', 'finishingcode1', 'finishingcode2',
+                                    'animfreekickstartposcode', 'animpenaltieskickstylecode',
+                                    'animpenaltiesmotionstylecode', 'animpenaltiesstartposcode', 'gkkickstyle',
+                                    'gksavetype', 'faceposercode')},
             **{attr: overall for attr in ('acceleration', 'sprintspeed', 'finishing', 'shortpassing', 'dribbling',
                                           'ballcontrol', 'standingtackle', 'interceptions', 'strength',
                                           'stamina', 'gkdiving', 'gkhandling', 'gkpositioning', 'gkreflexes')}})

@@ -322,6 +322,18 @@ def test_blank_player_out_until_complete_then_neutral(installed, tmp_path):
             assert row[column] == value, column
 
 
+def test_animation_codes_reach_the_built_database(installed, tmp_path):
+    """Every animation code the player screen edits is written to his row of the patch's database."""
+    codes = {spec.name: spec.max for spec in fields.PLAYER if spec.group == 'animations'}
+    assert len(codes) == 11
+    project = Project(str(tmp_path / 'project.sqlite'))
+    project.save('player', fakegame.STAR, fields=codes)
+    summary, tables, _ = _build(installed, tmp_path, project)
+    row = _row(tables, fakegame.STAR)
+    assert {column: row[column] for column in codes} == codes
+    assert not [s for s in summary.get('database', {}).get('skipped', []) if str(fakegame.STAR) in s]
+
+
 def test_birth_dates_the_user_typed_go_earlier_when_the_build_asks(installed, tmp_path):
     """The game counts ages from 2013: the typed dates move back the years asked for, the game's own players keep
     theirs; 29 Feb becomes 28 Feb when the year has none."""

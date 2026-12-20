@@ -20,7 +20,7 @@ import {
   OutOfPatchBadge,
   usePendingHide,
 } from "@/components/common/HideButton";
-import { readPicture } from "@/components/common/pictures";
+import { readPicture, ZoomDialog } from "@/components/common/pictures";
 import {
   equipmentPictureUrl,
   EquipmentThumb,
@@ -315,7 +315,13 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
       <BackButton back={back} />
       <div className="flex flex-wrap justify-between gap-x-4 gap-y-3">
         <div className="flex min-w-0 items-center gap-3">
-          <EquipmentThumb kind={kind} item={data} className="h-10 w-20" />
+          <EquipmentThumb
+            kind={kind}
+            item={data}
+            className="h-10 w-20"
+            pictureUrl={kind === "boot" ? shownUrl : undefined}
+            zoomLabel={kind === "boot" ? title : undefined}
+          />
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <h1 className="min-w-0 text-2xl font-semibold break-words">
@@ -597,22 +603,27 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
           >
             <div className="space-y-3">
               <div
-                className="flex h-40 w-full cursor-pointer items-center justify-center rounded-lg bg-gradient-to-b from-muted to-background"
-                onClick={() => pictureInput.current?.click()}
+                className={`flex h-40 w-full items-center justify-center rounded-lg bg-gradient-to-b from-muted to-background ${kind === "boot" ? "" : "cursor-pointer"}`}
+                onClick={kind === "boot" ? undefined : () => pictureInput.current?.click()}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault();
                   const f = e.dataTransfer.files[0];
                   if (f) void pickPicture(f);
                 }}
-                title={t("image.clickOrDrop")}
+                title={kind === "boot" ? undefined : t("image.clickOrDrop")}
               >
                 {shownUrl ? (
-                  <img
-                    src={shownUrl}
-                    alt=""
-                    className="max-h-full max-w-full object-contain"
-                  />
+                  kind === "boot" ? (
+                    <ZoomDialog
+                      src={shownUrl}
+                      alt={title}
+                      triggerClassName="h-full items-center justify-center"
+                      trigger={<img src={shownUrl} alt="" className="max-h-full max-w-full object-contain" />}
+                    />
+                  ) : (
+                    <img src={shownUrl} alt="" className="max-h-full max-w-full object-contain" />
+                  )
                 ) : (
                   <ImageOff className="size-8 text-muted-foreground" />
                 )}

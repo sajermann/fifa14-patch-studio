@@ -15,6 +15,7 @@ import {
 import { useRef, useState, type ReactNode } from "react";
 import { api } from "@/api/client";
 import type { Equipment, EquipmentKind, PatchLimit } from "@/api/types";
+import { ZoomDialog } from "@/components/common/pictures";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -208,20 +209,26 @@ export function EquipmentThumb({
   item,
   code,
   className,
+  pictureUrl,
+  zoomLabel,
 }: {
   kind: EquipmentKind;
   item?: Pick<Equipment, "code" | "picture" | "version">;
   code?: number;
   className?: string;
+  pictureUrl?: string | null;
+  zoomLabel?: string;
 }) {
   const Icon = KINDS[kind].icon;
   const c = item?.code ?? code;
-  const src =
+  const savedUrl =
     c != null
       ? equipmentPictureUrl(kind, c, item ? (item.picture ?? item.version) : 0)
       : undefined;
+  const src = pictureUrl === undefined ? savedUrl : pictureUrl;
   const [failed, setFailed] = useState<string>();
-  return (
+  const hasPicture = !!src && failed !== src;
+  const thumb = (
     <span
       className={cn(
         "inline-flex shrink-0 items-center justify-center overflow-hidden rounded bg-muted",
@@ -229,7 +236,7 @@ export function EquipmentThumb({
         className,
       )}
     >
-      {src && failed !== src ? (
+      {hasPicture ? (
         <img
           src={src}
           alt=""
@@ -242,6 +249,9 @@ export function EquipmentThumb({
       )}
     </span>
   );
+  return hasPicture && zoomLabel ? (
+    <ZoomDialog src={src} alt={zoomLabel} trigger={thumb} />
+  ) : thumb;
 }
 
 /** One file of the item (the Street Studio's FileField): sent or not, with its Send/Replace button. */
