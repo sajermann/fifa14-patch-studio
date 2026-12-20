@@ -43,6 +43,7 @@ import {
   FilterBar,
   FilterSelect,
   LIST_PAGE,
+  ListPageHeader,
   ScrollTable,
   SearchInput,
   SortHead,
@@ -112,64 +113,64 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
   });
   return (
     <div className={LIST_PAGE}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold">{t(navKey)}</h1>
-          <p className="text-sm text-muted-foreground">{k("description")}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          {data?.limit && <PatchLimitCount limit={data.limit} />}
-          {!IMPORT_ONLY.includes(kind) && (
-            <Button
-              size="sm"
-              disabled={create.isPending}
-              onClick={() => setCreating(true)}
-            >
-              {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />}{" "}
-              {k("new")}
-            </Button>
-          )}
-          <NewItemDialog
-            loading={isLoading}
-            open={creating}
-            onOpenChange={setCreating}
-            title={k("new")}
-            description={t("equipment.newHint")}
-            label={k("name")}
-            maxLength={60}
-            pending={create.isPending}
-            scratchHint={t("equipment.fromScratchHint")}
-            copyLabel={k("copyOf")}
-            copyHint={t("equipment.copyOfHint")}
-            chooseLabel={k("choose")}
-            placeholder={k("search")}
-            groups={(query) => {
-              const all = (data?.items ?? []).filter(
-                (e) => !query || nameOf(e).toLowerCase().includes(query) || String(e.code).includes(query),
-              );
-              const item = (e: Equipment) => ({
-                key: e.code,
-                icon: <EquipmentThumb kind={kind} item={e} />,
-                title: nameOf(e),
-                subtitle: t("equipment.code", { code: e.code }),
-              });
-              return [
-                { label: k("groupNew"), items: all.filter((e) => e.is_new).map(item) },
-                { label: k("groupOriginal"), items: all.filter((e) => !e.is_new).map(item) },
-              ];
-            }}
-            chosen={(code) => {
-              const e = data?.items.find((x) => x.code === code);
-              return (
-                <>
-                  <EquipmentThumb kind={kind} item={e} code={code} className="h-5 w-8" /> {e ? nameOf(e) : `#${code}`}
-                </>
-              );
-            }}
-            onCreate={(n) => create.mutate(n)}
-          />
-        </div>
-      </div>
+      <ListPageHeader
+        title={t(navKey)}
+        description={k("description")}
+        actions={
+          <>
+            {data?.limit && <PatchLimitCount limit={data.limit} />}
+            {!IMPORT_ONLY.includes(kind) && (
+              <Button
+                size="sm"
+                disabled={create.isPending}
+                onClick={() => setCreating(true)}
+              >
+                {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />}{" "}
+                {k("new")}
+              </Button>
+            )}
+          </>
+        }
+      />
+      <NewItemDialog
+        loading={isLoading}
+        open={creating}
+        onOpenChange={setCreating}
+        title={k("new")}
+        description={t("equipment.newHint")}
+        label={k("name")}
+        maxLength={60}
+        pending={create.isPending}
+        scratchHint={t("equipment.fromScratchHint")}
+        copyLabel={k("copyOf")}
+        copyHint={t("equipment.copyOfHint")}
+        chooseLabel={k("choose")}
+        placeholder={k("search")}
+        groups={(query) => {
+          const all = (data?.items ?? []).filter(
+            (e) => !query || nameOf(e).toLowerCase().includes(query) || String(e.code).includes(query),
+          );
+          const item = (e: Equipment) => ({
+            key: e.code,
+            icon: <EquipmentThumb kind={kind} item={e} />,
+            title: nameOf(e),
+            subtitle: t("equipment.code", { code: e.code }),
+          });
+          return [
+            { label: k("groupNew"), items: all.filter((e) => e.is_new).map(item) },
+            { label: k("groupOriginal"), items: all.filter((e) => !e.is_new).map(item) },
+          ];
+        }}
+        chosen={(code) => {
+          const e = data?.items.find((x) => x.code === code);
+          return (
+            <>
+              <EquipmentThumb kind={kind} item={e} code={code} className="h-5 w-8" /> {e ? nameOf(e) : `#${code}`}
+            </>
+          );
+        }}
+        onCreate={(n) => create.mutate(n)}
+      />
       <FilterBar
         active={!!q || origin !== ALL || status !== ALL}
         onClear={() => (setQ(""), setOrigin(ALL), setStatus(ALL))}

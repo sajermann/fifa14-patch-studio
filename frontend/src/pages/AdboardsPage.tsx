@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useI18n } from '@/i18n'
 import { useFrom } from '@/lib/back'
-import { ALL, FilterBar, FilterSelect, LIST_PAGE, Pager, ScrollTable, SearchInput, SortHead, useListState, useLocalPage, useLocalSort } from '@/lib/list'
+import { ALL, FilterBar, FilterSelect, LIST_PAGE, ListPageHeader, Pager, ScrollTable, SearchInput, SortHead, useListState, useLocalPage, useLocalSort } from '@/lib/list'
 import { toast } from '@/lib/notify'
 
 const FILTERS = ['q', 'origin'] as const
@@ -66,47 +66,47 @@ export function AdboardsPage() {
   })
   return (
     <div className={LIST_PAGE}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold">{t('adboards.title')}</h1>
-          <p className="text-sm text-muted-foreground">{t('adboards.subtitle')}</p>
-        </div>
-        <Button size="sm" disabled={create.isPending} onClick={() => setCreating(true)}>
-          {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />} {t('adboards.new')}
-        </Button>
-        <NewItemDialog
-          loading={isLoading}
-          open={creating}
-          onOpenChange={setCreating}
-          title={t('adboards.new')}
-          description={t('adboards.newHint')}
-          label={t('adboards.name')}
-          maxLength={60}
-          pending={create.isPending}
-          scratchHint={t('adboards.fromScratchHint')}
-          copyLabel={t('adboards.copyOf')}
-          copyHint={t('adboards.copyOfHint')}
-          chooseLabel={t('adboards.choose')}
-          placeholder={t('adboards.search')}
-          groups={(query) => {
-            const all = (data?.items ?? []).filter((b) => !query || nameOf(b).toLowerCase().includes(query) || String(b.id).includes(query))
-            const item = (b: Adboard) => ({ key: b.id, icon: <AdboardThumb board={b} width={20} />, title: nameOf(b), subtitle: `ID ${b.id}` })
-            return [
-              { label: t('adboards.groupNew'), items: all.filter((b) => b.is_new).map(item) },
-              { label: t('adboards.groupOriginal'), items: all.filter((b) => !b.is_new).map(item) },
-            ]
-          }}
-          chosen={(id) => {
-            const b = data?.items.find((x) => x.id === id)
-            return (
-              <>
-                <AdboardThumb board={b} width={12} /> {b ? nameOf(b) : `#${id}`}
-              </>
-            )
-          }}
-          onCreate={(n) => create.mutate(n)}
-        />
-      </div>
+      <ListPageHeader
+        title={t('adboards.title')}
+        description={t('adboards.subtitle')}
+        actions={
+          <Button size="sm" disabled={create.isPending} onClick={() => setCreating(true)}>
+            {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />} {t('adboards.new')}
+          </Button>
+        }
+      />
+      <NewItemDialog
+        loading={isLoading}
+        open={creating}
+        onOpenChange={setCreating}
+        title={t('adboards.new')}
+        description={t('adboards.newHint')}
+        label={t('adboards.name')}
+        maxLength={60}
+        pending={create.isPending}
+        scratchHint={t('adboards.fromScratchHint')}
+        copyLabel={t('adboards.copyOf')}
+        copyHint={t('adboards.copyOfHint')}
+        chooseLabel={t('adboards.choose')}
+        placeholder={t('adboards.search')}
+        groups={(query) => {
+          const all = (data?.items ?? []).filter((b) => !query || nameOf(b).toLowerCase().includes(query) || String(b.id).includes(query))
+          const item = (b: Adboard) => ({ key: b.id, icon: <AdboardThumb board={b} width={20} />, title: nameOf(b), subtitle: `ID ${b.id}` })
+          return [
+            { label: t('adboards.groupNew'), items: all.filter((b) => b.is_new).map(item) },
+            { label: t('adboards.groupOriginal'), items: all.filter((b) => !b.is_new).map(item) },
+          ]
+        }}
+        chosen={(id) => {
+          const b = data?.items.find((x) => x.id === id)
+          return (
+            <>
+              <AdboardThumb board={b} width={12} /> {b ? nameOf(b) : `#${id}`}
+            </>
+          )
+        }}
+        onCreate={(n) => create.mutate(n)}
+      />
       <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>
         <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('adboards.search')} />
         <FilterSelect

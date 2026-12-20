@@ -13,7 +13,7 @@ import { CountryFlag } from '@/components/common/pictures'
 import { BulkActions, RowCheckbox, SelectAllCheckbox, SelectAllDialog, useListSelection } from '@/components/common/selection'
 import { hasMessage, useI18n } from '@/i18n'
 import { useFrom } from '@/lib/back'
-import { FilterBar, FilterSelect, LIST_PAGE, Pager, ScrollTable, SearchInput, SortHead, useListState } from '@/lib/list'
+import { FilterBar, FilterSelect, LIST_PAGE, ListPageHeader, Pager, ScrollTable, SearchInput, SortHead, useListState } from '@/lib/list'
 import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { useList, useOptions } from '@/state/queries'
@@ -57,15 +57,15 @@ export function CountriesPage() {
   const sortState = { sort: list.sort, dir: list.dir, update: list.update, current: data?.sort ?? '', currentDir: data?.dir ?? '' }
   return (
     <div className={LIST_PAGE}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold">{t('countries.title')}</h1>
-          <p className="text-sm text-muted-foreground">{t('countries.subtitle')}</p>
-        </div>
-        <Button size="sm" onClick={() => setCreating(true)}>
-          <Plus /> {t('countries.new')}
-        </Button>
-      </div>
+      <ListPageHeader
+        title={t('countries.title')}
+        description={t('countries.subtitle')}
+        actions={
+          <Button size="sm" onClick={() => setCreating(true)}>
+            <Plus /> {t('countries.new')}
+          </Button>
+        }
+      />
       <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>
         <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('countries.search')} />
         <FilterSelect

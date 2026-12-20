@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils'
 import { ColorDot, Crest } from '@/components/common/pictures'
 import { BulkActions, RowCheckbox, SelectAllCheckbox, SelectAllDialog, useListSelection } from '@/components/common/selection'
 import { useI18n } from '@/i18n'
-import { FilterBar, FilterSelect, LIST_PAGE, Pager, ScrollTable, SearchInput, SortHead, useListState } from '@/lib/list'
+import { FilterBar, FilterSelect, LIST_PAGE, ListPageHeader, Pager, ScrollTable, SearchInput, SortHead, useListState } from '@/lib/list'
 import { useList, useOptions } from '@/state/queries'
 
 const FILTERS = ['q', 'league', 'edited'] as const
@@ -59,15 +59,15 @@ export function TeamsPage() {
   }
   return (
     <div className={LIST_PAGE}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold">{t('teams.title')}</h1>
-          <p className="text-sm text-muted-foreground">{t('teams.subtitle')}</p>
-        </div>
-        <Button size="sm" onClick={() => setCreating(true)}>
-          <Plus /> {t('team.new')}
-        </Button>
-      </div>
+      <ListPageHeader
+        title={t('teams.title')}
+        description={t('teams.subtitle')}
+        actions={
+          <Button size="sm" onClick={() => setCreating(true)}>
+            <Plus /> {t('team.new')}
+          </Button>
+        }
+      />
       <NewTeamDialog open={creating} onOpenChange={setCreating} pending={create.isPending} onCreate={(n) => create.mutate(n)} />
       <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>
         <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('teams.search')} />

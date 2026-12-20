@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useI18n } from '@/i18n'
 import { useFrom } from '@/lib/back'
-import { ALL, FilterBar, FilterSelect, LIST_PAGE, ScrollTable, SearchInput, SortHead, useLocalSort } from '@/lib/list'
+import { ALL, FilterBar, FilterSelect, LIST_PAGE, ListPageHeader, ScrollTable, SearchInput, SortHead, useLocalSort } from '@/lib/list'
 import { toast } from '@/lib/notify'
 import { useOptions, useToken } from '@/state/queries'
 
@@ -66,41 +66,41 @@ export function FormationsPage() {
   })
   return (
     <div className={LIST_PAGE}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold">{t('formations.title')}</h1>
-          <p className="text-sm text-muted-foreground">{t('formations.subtitle', { max: data?.max ?? 899 })}</p>
-        </div>
-        <Button size="sm" disabled={create.isPending} onClick={() => setCreating(true)}>
-          {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />} {t('formations.new')}
-        </Button>
-        <NewItemDialog
-          loading={isLoading}
-          copyOnly
-          open={creating}
-          onOpenChange={setCreating}
-          title={t('formations.new')}
-          description={t('formations.newHint')}
-          label={t('formations.name')}
-          maxLength={24}
-          pending={create.isPending}
-          scratchHint=""
-          copyLabel={t('formations.copyOf')}
-          copyHint={t('formations.copyOfHint')}
-          chooseLabel={t('formations.choose')}
-          placeholder={t('formations.search')}
-          groups={(query) => {
-            const all = (data?.items ?? []).filter((f) => !query || f.name.toLowerCase().includes(query) || String(f.id).includes(query))
-            const item = (f: Formation) => ({ key: f.id, icon: <LayoutGrid className="size-5 text-muted-foreground" />, title: f.name, subtitle: text(f.positions) })
-            return [
-              { label: t('formations.groupNew'), items: all.filter((f) => f.is_new).map(item) },
-              { label: t('formations.groupOriginal'), items: all.filter((f) => !f.is_new).map(item) },
-            ]
-          }}
-          chosen={(id) => data?.items.find((x) => x.id === id)?.name ?? `#${id}`}
-          onCreate={(n) => create.mutate(n)}
-        />
-      </div>
+      <ListPageHeader
+        title={t('formations.title')}
+        description={t('formations.subtitle', { max: data?.max ?? 899 })}
+        actions={
+          <Button size="sm" disabled={create.isPending} onClick={() => setCreating(true)}>
+            {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />} {t('formations.new')}
+          </Button>
+        }
+      />
+      <NewItemDialog
+        loading={isLoading}
+        copyOnly
+        open={creating}
+        onOpenChange={setCreating}
+        title={t('formations.new')}
+        description={t('formations.newHint')}
+        label={t('formations.name')}
+        maxLength={24}
+        pending={create.isPending}
+        scratchHint=""
+        copyLabel={t('formations.copyOf')}
+        copyHint={t('formations.copyOfHint')}
+        chooseLabel={t('formations.choose')}
+        placeholder={t('formations.search')}
+        groups={(query) => {
+          const all = (data?.items ?? []).filter((f) => !query || f.name.toLowerCase().includes(query) || String(f.id).includes(query))
+          const item = (f: Formation) => ({ key: f.id, icon: <LayoutGrid className="size-5 text-muted-foreground" />, title: f.name, subtitle: text(f.positions) })
+          return [
+            { label: t('formations.groupNew'), items: all.filter((f) => f.is_new).map(item) },
+            { label: t('formations.groupOriginal'), items: all.filter((f) => !f.is_new).map(item) },
+          ]
+        }}
+        chosen={(id) => data?.items.find((x) => x.id === id)?.name ?? `#${id}`}
+        onCreate={(n) => create.mutate(n)}
+      />
       <FilterBar active={!!q || origin !== ALL} onClear={() => (setQ(''), setOrigin(ALL))} loading={isFetching}>
         <SearchInput value={q} onChange={setQ} placeholder={t('formations.search')} />
         <FilterSelect

@@ -50,6 +50,7 @@ import {
   FilterBar,
   FilterSelect,
   LIST_PAGE,
+  ListPageHeader,
   ScrollTable,
   SearchInput,
   SortHead,
@@ -143,89 +144,89 @@ export function FontListPage() {
   });
   return (
     <div className={LIST_PAGE}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold">{t("nav.fonts")}</h1>
-          <p className="text-sm text-muted-foreground">{k("description")}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          {numbers.data?.limit && (
-            <PatchLimitCount limit={numbers.data.limit} />
-          )}
-          {names.data?.limit && <PatchLimitCount limit={names.data.limit} />}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="sm" disabled={create.isPending || isLoading}>
-                {create.isPending ? (
-                  <Loader2 className="animate-spin" />
-                ) : (
-                  <Plus />
-                )}{" "}
-                {k("new")} <ChevronDown />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-auto">
-              {FONT_KINDS.map((f) => {
-                const Icon = KINDS[f].icon;
-                return (
-                  <DropdownMenuItem
-                    key={f}
-                    onSelect={() => {
-                      setKind(f);
-                      setCreating(true);
-                    }}
-                  >
-                    <Icon /> {t(`${KINDS[f].t}.new` as MessageKey)}
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <NewItemDialog
-            loading={isLoading}
-            open={creating}
-            onOpenChange={setCreating}
-            key={kind}
-            title={kindText("new")}
-            description={t("equipment.newHint")}
-            label={kindText("name")}
-            maxLength={60}
-            pending={create.isPending}
-            scratchHint={t("equipment.fromScratchHint")}
-            copyLabel={kindText("copyOf")}
-            copyHint={t("equipment.copyOfHint")}
-            chooseLabel={kindText("choose")}
-            placeholder={kindText("search")}
-            groups={(query) => {
-              const found = ofKind.filter(
-                (e) =>
-                  !query ||
-                  nameOf(e).toLowerCase().includes(query) ||
-                  String(e.code).includes(query),
-              );
-              const item = (e: Equipment) => ({
-                key: e.code,
-                icon: <EquipmentThumb kind={kind} item={e} />,
-                title: nameOf(e),
-                subtitle: t("equipment.code", { code: e.code }),
-              });
-              return [
-                { label: kindText("groupNew"), items: found.filter((e) => e.is_new).map(item) },
-                { label: kindText("groupOriginal"), items: found.filter((e) => !e.is_new).map(item) },
-              ];
-            }}
-            chosen={(code) => {
-              const e = ofKind.find((x) => x.code === code);
-              return (
-                <>
-                  <EquipmentThumb kind={kind} item={e} code={code} className="h-5 w-8" /> {e ? nameOf(e) : `#${code}`}
-                </>
-              );
-            }}
-            onCreate={(n) => create.mutate(n)}
-          />
-        </div>
-      </div>
+      <ListPageHeader
+        title={t("nav.fonts")}
+        description={k("description")}
+        actions={
+          <>
+            {numbers.data?.limit && (
+              <PatchLimitCount limit={numbers.data.limit} />
+            )}
+            {names.data?.limit && <PatchLimitCount limit={names.data.limit} />}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" disabled={create.isPending || isLoading}>
+                  {create.isPending ? (
+                    <Loader2 className="animate-spin" />
+                  ) : (
+                    <Plus />
+                  )}{" "}
+                  {k("new")} <ChevronDown />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-auto">
+                {FONT_KINDS.map((f) => {
+                  const Icon = KINDS[f].icon;
+                  return (
+                    <DropdownMenuItem
+                      key={f}
+                      onSelect={() => {
+                        setKind(f);
+                        setCreating(true);
+                      }}
+                    >
+                      <Icon /> {t(`${KINDS[f].t}.new` as MessageKey)}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        }
+      />
+      <NewItemDialog
+        loading={isLoading}
+        open={creating}
+        onOpenChange={setCreating}
+        key={kind}
+        title={kindText("new")}
+        description={t("equipment.newHint")}
+        label={kindText("name")}
+        maxLength={60}
+        pending={create.isPending}
+        scratchHint={t("equipment.fromScratchHint")}
+        copyLabel={kindText("copyOf")}
+        copyHint={t("equipment.copyOfHint")}
+        chooseLabel={kindText("choose")}
+        placeholder={kindText("search")}
+        groups={(query) => {
+          const found = ofKind.filter(
+            (e) =>
+              !query ||
+              nameOf(e).toLowerCase().includes(query) ||
+              String(e.code).includes(query),
+          );
+          const item = (e: Equipment) => ({
+            key: e.code,
+            icon: <EquipmentThumb kind={kind} item={e} />,
+            title: nameOf(e),
+            subtitle: t("equipment.code", { code: e.code }),
+          });
+          return [
+            { label: kindText("groupNew"), items: found.filter((e) => e.is_new).map(item) },
+            { label: kindText("groupOriginal"), items: found.filter((e) => !e.is_new).map(item) },
+          ];
+        }}
+        chosen={(code) => {
+          const e = ofKind.find((x) => x.code === code);
+          return (
+            <>
+              <EquipmentThumb kind={kind} item={e} code={code} className="h-5 w-8" /> {e ? nameOf(e) : `#${code}`}
+            </>
+          );
+        }}
+        onCreate={(n) => create.mutate(n)}
+      />
       <FilterBar
         active={
           !!q || type !== ALL || origin !== ALL || status !== ALL

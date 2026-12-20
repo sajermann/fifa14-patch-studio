@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { hasMessage, useI18n, type MessageKey } from '@/i18n'
 import { useFrom } from '@/lib/back'
-import { FilterBar, FilterSelect, LIST_PAGE, ScrollTable, SearchInput, SortHead, useListState, useLocalSort } from '@/lib/list'
+import { FilterBar, FilterSelect, LIST_PAGE, ListPageHeader, ScrollTable, SearchInput, SortHead, useListState, useLocalSort } from '@/lib/list'
 import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 
@@ -88,25 +88,26 @@ export function TournamentsPage() {
   const over = !!data && data.competitions > data.max_competitions
   return (
     <div className={LIST_PAGE}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold">{t('tournaments.title')}</h1>
-          <p className="text-sm text-muted-foreground">{t('tournaments.subtitle')}</p>
-          {data && (
-            <p className={cn('text-sm tabular-nums', over ? 'text-destructive' : 'text-muted-foreground')}>
-              {t('tournaments.count', { count: data.competitions, max: data.max_competitions, year: data.settings.year })}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" disabled={!data} onClick={() => setSettings(true)}>
-            <SlidersHorizontal /> {t('tournaments.settings')}
-          </Button>
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus /> {t('tournament.new')}
-          </Button>
-        </div>
-      </div>
+      <ListPageHeader
+        title={t('tournaments.title')}
+        description={t('tournaments.subtitle')}
+        actions={
+          <>
+            <Button variant="outline" size="sm" disabled={!data} onClick={() => setSettings(true)}>
+              <SlidersHorizontal /> {t('tournaments.settings')}
+            </Button>
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <Plus /> {t('tournament.new')}
+            </Button>
+          </>
+        }
+      >
+        {data && (
+          <p className={cn('text-sm tabular-nums', over ? 'text-destructive' : 'text-muted-foreground')}>
+            {t('tournaments.count', { count: data.competitions, max: data.max_competitions, year: data.settings.year })}
+          </p>
+        )}
+      </ListPageHeader>
       <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>
         <SearchInput value={q} onChange={(v) => list.update({ q: v })} placeholder={t('tournaments.search')} />
         <FilterSelect

@@ -193,6 +193,31 @@ export function Pager({ page, pages, total, size, onPage }: { page: number; page
 
 export const LIST_PAGE = 'flex h-full min-h-[24rem] flex-col gap-4'
 
+export function ListPageHeader({
+  title,
+  description,
+  actions,
+  children,
+}: {
+  title: string
+  description: string
+  actions: ReactNode
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="min-w-0 grow basis-64 wrap-break-word">
+        <h1 className="text-2xl font-semibold">{title}</h1>
+        <p className="text-sm text-muted-foreground">{description}</p>
+        {children}
+      </div>
+      <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-3 empty:hidden">
+        {actions}
+      </div>
+    </div>
+  )
+}
+
 /** Table that fills the rest of the page and scrolls inside (the header sticks). */
 /** Where a row goes whatever the sort (as the server's lists): the created ones (`is_new`), then the game's the
  * project edited (`edited`, "was original"), then the untouched ones. */

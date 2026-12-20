@@ -16,7 +16,7 @@ import { HideButton, OutOfPatchBadge, useHide } from '@/components/common/HideBu
 import { BulkActions, RowCheckbox, SelectAllCheckbox, SelectAllDialog, useListSelection } from '@/components/common/selection'
 import { NewStadiumDialog, type NewStadium } from '@/components/stadium/NewStadiumDialog'
 import { useI18n } from '@/i18n'
-import { FilterBar, FilterSelect, LIST_PAGE, Pager, ScrollTable, SearchInput, SortHead, useListState } from '@/lib/list'
+import { FilterBar, FilterSelect, LIST_PAGE, ListPageHeader, Pager, ScrollTable, SearchInput, SortHead, useListState } from '@/lib/list'
 import { useList, useOptions } from '@/state/queries'
 
 const FILTERS = ['q', 'country', 'home', 'origin'] as const
@@ -54,15 +54,15 @@ export function StadiumsPage() {
   }
   return (
     <div className={LIST_PAGE}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold">{t('stadiums.title')}</h1>
-          <p className="text-sm text-muted-foreground">{t('stadiums.subtitle')}</p>
-        </div>
-        <Button size="sm" onClick={() => setCreating(true)}>
-          <Plus /> {t('stadium.new')}
-        </Button>
-      </div>
+      <ListPageHeader
+        title={t('stadiums.title')}
+        description={t('stadiums.subtitle')}
+        actions={
+          <Button size="sm" onClick={() => setCreating(true)}>
+            <Plus /> {t('stadium.new')}
+          </Button>
+        }
+      />
       <NewStadiumDialog open={creating} onOpenChange={setCreating} pending={create.isPending} onCreate={(s) => create.mutate(s)} />
       <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>
         <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('stadiums.search')} />
