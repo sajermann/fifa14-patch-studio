@@ -654,3 +654,49 @@ def test_a_formation_picked_on_its_own_comes_in_as_a_formation_of_the_project(tm
     share.apply(dst2, bundle, ids, {k for k, v in ids.items() if v['default'] and not k.startswith('formation:')},
                 FakeDest(dst2))
     assert list(dst2.formations().values()) == [{'name': 'WM', 'base': 24, 'columns': wm_rec['fields']['columns']}]
+
+
+def test_looks_picked_on_their_own_come_in_as_items_of_their_screens(tmp_path):
+    """The extractor's eyes, hair, beards and fonts picked on their own: each one an item of the screen Eyes, Hair,
+    Beards or Fonts with its files, under its own code when the project has it free; one without its needed files
+    is left out."""
+    path = _package(tmp_path)
+
+    def change(manifest, files):
+        manifest['eyes'] = [{'source_id': 40, 'name': None,
+                             'files': {'data/sceneassets/heads/eyes_40_1_textures.rx3': 'game/e40'}}]
+        manifest['hair'] = [{'source_id': 401, 'files': {'data/sceneassets/hair/hair_401_1_0.rx3': 'game/h401',
+                                                          'data/sceneassets/hair/hair_401_1_textures.rx3': 'game/t401',
+                                                          'data/sceneassets/hairlod/hairlod_401_1_0.rx3': 'game/l401'}},
+                            {'source_id': 402, 'files': {'data/sceneassets/hair/hair_402_1_0.rx3': 'game/h401'}}]
+        manifest['beards'] = [{'source_id': 41, 'files': {
+            'data/sceneassets/faces/face_0_1_0_0_0_0_41_0_4_textures.rx3': 'game/b41a',
+            'data/sceneassets/faces/face_0_1_0_2_0_3_41_1_8_textures.rx3': 'game/b41b'}}]
+        manifest['number_fonts'] = [{'source_id': 90, 'files': {
+            'data/sceneassets/kitnumbers/kitnumbers_90_1.rx3': 'game/n90a',
+            'data/sceneassets/kitnumbers/kitnumbers_90_7.rx3': 'game/n90b'}}]
+        manifest['name_fonts'] = [{'source_id': 91, 'name': 'Club Sans',
+                                   'files': {'data/sceneassets/jerseyfonts/font_91.ttf': 'game/f91'}}]
+        files.update({'game/e40': b'E40', 'game/h401': b'H401', 'game/t401': b'T401', 'game/l401': b'L401',
+                      'game/b41a': b'B41A', 'game/b41b': b'B41B', 'game/n90a': b'N1', 'game/n90b': b'N7',
+                      'game/f91': b'F91'})
+    _rewrite(path, change)
+    bundle = share.read(path)
+    records = bundle.by_key()
+    assert 'hair:402' not in records and 'hair 402: files missing' in bundle.warnings  # no texture
+    tree = share.children(bundle)
+    roots = share.roots(bundle, tree)
+    assert {'eyes:40', 'hair:401', 'beard:41', 'numberfont:90', 'namefont:91'} <= set(roots)
+    dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
+    dest = FakeDest(dst)
+    ids = share.plan(bundle, dest)
+    chosen = {k for k, v in ids.items() if v['default']}
+    share.apply(dst, bundle, ids, chosen, dest)
+    eyes, hair, beard = ids['eyes:40']['id'], ids['hair:401']['id'], ids['beard:41']['id']
+    number, name = ids['numberfont:90']['id'], ids['namefont:91']['id']
+    assert dst.equipment_files('eyes', eyes) == {'texture': b'E40'}
+    assert dst.equipment_files('hair', hair) == {'mesh': b'H401', 'texture': b'T401', 'lod': b'L401'}
+    assert dst.equipment_files('beard', beard) == {'0_0_0_0_4': b'B41A', '2_0_3_1_8': b'B41B'}
+    assert dst.equipment_files('numberfont', number) == {'1': b'N1', '7': b'N7'}
+    assert dst.equipment_files('namefont', name) == {'font': b'F91'}
+    assert dst.fields('namefont', name)['name'] == 'Club Sans' and dst.fields('eyes', eyes)['name'] == '40'

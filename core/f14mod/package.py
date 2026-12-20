@@ -37,6 +37,18 @@ MAX_MANIFEST = 512 * 1024 * 1024
 KIT_TYPES = (0, 1, 2, 3, 4, 5, 7, 8)
 PLAYER_NAME_KEYS = {'first': 'first', 'last': 'last', 'common': 'common', 'jersey': 'jersey_name'}
 EQUIPMENT_LISTS = {'boots': 'boot', 'gloves': 'glove', 'balls': 'ball'}
+# the generic eyes, hair and beards and kit fonts the user picked on their own in the extractor: {list: kind}; they
+# come in as items of the screens Eyes, Hair, Beards and Fonts (project.GENERIC_ITEMS, fontitems), like a Studio zip's
+LOOK_LISTS = {'eyes': 'eyes', 'hair': 'hair', 'beards': 'beard', 'number_fonts': 'numberfont', 'name_fonts': 'namefont'}
+# the item's file name of each game file of a look (group 1, when there is one: the name is that)
+LOOK_FILE_NAMES = {
+    'eyes': (('texture', re.compile(r'/eyes_\d+_1_textures\.rx3$')),),
+    'hair': (('mesh', re.compile(r'/hair_\d+_1_0\.rx3$')), ('texture', re.compile(r'/hair_\d+_1_textures\.rx3$')),
+             ('lod', re.compile(r'/hairlod_\d+_1_0\.rx3$'))),
+    'beard': ((None, re.compile(r'/face_0_1_0_(\d+_\d+_\d+)_\d+_(\d+_\d+)_textures\.rx3$')),),
+    'numberfont': ((None, re.compile(r'/kitnumbers_\d+_(\d+)\.rx3$')),),
+    'namefont': (('font', re.compile(r'/font_\d+\.ttf$')),),
+}
 EQUIPMENT_FILE_NAMES = {
     'boot': (('mesh', re.compile(r'/shoe_\d+\.rx3$')), ('texture', re.compile(r'/shoe_\d+_0_textures\.rx3$')),
              ('texture', re.compile(r'/shoe_\d+_\d+_textures\.rx3$'))),
@@ -518,6 +530,35 @@ class _Converter:
         self.record(kind, e['source_id'], values=values, pictures={'thumbnail': self.image(e.get('picture'))},
                     tables={'equipment_files': [{'name': k, 'data': v} for k, v in files.items()]})
 
+    def look(self, kind: str, e: dict) -> None:
+        """A generic eyes, hair or beard or a kit font picked on its own: an item of that kind with its files (beard:
+        one per skin, named fifa14.BEARD_KEYS; number font: one per color code '0'-'19'). One without its needed
+        files is left out with a warning."""
+        files = {}
+        for game_path, zip_name in (e.get('files') or {}).items():
+            if not isinstance(game_path, str) or not self.file(zip_name):
+                continue
+            for name, pattern in LOOK_FILE_NAMES[kind]:
+                if m := pattern.search(game_path.lower()):
+                    name = name or '_'.join(m.groups())
+                    if kind == 'beard' and name not in fifa14.BEARD_KEYS:
+                        break
+                    if kind == 'numberfont' and not 0 <= int(name) <= 19:
+                        break
+                    files.setdefault(name, zip_name)
+                    break
+        needs = {'eyes': ('texture',), 'hair': ('mesh', 'texture'), 'namefont': ('font',)}.get(kind, ())
+        if not files or not all(k in files for k in needs):
+            self.warnings.append(f"{kind} {e['source_id']}: files missing")
+            return
+        name = e['name'].strip()[:60] if isinstance(e.get('name'), str) and e['name'].strip() else str(e['source_id'])
+        values = {'name': name}
+        credits = (self.m.get('credits') or {}).get('text')
+        if isinstance(credits, str) and credits.strip():
+            values['credits'] = credits.strip()[:200]
+        self.record(kind, e['source_id'], values=values,
+                    tables={'equipment_files': [{'name': k, 'data': v} for k, v in sorted(files.items())]})
+
     def convert(self) -> list[dict]:
         for n in _list(self.m, 'nations'):
             self.country(n)
@@ -537,6 +578,9 @@ class _Converter:
                 self.equipment(kind, e)
         for f in _list(self.m, 'formations'):  # missing in older packages
             self.formation_item(f)
+        for key, kind in LOOK_LISTS.items():  # missing in older packages
+            for e in _list(self.m, key):
+                self.look(kind, e)
         return self.records
 
 

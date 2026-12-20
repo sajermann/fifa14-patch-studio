@@ -5,9 +5,11 @@ from f14mod import share
 from f14mod.project import Project
 
 GAME = {'team': {241, 383}, 'player': {100, 101}, 'league': {13}, 'country': {54, 211}, 'stadium': {1},
-        'adboard': {5}, 'boot': {10}, 'glove': {3}, 'ball': {2}, 'formation': set(range(1, 34))}
+        'adboard': {5}, 'boot': {10}, 'glove': {3}, 'ball': {2}, 'formation': set(range(1, 34)),
+        'eyes': {1, 2}, 'hair': {1, 2}, 'beard': set(range(8)), 'numberfont': {1}, 'namefont': {1}}
 FIRST = {'team': 131001, 'player': 300001, 'league': 400, 'country': 220, 'stadium': 266, 'adboard': 1001,
-         'boot': 100, 'glove': 50, 'ball': 100, 'formation': 101}
+         'boot': 100, 'glove': 50, 'ball': 100, 'formation': 101, 'eyes': 8, 'hair': 300, 'beard': 8,
+         'numberfont': 2, 'namefont': 2}
 
 
 class FakeDest:
