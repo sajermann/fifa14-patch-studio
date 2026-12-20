@@ -259,7 +259,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
   const fields = entity.form.fields as Record<string, unknown>;
   const name = text(fields, "name");
   const title = name.trim() || nameOf(data);
-  const zoomPicture = kind === "boot" || kind === "glove";
+  const zoomPicture = kind === "boot" || kind === "glove" || kind === "ball";
   const has = (file: string) =>
     !pending.remove.includes(file) && data.files.includes(file);
   const pickFile = (file: ItemFile) => async (f: File) => {
