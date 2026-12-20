@@ -134,14 +134,26 @@ export function PlayersPage() {
                   {p.hidden && <OutOfPatchBadge />}
                 </span>
               </TableCell>
-              <TableCell className="text-right">{p.team ?? '—'}</TableCell>
+              <TableCell className="text-right">
+                {p.team_id != null && p.team ? (
+                  <Link to={`/teams/${p.team_id}`} state={from.state} className="underline-offset-4 hover:underline focus-visible:underline">
+                    {p.team}
+                  </Link>
+                ) : (p.team ?? '—')}
+              </TableCell>
               <TableCell className="text-center">
                 <OverallBadge value={p.overall} />
               </TableCell>
               <TableCell className="text-center">{p.position_name ?? '—'}</TableCell>
               <TableCell className="text-center tabular-nums">{p.birthdate ?? '—'}</TableCell>
               <TableCell className="text-center text-muted-foreground tabular-nums">{p.id}</TableCell>
-              <TableCell>{p.nationality_name ?? '—'}</TableCell>
+              <TableCell>
+                {p.nationality != null && p.nationality_name ? (
+                  <Link to={`/countries/${p.nationality}`} state={from.state} className="underline-offset-4 hover:underline focus-visible:underline">
+                    {p.nationality_name}
+                  </Link>
+                ) : (p.nationality_name ?? '—')}
+              </TableCell>
               <DateCells entry={p} />
               <TableCell>
                 {p.is_new && (

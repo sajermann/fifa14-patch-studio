@@ -77,8 +77,18 @@ export function CrowdPicture({ id, slot, size = 256, className, version, colors,
   return <GameImage url={`/api/image/crowd/${id}/${slot}?${params}`} alt={alt} className={className} zoom={zoom} triggerClassName="size-full" fallback={<ImageOff className="size-1/3" />} />
 }
 
-export function Photo({ id, size = 64, className, available }: { id: number; size?: number; className?: string; available?: boolean }) {
-  return <GameImage url={`/api/image/photo/${id}?size=${size}`} alt="" className={className} available={available} fallback={<User className="size-1/2" />} />
+export function Photo({ id, size = 64, className, available, version, zoom, alt = '', triggerClassName }: { id: number; size?: number; className?: string; available?: boolean; version?: number | null; zoom?: boolean; alt?: string; triggerClassName?: string }) {
+  return (
+    <GameImage
+      url={`/api/image/photo/${id}?size=${size}${version != null ? `&own=${version}` : ''}`}
+      alt={alt}
+      className={className}
+      available={available}
+      zoom={zoom}
+      triggerClassName={triggerClassName}
+      fallback={<User className="size-1/2" />}
+    />
+  )
 }
 
 /** One of a league's pictures (`slot`: the logo by default; f14mod.leaguepictures), as it goes to the game (`version` =

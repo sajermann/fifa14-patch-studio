@@ -21,12 +21,11 @@ import { OriginalBadge, OverallBadge, RawTable, Section } from '@/components/com
 import { computeOverall } from '@/lib/overall'
 import { EditActions, FieldsEditor, useEntityForm, useFieldLabel } from '@/components/common/edit'
 import { HideButton, OutOfPatchBadge, usePendingHide } from '@/components/common/HideButton'
-import { Photo } from '@/components/common/pictures'
 import { EntityIssues, Stepper } from '@/components/common/form'
 import { EquipmentChoice } from '@/components/equipment/EquipmentChoice'
 import { PlayerAccessories } from '@/components/player/PlayerAccessories'
 import { PlayerLook } from '@/components/player/PlayerLook'
-import { PlayerPhoto, type PendingPhoto } from '@/components/player/PlayerPhoto'
+import { PlayerPhoto, PlayerPhotoPreview, type PendingPhoto } from '@/components/player/PlayerPhoto'
 import { PlayerTeams, sameTeams, savedTeams } from '@/components/player/PlayerTeams'
 import { PlayerTraits } from '@/components/player/PlayerTraits'
 import { LoadingBlock } from '@/components/layout/LoadingBlock'
@@ -163,11 +162,7 @@ export function PlayerPage() {
       <BackButton back={back} />
       <div className="flex flex-wrap justify-between gap-x-4 gap-y-3">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
-          {photoUrl ? (
-            <img src={photoUrl} alt="" className="size-24 shrink-0 rounded-lg bg-muted/40 object-contain" />
-          ) : (
-            <Photo id={data.id} size={256} available={data.has_photo} className="size-24 shrink-0 rounded-lg bg-muted/40" />
-          )}
+          <PlayerPhotoPreview player={data} pending={pendingPhoto} className="size-24 shrink-0 rounded-lg bg-muted/40" />
           {/* the name with its details and badges on one line, the dates under it */}
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
