@@ -1686,7 +1686,6 @@ export const ptBR = {
   'adboards.gameUses': 'usada pelo jogo em {where} competição(ões)',
   'adboards.originProject': 'Suas placas',
   'adboards.originEdited': 'Do jogo editadas',
-  'adboards.colGame': 'Onde o jogo usa',
   'adboards.copy': 'Duplicar',
   'adboards.copyHint': 'Cria uma placa sua com a mesma imagem, para editar sem mexer nesta.',
   'adboards.copyName': 'Cópia de {name}',

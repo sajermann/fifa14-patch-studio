@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '@/api/client'
 import type { Adboard } from '@/api/types'
-import { AdboardThumb, useAdboardName, useAdboards, useCompetitionsText } from '@/components/adboard/AdboardChoice'
+import { AdboardThumb, useAdboardName, useAdboards } from '@/components/adboard/AdboardChoice'
 import { DateCells, DateHeads } from '@/components/common/dates'
 import { OriginalBadge } from '@/components/common/detail'
 import { EntityIssues } from '@/components/common/form'
@@ -15,8 +15,10 @@ import { Button } from '@/components/ui/button'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useI18n } from '@/i18n'
 import { useFrom } from '@/lib/back'
-import { ALL, FilterBar, FilterSelect, LIST_PAGE, ScrollTable, SearchInput, SortHead, useLocalSort } from '@/lib/list'
+import { ALL, FilterBar, FilterSelect, LIST_PAGE, Pager, ScrollTable, SearchInput, SortHead, useListState, useLocalPage, useLocalSort } from '@/lib/list'
 import { toast } from '@/lib/notify'
+
+const FILTERS = ['q', 'origin'] as const
 
 /** The advertising boards (as the Street Studio's balls and gloves): the user's, then the game's (original or
  * edited), each with its picture; linked on the team and league screens. */
@@ -26,11 +28,10 @@ export function AdboardsPage() {
   const navigate = useNavigate()
   const from = useFrom({ key: 'nav.adboards' })
   const nameOf = useAdboardName()
-  const where = useCompetitionsText()
   const { data, isLoading, isFetching } = useAdboards()
-  const [q, setQ] = useState('')
-  const [origin, setOrigin] = useState(ALL)
-  const query = q.trim().toLowerCase()
+  const list = useListState(FILTERS)
+  const origin = list.values.origin || ALL
+  const query = list.values.q.trim().toLowerCase()
   const filtered = (data?.items ?? []).filter(
     (b) =>
       (nameOf(b).toLowerCase().includes(query) || String(b.id).includes(query)) &&
@@ -38,16 +39,16 @@ export function AdboardsPage() {
   )
   const sorted = useLocalSort(filtered, {
     name: (b) => nameOf(b),
-    game: (b) => (b.is_new ? '' : where(b)),
     teams: (b) => b.teams.length,
     leagues: (b) => b.leagues.length,
     created_at: (b) => b.created_at,
     updated_at: (b) => b.updated_at,
-  })
-  const boards = sorted.rows
-  // the user's boards can be deleted, the game's edited ones restored, in bulk
-  const pickable = boards.filter((b) => b.is_new || b.edited).map((b) => b.id)
-  const selection = useListSelection(pickable, pickable)
+  }, list)
+  const paged = useLocalPage(sorted.rows, list)
+  const boards = paged.rows
+  // the user's boards can be deleted, the game's edited ones restored, in bulk (every page)
+  const own = (rows: Adboard[]) => rows.filter((b) => b.is_new || b.edited).map((b) => b.id)
+  const selection = useListSelection(own(boards), own(sorted.rows))
   const [creating, setCreating] = useState(false)
   const create = useMutation({
     mutationFn: (n: { name: string; copyOf: number | null }) => api.createAdboard({ name: n.name, copy_of: n.copyOf ?? undefined }),
@@ -106,11 +107,11 @@ export function AdboardsPage() {
           onCreate={(n) => create.mutate(n)}
         />
       </div>
-      <FilterBar active={!!q || origin !== ALL} onClear={() => (setQ(''), setOrigin(ALL))} loading={isFetching}>
-        <SearchInput value={q} onChange={setQ} placeholder={t('adboards.search')} />
+      <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>
+        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('adboards.search')} />
         <FilterSelect
-          value={origin}
-          onChange={setOrigin}
+          value={list.values.origin}
+          onChange={(v) => list.update({ origin: v })}
           allLabel={t('list.originAll')}
           options={[
             { value: 'project', label: t('adboards.originProject') },
@@ -128,7 +129,6 @@ export function AdboardsPage() {
             </TableHead>
             <TableHead className="w-12" />
             <SortHead field="name" label={t('col.name')} state={sorted.state} className="w-full" />
-            <SortHead field="game" label={t('adboards.colGame')} state={sorted.state} className="text-right" />
             <SortHead field="teams" label={t('adboards.colTeams')} state={sorted.state} className="text-center" />
             <SortHead field="leagues" label={t('adboards.colLeagues')} state={sorted.state} className="text-center" />
             <DateHeads sort={sorted.state} />
@@ -141,7 +141,7 @@ export function AdboardsPage() {
             <TableRow key={b.id} className={b.is_new || b.edited ? undefined : 'text-muted-foreground'}>
               <TableCell>{(b.is_new || b.edited) && <RowCheckbox selection={selection} value={b.id} />}</TableCell>
               <TableCell>
-                <AdboardThumb board={b} width={20} />
+                <AdboardThumb board={b} width={20} zoomLabel={nameOf(b)} />
               </TableCell>
               <TableCell data-grow>
                 <span className="flex flex-wrap items-center gap-2">
@@ -155,9 +155,6 @@ export function AdboardsPage() {
                   {!b.is_new && <OriginalBadge edited={b.edited} />}
                   {b.hidden && <OutOfPatchBadge />}
                 </span>
-              </TableCell>
-              <TableCell className="max-w-72 truncate text-right text-muted-foreground" title={b.is_new ? undefined : where(b)}>
-                {b.is_new ? '—' : where(b)}
               </TableCell>
               <TableCell className="text-center tabular-nums" title={b.teams.map((x) => x.name).join(', ')}>
                 {b.teams.length || '—'}
@@ -176,13 +173,22 @@ export function AdboardsPage() {
           ))}
           {!isLoading && boards.length === 0 && (
             <TableRow>
-              <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
+              <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
                 {t('list.empty')}
               </TableCell>
             </TableRow>
           )}
         </TableBody>
       </ScrollTable>
+      {data && (
+        <Pager
+          page={paged.page}
+          pages={paged.pages}
+          total={paged.total}
+          size={paged.size}
+          onPage={(page, size) => list.update({ page, ...(size ? { size } : {}) }, false)}
+        />
+      )}
       <SelectAllDialog selection={selection} />
     </div>
   )

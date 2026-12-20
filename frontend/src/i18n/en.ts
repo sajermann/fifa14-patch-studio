@@ -1688,7 +1688,6 @@ export const en: Record<MessageKey, string> = {
   'adboards.gameUses': 'used by the game in {where} competition(s)',
   'adboards.originProject': 'Your boards',
   'adboards.originEdited': 'Game boards edited',
-  'adboards.colGame': 'Where the game uses it',
   'adboards.copy': 'Copy',
   'adboards.copyHint': 'Creates a board of yours with the same picture, to edit without changing this one.',
   'adboards.copyName': 'Copy of {name}',

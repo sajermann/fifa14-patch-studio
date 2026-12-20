@@ -203,16 +203,25 @@ function rank(row: unknown): number {
 
 /** The sort of a list the page has whole (the server sorts the others): the state for SortHead and the rows sorted.
  * Created first, then edited, then the untouched (rank); inside each, unsorted rows keep their order; texts by name
- * (any case), empty values last. */
-export function useLocalSort<T>(rows: T[], keys: Record<string, (row: T) => string | number | null | undefined>) {
-  const [sort, setSort] = useState('')
-  const [dir, setDir] = useState('')
+ * (any case), empty values last. With `url` (useListState) the sort lives in the URL, as the server's lists. */
+export function useLocalSort<T>(
+  rows: T[],
+  keys: Record<string, (row: T) => string | number | null | undefined>,
+  url?: { sort: string; dir: string; update: (c: Record<string, string | number | null>) => void },
+) {
+  const [localSort, setSort] = useState('')
+  const [localDir, setDir] = useState('')
+  const sort = url ? (url.sort in keys ? url.sort : '') : localSort
+  const dir = url ? url.dir : localDir
   const state = {
     sort,
     dir,
     update: (c: Record<string, string | null>) => {
-      setSort(c.sort ?? '')
-      setDir(c.dir ?? '')
+      if (url) url.update(c)
+      else {
+        setSort(c.sort ?? '')
+        setDir(c.dir ?? '')
+      }
     },
     current: sort,
     currentDir: sort ? dir || 'asc' : '',
@@ -230,6 +239,15 @@ export function useLocalSort<T>(rows: T[], keys: Record<string, (row: T) => stri
     return order * sign
   })
   return { state, rows: sorted }
+}
+
+/** One page of a list the page has whole (useLocalSort's rows), for the same Pager as the server's lists: the page
+ * and its size come from the URL (useListState). */
+export function useLocalPage<T>(rows: T[], list: { page: number; size: number }) {
+  const total = rows.length
+  const pages = Math.max(1, Math.ceil(total / list.size))
+  const page = Math.min(list.page, pages)
+  return { rows: rows.slice((page - 1) * list.size, page * list.size), page, pages, total, size: list.size }
 }
 
 /** A list's table, scrolling under its fixed header. `loading` = its rows are on the way: a bar runs along the
