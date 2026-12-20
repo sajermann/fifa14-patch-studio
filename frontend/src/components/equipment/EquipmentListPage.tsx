@@ -60,6 +60,7 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
   const nameOf = useEquipmentName();
   const warningsOf = useEquipmentWarnings();
   const navKey = KINDS[kind].nav;
+  const zoomPictures = kind === "boot" || kind === "glove" || kind === "ball";
   const from = useFrom({ key: navKey });
   const { data, isLoading, isFetching, error } = useEquipmentList(kind);
   const [q, setQ] = useState("");
@@ -250,7 +251,11 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
                 )}
               </TableCell>
               <TableCell>
-                <EquipmentThumb kind={kind} item={e} />
+                <EquipmentThumb
+                  kind={kind}
+                  item={e}
+                  zoomLabel={zoomPictures ? nameOf(e) : undefined}
+                />
               </TableCell>
               <TableCell data-grow>
                 <span className="flex flex-wrap items-center gap-2">

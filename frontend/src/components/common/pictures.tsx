@@ -114,9 +114,9 @@ export function CountryFlag({ id, size = 64, className, available, version, game
 
 /** A menu picture of a stadium (`variant` = which of the game's pictures). */
 /** `version` = changes when the picture does (a created stadium's picture comes from the project). */
-export function StadiumImage({ id, variant, size, className, zoom, version }: { id: number; variant: number; size?: number; className?: string; zoom?: boolean; version?: string | null }) {
+export function StadiumImage({ id, variant, size, className, zoom, version, alt = '' }: { id: number; variant: number; size?: number; className?: string; zoom?: boolean; version?: string | null; alt?: string }) {
   const query = [size ? `size=${size}` : '', version ? `v=${encodeURIComponent(version)}` : ''].filter(Boolean).join('&')
-  return <GameImage url={`/api/image/stadium/${id}/${variant}${query ? `?${query}` : ''}`} alt="" className={className} zoom={zoom} fallback={<ImageOff className="size-1/3" />} />
+  return <GameImage url={`/api/image/stadium/${id}/${variant}${query ? `?${query}` : ''}`} alt={alt} className={className} zoom={zoom} fallback={<ImageOff className="size-1/3" />} />
 }
 
 /** Reads a picture file the user chose as base64 (without the data: prefix). */

@@ -100,7 +100,7 @@ export function StadiumsPage() {
             </TableHead>
             <TableHead className="w-28" />
             <SortHead field="name" label={t('col.name')} state={sortState} />
-            <SortHead field="country" label={t('col.country')} state={sortState} />
+            <SortHead field="country" label={t('col.country')} state={sortState} className="text-right" />
             <TableHead>{t('col.homeTeam')}</TableHead>
             <SortHead field="capacity" label={t('col.capacity')} state={sortState} className="text-center" />
             <SortHead field="team_count" label={t('col.teams')} state={sortState} className="text-center" />
@@ -116,7 +116,7 @@ export function StadiumsPage() {
               <TableCell>{(s.edited || s.is_new) && <RowCheckbox selection={selection} value={s.id} />}</TableCell>
               <TableCell>
                 {s.picture !== null ? (
-                  <StadiumImage id={s.id} variant={s.picture} size={128} version={s.updated_at} className="h-7 w-24 rounded object-cover" />
+                  <StadiumImage id={s.id} variant={s.picture} size={128} version={s.updated_at} className="h-7 w-24 rounded object-cover" zoom alt={s.name} />
                 ) : (
                   <span className="inline-flex h-7 w-24 items-center justify-center rounded bg-muted text-muted-foreground/50">
                     <Landmark className="size-4" />
@@ -134,8 +134,20 @@ export function StadiumsPage() {
                 </div>
                 {s.language_name && s.language_name !== s.name && <div className="text-xs text-muted-foreground">{s.language_name}</div>}
               </TableCell>
-              <TableCell>{s.country ?? '—'}</TableCell>
-              <TableCell>{s.home_team ?? '—'}</TableCell>
+              <TableCell className="text-right">
+                {s.country_id !== null && s.country ? (
+                  <Link to={`/countries/${s.country_id}`} state={from.state} className="underline-offset-4 hover:underline focus-visible:underline">
+                    {s.country}
+                  </Link>
+                ) : (s.country ?? '—')}
+              </TableCell>
+              <TableCell>
+                {s.home_team_id !== null && s.home_team ? (
+                  <Link to={`/teams/${s.home_team_id}`} state={from.state} className="underline-offset-4 hover:underline focus-visible:underline">
+                    {s.home_team}
+                  </Link>
+                ) : (s.home_team ?? '—')}
+              </TableCell>
               <TableCell className="text-center tabular-nums">{s.capacity?.toLocaleString() ?? '—'}</TableCell>
               <TableCell className="text-center tabular-nums">{s.team_count}</TableCell>
               <TableCell className="text-center text-muted-foreground tabular-nums">{s.id}</TableCell>
