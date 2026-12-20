@@ -26,6 +26,7 @@ const KIND_LABELS: Record<ShareKind, MessageKey> = {
   player: 'import.itemPlayer',
   stadium: 'import.itemStadium',
   adboard: 'import.itemAdboard',
+  formation: 'import.itemFormation',
   boot: 'import.itemBoot',
   glove: 'import.itemGlove',
   ball: 'import.itemBall',

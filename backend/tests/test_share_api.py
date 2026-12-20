@@ -135,3 +135,39 @@ def test_the_original_values_an_import_compares_with_are_the_screens(client):
     for kind, ids in (('team', [team['id'], blank['id']]), ('player', [player['id']])):
         r = client.post('/api/bulk-delete', json={'kind': kind, 'ids': ids})
         assert sorted(r.json()['deleted']) == sorted(ids), r.json()
+
+
+def test_a_formation_that_comes_in_takes_an_id_of_the_formations_the_app_creates(client):
+    from f14api import main
+    from f14api.share_routes import GameDestination
+    from f14mod import fifa14
+    made = client.post('/api/formations', json={'name': 'Taken', 'copy_of': 8}).json()
+    with main.db() as con:
+        dest = GameDestination(con)
+        assert dest.in_game('formation', 33) and not dest.in_game('formation', 34)
+        assert not dest.in_range('formation', 33) and dest.in_range('formation', fifa14.FIRST_OWN_FORMATION)
+        assert dest.used('formation', made['id']) and not dest.used('formation', made['id'] + 1)
+        assert dest.allocate('formation', set()) == made['id'] + 1
+        assert dest.allocate('formation', {made['id'] + 1}) == made['id'] + 2
+    assert client.delete(f"/api/formations/{made['id']}").status_code == 200
+
+
+def test_the_import_tree_shows_the_formation_a_team_brings(client):
+    team = client.post('/api/teams', json={'names': {'full': {'*': 'T02 Shape'}}, 'template': fakegame.TEAM,
+                                           'league_ids': [fakegame.PLAIN_LEAGUE]}).json()
+    tid = team['id']
+
+    def node():
+        tree = client.post('/api/share/export', json={'kind': 'team', 'id': tid}).json()
+        r = client.post(f"/api/share/export/{tree['token']}/zip", json={'keys': [f'team:{tid}']})
+        found = client.post('/api/share/inspect', content=r.content, headers={'content-type': 'application/zip'})
+        return found.json()['nodes'][f'team:{tid}']
+    assert client.put(f'/api/teams/{tid}', json={'fields': {'formation': 8}}).status_code == 200
+    shown = node()['formation']
+    assert shown['game'] and shown['name']  # one of the game's 33, by its name
+    made = client.post('/api/formations', json={'name': 'Mine', 'copy_of': 8}).json()
+    assert client.put(f'/api/teams/{tid}', json={'fields': {'formation': made['id']}}).status_code == 200
+    assert node()['formation'] == {'name': 'Mine', 'game': False}  # a drawing: one of the project's formations
+
+    assert client.post('/api/bulk-delete', json={'kind': 'team', 'ids': [tid]}).json()['deleted'] == [tid]
+    assert client.delete(f"/api/formations/{made['id']}").status_code == 200

@@ -600,3 +600,57 @@ def test_a_national_team_of_the_package_comes_marked_and_in_the_game_national_te
     tid = ids['team:1050']['id']
     assert dst.fields('team', tid)['national_of'] == 54
     assert dst.members(78) == [383, tid]
+
+
+def test_a_formation_picked_on_its_own_comes_in_as_a_formation_of_the_project(tmp_path):
+    """The extractor's `formations` (rows picked on their own): each one a formation of the project, its drawing
+    whole; a team with the same drawing points at it."""
+    game = {12: [0, 3, 4, 6, 7, 13, 14, 15, 23, 25, 27], 24: [0, 4, 5, 6, 10, 12, 14, 16, 18, 21, 25]}
+    positions = lambda codes: [{'code': c, 'x': 0.1 * i, 'y': 0.05 * i} for i, c in enumerate(codes)]
+    wm = [0, 3, 5, 7, 10, 12, 16, 18, 23, 25, 27]
+    row = {'formationname': 'WM', 'relativeformationid': 24, 'attackingrole_5': 2,
+           **{f'position{i}': c for i, c in enumerate(wm)}}
+    path = _package(tmp_path)
+    _with_formation(path, {'name': 'WM', 'base': 24, 'shared': True, 'positions': positions(wm), 'row': row})
+    with zipfile.ZipFile(path) as z:
+        manifest = json.loads(z.read('package.json'))
+        others = {n: z.read(n) for n in z.namelist() if n != 'package.json'}
+    manifest['formations'] = [
+        {'source_id': 60, 'name': 'WM', 'base': 24, 'shared': True, 'team_id': None, 'positions': positions(wm), 'row': row},
+        {'source_id': 150, 'name': '4-3-3 X', 'base': 3, 'shared': False, 'team_id': 1043,
+         'positions': positions(game[12]), 'row': {}},  # the game's drawing: it comes in too (it was asked for)
+        {'source_id': 151, 'name': 'Bad', 'positions': positions([3, 0, 5, 7, 10, 12, 16, 18, 23, 25, 27])},
+        {'source_id': 152, 'name': 'Short', 'positions': positions([0, 3])},
+    ]
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('package.json', json.dumps(manifest))
+        for name, data in others.items():
+            z.writestr(name, data)
+    bundle = share.read(path, game)
+    records = bundle.by_key()
+    assert 'formation:151' not in records and 'formation:152' not in records
+    assert {'formation 151: a drawing the game cannot take', 'formation 152: no positions'} <= set(bundle.warnings)
+    wm_rec = records['formation:60']
+    assert wm_rec['created'] and wm_rec['fields']['name'] == 'WM' and wm_rec['fields']['base'] == 24
+    assert wm_rec['fields']['columns']['attackingrole_5'] == 2
+    assert records['formation:150']['fields']['base'] == 12  # the game's formation with these positions
+    tree = share.children(bundle)
+    assert tree['formation:60'] == [] and 'formation:60' in share.roots(bundle, tree)
+    dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
+    dest = FakeDest(dst)
+    ids = share.plan(bundle, dest)
+    assert ids['formation:60'] == {'id': 101, 'reason': 'range', 'default': True}  # the game's range: a new id
+    assert ids['formation:150'] == {'id': 150, 'reason': None, 'default': True}  # free in the app's range: kept
+    chosen = {k for k, v in ids.items() if v['default']}
+    done = share.apply(dst, bundle, ids, chosen, dest)
+    assert sorted(done['formation']) == [101, 150]
+    assert dst.formation(101) == {'name': 'WM', 'base': 24, 'columns': wm_rec['fields']['columns']}
+    assert dst.formation(150)['name'] == '4-3-3 X'
+    assert dst.fields('team', 131001)['formation'] == 101  # the team's WM is the one that came in on its own
+    assert sorted(dst.formations()) == [101, 150]
+    # left out, the team's drawing still comes in with the team, as a formation of its own
+    dst2 = Project(os.path.join(tmp_path, 'dst2.sqlite'))
+    ids = share.plan(bundle, FakeDest(dst2))
+    share.apply(dst2, bundle, ids, {k for k, v in ids.items() if v['default'] and not k.startswith('formation:')},
+                FakeDest(dst2))
+    assert list(dst2.formations().values()) == [{'name': 'WM', 'base': 24, 'columns': wm_rec['fields']['columns']}]

@@ -544,7 +544,7 @@ export interface FormationDetail extends EditForm {
   updated_at: string | null
   columns: Record<string, number>
   positions: number[]
-  teams: { id: number; name: string; is_new: boolean }[]
+  teams: { id: number; name: string; is_new: boolean; has_crest?: boolean; own_crest?: number | null }[]
 }
 
 export interface FormationBody {
@@ -1001,7 +1001,7 @@ export interface EquipmentFiles {
 }
 
 /** Import and export (backend share_routes): one item of the tree of what goes. */
-export type ShareKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | 'boot' | 'glove' | 'ball' | 'numberfont' | 'namefont' | 'chant'
+export type ShareKind = 'country' | 'league' | 'team' | 'player' | 'stadium' | 'adboard' | 'formation' | 'boot' | 'glove' | 'ball' | 'numberfont' | 'namefont' | 'chant'
 /** A part of an item an update may leave as the project has it (share.UPDATE_GROUPS). */
 export interface UpdateGroup {
   key: string
@@ -1037,6 +1037,8 @@ export interface ShareNode {
   /** import only: what happens to the generic eyes and hair a player brings, or to the kit fonts a team brings (they
    * come in with it) */
   generic?: (GenericOutcome | FontOutcome | ChantOutcome)[]
+  /** a team: the formation it brings (game = one of the game's 33; else a drawing that becomes one of the project's) */
+  formation?: { name: string | null; game: boolean }
 }
 /** A generic part a player of a package brings (backend share.generic_preview): 'game' = the game's own of `code`
  * (the same picture), 'same' = one the project keeps (`to`), 'new' = comes in as new eyes under `to`, 'full' = no

@@ -23,12 +23,15 @@ def _ready():
 
 def _teams(con, fid: int) -> list[dict]:
     """The teams whose saved formation is this one."""
-    sql = f"SELECT t.id, {queries._team_name('full')} AS name, t.is_new FROM v_teams t WHERE t.id = :id"  # noqa: SLF001
+    sql = (f"SELECT t.id, {queries._team_name('full')} AS name, t.is_new, t.has_crest, "  # noqa: SLF001
+           "(SELECT updated_at FROM p.pictures WHERE kind = 'team' AND id = t.id AND slot = 'crest') AS own_crest "
+           "FROM v_teams t WHERE t.id = :id")
     out = []
     for tid in project().formation_users(fid):
         row = con.execute(sql, {'id': tid, 'lang': lang()}).fetchone()
         if row:
-            out.append({'id': row['id'], 'name': row['name'], 'is_new': bool(row['is_new'])})
+            out.append({'id': row['id'], 'name': row['name'], 'is_new': bool(row['is_new']),
+                        'has_crest': bool(row['has_crest']), 'own_crest': row['own_crest']})
     return out
 
 

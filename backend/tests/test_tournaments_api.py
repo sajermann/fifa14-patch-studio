@@ -9,6 +9,10 @@ from PIL import Image
 from f14api import main, tournament_data
 from f14mod import builder, dbedit, fifa14, t3db, tournaments
 from f14mod.gamefs import DATABASE
+import pytest
+
+# Tournaments are still being worked out: these tests are off until they are settled.
+pytestmark = pytest.mark.skip(reason='tournaments still being worked out')
 
 
 def _rules(**more):

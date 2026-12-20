@@ -77,7 +77,8 @@ CODE_REFS = {'shoetypecode': 'boot', 'gkglovetypecode': 'glove', 'balltype': 'ba
 # a package's references to these, when the package leaves them out, stay on the game's of the same id (the
 # game's stadium and equipment ids are the same in every patch of the game)
 GAME_SHARED = ('stadium', 'ball', 'boot', 'glove')
-TREE_ORDER = ('country', 'league', 'team', 'stadium', 'adboard', 'ball', 'player', 'boot', 'glove', 'eyes', 'hair', *fontitems.KINDS)
+TREE_ORDER = ('country', 'league', 'team', 'stadium', 'adboard', 'formation', 'ball', 'player', 'boot', 'glove', 'eyes', 'hair',
+              *fontitems.KINDS)
 PACKAGE_SOURCE, PROJECT_SOURCE = 'pkg:', 'prj:'
 MAX_SOURCE = 512
 

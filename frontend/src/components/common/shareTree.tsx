@@ -1,4 +1,4 @@
-import { ArrowRight, Building2, Check, ChevronDown, ChevronRight, CaseSensitive, CircleDot, Eye, Footprints, Hand, Hash, Megaphone, Minus, Music, Scissors, Smile, Volleyball } from 'lucide-react'
+import { ArrowRight, Building2, Check, ChevronDown, ChevronRight, CaseSensitive, CircleDot, Eye, Footprints, Hand, Hash, LayoutGrid, Megaphone, Minus, Music, Scissors, Smile, Volleyball } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { shareFontUrl, sharePictureUrl } from '@/api/client'
 import type { ChantOutcome, FontOutcome, GenericOutcome, ShareKind, ShareNode, ShareTree, UpdateGroup } from '@/api/types'
@@ -22,6 +22,7 @@ const KIND_BADGE: Record<ShareKind, [MessageKey, string]> = {
   stadium: ['tree.kind.stadium', 'bg-orange-500/15 text-orange-700 dark:text-orange-300'],
   ball: ['tree.kind.ball', 'bg-rose-500/15 text-rose-700 dark:text-rose-300'],
   adboard: ['tree.kind.adboard', 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'],
+  formation: ['tree.kind.formation', 'bg-teal-500/15 text-teal-700 dark:text-teal-300'],
   boot: ['tree.kind.boot', 'bg-lime-500/15 text-lime-700 dark:text-lime-300'],
   glove: ['tree.kind.glove', 'bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300'],
   numberfont: ['tree.kind.font', 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'],
@@ -104,7 +105,7 @@ function below(tree: ShareTree, key: string): string[] {
 const usable = (n: ShareNode | undefined) => !!n && !n.error
 
 /** The kinds of the "by kind" boxes, in this order (a kind not listed goes at the end); the two fonts are one. */
-const KIND_ORDER = ['country', 'league', 'team', 'player', 'stadium', 'ball', 'adboard', 'boot', 'glove', 'font', 'chant', 'eyes', 'hair', 'beard']
+const KIND_ORDER = ['country', 'league', 'team', 'player', 'stadium', 'ball', 'adboard', 'formation', 'boot', 'glove', 'font', 'chant', 'eyes', 'hair', 'beard']
 const kindGroup = (kind: string) => (kind === 'numberfont' || kind === 'namefont' ? 'font' : kind)
 
 /** The parts the user changed since the last import, of every update: they start unticked (what the user did here
@@ -271,7 +272,7 @@ export function KindChoice({ choice }: { choice: TreeChoice }) {
 
 // ---------------------------------------------------------------- the rows
 
-const ICONS: Partial<Record<ShareKind, typeof Building2>> = { stadium: Building2, adboard: Megaphone, boot: Footprints, glove: Hand, ball: Volleyball, numberfont: Hash, namefont: CaseSensitive }
+const ICONS: Partial<Record<ShareKind, typeof Building2>> = { stadium: Building2, adboard: Megaphone, formation: LayoutGrid, boot: Footprints, glove: Hand, ball: Volleyball, numberfont: Hash, namefont: CaseSensitive }
 
 /** `live`: the items are in the project (an export): the app's own picture of each, as its screens show it. */
 function NodePicture({ token, n, live }: { token: string; n: ShareNode; live: boolean }) {
@@ -440,6 +441,28 @@ function ChantRow({ c, depth, choice }: { c: ChantOutcome; depth: number; choice
   )
 }
 
+/** The formation a team brings (import): shown only, its checkbox locked. It always comes with the team, in the
+ * team's "Formation and squad" part, so it is off when the team is left out or that part stays as the project has it. */
+function FormationRow({ n, depth, choice }: { n: ShareNode; depth: number; choice: TreeChoice }) {
+  const { t } = useI18n()
+  const f = n.formation
+  if (!f) return null
+  const update = n.reason === 'updates' && !choice.asNew.has(n.key)
+  const kept = update && !!choice.kept[n.key]?.has('lineup')
+  const on = choice.picked.has(n.key) && !kept
+  return (
+    <div className="flex min-h-9 items-center gap-2 border-b py-1 pr-3 hover:bg-muted/50" style={{ paddingLeft: 8 + depth * 22 }} title={t('share.formation.hint')}>
+      <span className="w-5 shrink-0" />
+      <TreeBox state={on ? 'full' : 'none'} disabled onClick={() => {}} label={t('tree.kind.formation')} />
+      <KindBadge kind="formation" />
+      <LayoutGrid className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 truncate text-sm">{f.name ?? '—'}</span>
+      {f.game && <Badge>{t('share.formation.game')}</Badge>}
+      <span className="ml-auto shrink-0 text-xs text-muted-foreground">{t(kept ? 'share.formation.kept' : 'share.formation.withTeam')}</span>
+    </div>
+  )
+}
+
 /** The parts of an update that differ from the file (new in this Studio: the extractor's tree has no such rows):
  * ticked, the part comes from the file; unticked, it stays as the project has it. */
 function UpdateParts({ n, groups, choice, depth }: { n: ShareNode; groups: UpdateGroup[]; choice: TreeChoice; depth: number }) {
@@ -479,7 +502,8 @@ function TreeRow({ tree, choice, nodeKey, depth, ids, open: startOpen, path }: {
   const n = tree.nodes[nodeKey]
   const kids = n.children.filter((c) => !path.includes(c))
   const extras = ids ? (n.generic ?? []) : [] // the generic eyes and hair under the player, the kit fonts under the team
-  const expandable = kids.length > 0 || extras.length > 0
+  const formation = ids && n.kind === 'team' && n.formation ? n.formation : null // shown only (FormationRow)
+  const expandable = kids.length > 0 || extras.length > 0 || !!formation
   const [open, setOpen] = useState(startOpen)
   const [parts, setParts] = useState(false) // the parts of an update shown under the row
   const state = choice.state(n.key)
@@ -540,6 +564,7 @@ function TreeRow({ tree, choice, nodeKey, depth, ids, open: startOpen, path }: {
         )}
       </div>
       {parts && groups.length > 0 && <UpdateParts n={n} groups={groups} choice={choice} depth={depth + 1} />}
+      {open && formation && <FormationRow n={n} depth={depth + 1} choice={choice} />}
       {open &&
         extras.map((g) =>
           g.part === 'chant' ? (

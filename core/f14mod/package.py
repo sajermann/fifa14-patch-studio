@@ -13,6 +13,7 @@ What is converted:
   - player: names, every editable column of his row (fields.PLAYER), photo, his own face files and the teams he is in;
   - stadium: names, columns, menu pictures, scene files (with the lights' effects) and light settings;
   - board picked on its own: its picture;
+  - formation picked on its own: a formation of the project (f14mod.formation: name, drawing, work rates, runs);
   - boot, glove, ball: name, pack files (and the ball's picture).
 The source's values are the same game's (FIFA 14 PC), so nothing is scaled; a value out of the editor's range is
 left out (the entity keeps the model's). A reference to something the package does not have is dropped (its ids
@@ -70,6 +71,18 @@ def read_manifest(z: zipfile.ZipFile) -> dict:
 
 def _int(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _shape(f: dict, positions: list[int], row: dict, base: int) -> dict:
+    """A formation of a package (a team's `formation` or one picked on its own) as a drawing of f14mod.formation
+    (checked: raises formation.ShapeError)."""
+    columns = {c: row[c] for c in formation.COLUMNS if c in row}
+    for i, p in enumerate(f['positions']):  # an older package: the positions only
+        columns[f'position{i}'] = positions[i]
+        for axis in 'xy':
+            if f'offset{i}{axis}' not in columns and isinstance(p.get(axis), (int, float)):
+                columns[f'offset{i}{axis}'] = p[axis]
+    return formation.check({'name': f.get('name') or row.get('formationname'), 'base': base, 'columns': columns})
 
 
 def _list(manifest: dict, key: str) -> list[dict]:
@@ -197,19 +210,30 @@ class _Converter:
         row = f.get('row') if isinstance(f.get('row'), dict) else {}
         if match is not None and not formation.has_settings(row):
             return {'formation': match}  # the game's drawing (spots moved a little are not kept: every team has them)
-        columns = {c: row[c] for c in formation.COLUMNS if c in row}
-        for i, p in enumerate(f['positions']):  # an older package: the positions only
-            columns[f'position{i}'] = positions[i]
-            for axis in 'xy':
-                if f'offset{i}{axis}' not in columns and isinstance(p.get(axis), (int, float)):
-                    columns[f'offset{i}{axis}'] = p[axis]
         base = match if match is not None else formation.nearest(positions, self.formations)
         try:
-            shape = formation.check({'name': f.get('name') or row.get('formationname'), 'base': base,
-                                     'columns': columns})
+            shape = _shape(f, positions, row, base)
         except formation.ShapeError:  # a drawing the game cannot take: the nearest of the game's
             return {'formation': base} if base in options else {}
         return {'formation': base, 'formation_shape': shape}
+
+    def formation_item(self, f: dict) -> None:
+        """A formation picked on its own: a formation of the project, its drawing whole (even one of the game's 33:
+        it was asked for), with the game's formation it matches or the nearest one as its base."""
+        positions = [p.get('code') if isinstance(p, dict) else None for p in f.get('positions') or []]
+        row = f.get('row') if isinstance(f.get('row'), dict) else {}
+        if len(positions) != formation.STARTERS or not all(_int(p) for p in positions):
+            self.warnings.append(f"formation {f['source_id']}: no positions")
+            return
+        base = formation.game_match(positions, self.formations) or formation.nearest(positions, self.formations)
+        if base is None:  # the game's formations are not known: the package's own base, when it is one of them
+            base = f.get('base') if _int(f.get('base')) and 1 <= f['base'] <= fifa14.GAME_FORMATIONS else 1
+        try:
+            shape = _shape(f, positions, row, base)
+        except formation.ShapeError:
+            self.warnings.append(f"formation {f['source_id']}: a drawing the game cannot take")
+            return
+        self.record('formation', f['source_id'], values=shape)
 
     # ---- kinds
     def country(self, n: dict) -> None:
@@ -511,6 +535,8 @@ class _Converter:
         for key, kind in EQUIPMENT_LISTS.items():
             for e in _list(self.m, key):
                 self.equipment(kind, e)
+        for f in _list(self.m, 'formations'):  # missing in older packages
+            self.formation_item(f)
         return self.records
 
 

@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '@/api/client'
 import { EntryDates } from '@/components/common/dates'
 import { OriginalBadge, Section } from '@/components/common/detail'
+import { Crest } from '@/components/common/pictures'
 import { EditActions, useEntityForm } from '@/components/common/edit'
 import { HideButton, OutOfPatchBadge, usePendingHide } from '@/components/common/HideButton'
 import { FormationPitch, SLOTS } from '@/components/formation/FormationPitch'
@@ -158,7 +159,7 @@ export function FormationPage() {
   const roleOptions: [number, string][] = ROLES.map(([v, key]) => [v, t(key)])
   const arrows = (list: string[]): [number, string][] => list.map((a, v) => [v, v ? a : t('formations.runNone')])
   return (
-    <div className="space-y-4">
+    <div className="flex h-full min-h-[50rem] flex-col gap-4">
       <BackButton back={back} />
       <div className="flex flex-wrap justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
@@ -192,18 +193,19 @@ export function FormationPage() {
         </div>
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-        <div className="space-y-4">
+      {/* on a wide screen the page fits the window: "Used by" takes the height left and scrolls itself */}
+      <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-4 lg:min-h-0">
           {isNew ? (
-            <Section title={t('formations.name')} description={t('formations.nameHint')}>
+            <Section title={t('formations.name')} description={t('formations.nameHint')} className="shrink-0">
               <Input value={name} maxLength={24} onChange={(e) => entity.setField('name', e.target.value)} />
             </Section>
           ) : (
-            <Section title={t('formations.gameTitle')} description={t('formations.gameHint')}>
+            <Section title={t('formations.gameTitle')} description={t('formations.gameHint')} className="shrink-0">
               {null}
             </Section>
           )}
-          <Section title={t('formations.drawing')} description={t(isNew ? 'formations.drawingHint' : 'formations.drawingGameHint')}>
+          <Section title={t('formations.drawing')} description={t(isNew ? 'formations.drawingHint' : 'formations.drawingGameHint')} className="shrink-0">
             <FormationPitch
               columns={columns}
               labels={codes.map(posName)}
@@ -221,23 +223,35 @@ export function FormationPage() {
             />
             <p className="pt-2 text-xs text-muted-foreground">{t('formations.arrowsHint')}</p>
           </Section>
-          <Section title={t('formations.usedBy')} description={t('formations.usedByHint')}>
+          <Section title={`${t('formations.usedBy')} (${data.teams.length})`} description={t('formations.usedByHint')} scroll className="max-h-[70vh] lg:h-0 lg:max-h-none lg:min-h-48 lg:flex-1">
             {data.teams.length ? (
-              <ul className="space-y-1 text-sm">
-                {data.teams.map((tm) => (
-                  <li key={tm.id}>
-                    <Link to={`/teams/${tm.id}?tab=roster`} state={from.state} className="underline-offset-4 hover:underline">
-                      {tm.name}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-full">{t('col.name')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.teams.map((tm) => (
+                    <TableRow key={tm.id}>
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          <Crest id={tm.id} size={64} available={tm.has_crest} version={tm.own_crest} alt={tm.name} zoom className="size-7 shrink-0" />
+                          <Link to={`/teams/${tm.id}?tab=roster`} state={from.state} className="font-medium text-foreground underline-offset-4 hover:underline">
+                            {tm.name}
+                          </Link>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             ) : (
               <p className="text-sm text-muted-foreground">{t('formations.notUsed')}</p>
             )}
           </Section>
         </div>
-        <Section title={t('formations.slots')} description={t('formations.slotsHint')}>
+        <Section scroll title={t('formations.slots')} description={t('formations.slotsHint')} className="lg:max-h-full lg:self-start">
           <Table>
             <TableHeader>
               <TableRow>

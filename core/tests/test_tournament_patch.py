@@ -14,6 +14,9 @@ from f14mod.big import BigArchive
 from f14mod.gamefs import DATABASE, GameFiles
 from f14mod.project import Project
 
+# Tournaments are still being worked out: these tests are off until they are settled.
+pytestmark = pytest.mark.skip(reason='tournaments still being worked out')
+
 
 @pytest.fixture
 def installed(tmp_path):

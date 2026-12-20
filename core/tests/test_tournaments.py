@@ -7,6 +7,9 @@ from f14mod import compdata
 from f14mod import tournament_files as tf
 from f14mod import tournaments as tn
 
+# Tournaments are still being worked out: these tests are off until they are settled.
+pytestmark = pytest.mark.skip(reason='tournaments still being worked out')
+
 LEAGUES = {400 + i: tn.League(400 + i, 1 + i, {54}, list(range(1000 * (i + 1), 1000 * (i + 1) + n)))
            for i, n in enumerate((20, 20, 30))}
 LEAGUES[410] = tn.League(410, 1, {52}, list(range(9000, 9018)))

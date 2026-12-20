@@ -93,6 +93,8 @@ class GameDestination:
                 ids = {r[0] for r in self.con.execute(f'SELECT id FROM {table}')}
             elif kind == 'adboard':
                 ids = {b for b in adboards.game_boards(game.files()) if b <= GAME_ADBOARD_MAX}
+            elif kind == 'formation':  # the game's generic formations (the ones of the project come after)
+                ids = set(range(1, fifa14.GAME_FORMATIONS + 1))
             else:
                 ids = set(equipment.game_codes(game.files(), kind))
             self._game[kind] = ids
@@ -124,6 +126,7 @@ class GameDestination:
             'player': fifa14.FIRST_FREE_PLAYER <= oid <= fifa14.MAX_PLAYER_ID,
             'stadium': FIRST_OWN_STADIUM <= oid <= MAX_STADIUM_ID,
             'adboard': oid >= FIRST_OWN_ADBOARD,
+            'formation': fifa14.FIRST_OWN_FORMATION <= oid <= fifa14.MAX_OWN_FORMATION,
         }.get(kind, oid in equipment.CODES.get(kind, ()))
 
     def allocate(self, kind, reserved):
@@ -137,7 +140,8 @@ class GameDestination:
                        'league': (fifa14.FIRST_FREE_LEAGUE, fifa14.MAX_LEAGUE_ID),
                        'team': (FIRST_OWN_TEAM, MAX_TEAM_ID),
                        'player': (fifa14.FIRST_FREE_PLAYER, fifa14.MAX_PLAYER_ID),
-                       'stadium': (FIRST_OWN_STADIUM, MAX_STADIUM_ID)}[kind]
+                       'stadium': (FIRST_OWN_STADIUM, MAX_STADIUM_ID),
+                       'formation': (fifa14.FIRST_OWN_FORMATION, fifa14.MAX_OWN_FORMATION)}[kind]
         return next((i for i in range(first, last + 1)
                      if i not in reserved and self.in_range(kind, i) and not self.used(kind, i)), None)
 
@@ -199,6 +203,27 @@ def _shown_name(con, kind: str, oid: int) -> str | None:
     return None
 
 
+def _team_formation(con, r: dict) -> dict | None:
+    """The formation a team record brings, shown under the team on the import (it always comes with the team, in its
+    'lineup' part): {name, game} (game = one of the game's 33, by its id; else a drawing that becomes one of the
+    project's formations). None: the record says nothing of its formation."""
+    f = r.get('fields') or {}
+    shape = f.get('formation_shape')
+    if isinstance(shape, dict):
+        return {'name': shape.get('name') or None, 'game': False}
+    fid = f.get('formation')
+    if not isinstance(fid, int) or isinstance(fid, bool) or fid <= 0:
+        return None
+    name = None
+    try:
+        row = con.execute(f'SELECT {queries._formation_name(lang())} FROM formations f '
+                          'WHERE generic = 1 AND formation_id = :id', {'id': fid, 'lang': lang()}).fetchone()
+        name = row[0] if row else None
+    except Exception:  # noqa: BLE001 - a name is only shown
+        name = None
+    return {'name': name or f'#{fid}', 'game': True}
+
+
 def _record_name(r: dict) -> str | None:
     """The name a record carries itself (the names language first, then any)."""
     names = (r.get('names') or {}).get('full') or {}
@@ -238,6 +263,8 @@ def _tree(con, bundle: share.Bundle, ids: dict | None, generic: dict[str, list[d
         node = {'key': key, 'kind': r['kind'], 'id': r['id'], 'name': name, 'created': r['created'],
                 'picture': _picture_slot(r), 'children': children.get(key, []),
                 'generic': (generic or {}).get(key, [])}
+        if r['kind'] == 'team' and (shown := _team_formation(con, r)) is not None:
+            node['formation'] = shown
         if ids is not None:
             plan = ids.get(key) or {}
             node.update({'new_id': plan.get('id'), 'reason': plan.get('reason'), 'error': plan.get('error'),
