@@ -259,6 +259,7 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
   const fields = entity.form.fields as Record<string, unknown>;
   const name = text(fields, "name");
   const title = name.trim() || nameOf(data);
+  const zoomPicture = kind === "boot" || kind === "glove";
   const has = (file: string) =>
     !pending.remove.includes(file) && data.files.includes(file);
   const pickFile = (file: ItemFile) => async (f: File) => {
@@ -319,8 +320,8 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
             kind={kind}
             item={data}
             className="h-10 w-20"
-            pictureUrl={kind === "boot" ? shownUrl : undefined}
-            zoomLabel={kind === "boot" ? title : undefined}
+            pictureUrl={zoomPicture ? shownUrl : undefined}
+            zoomLabel={zoomPicture ? title : undefined}
           />
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -603,18 +604,18 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
           >
             <div className="space-y-3">
               <div
-                className={`flex h-40 w-full items-center justify-center rounded-lg bg-gradient-to-b from-muted to-background ${kind === "boot" ? "" : "cursor-pointer"}`}
-                onClick={kind === "boot" ? undefined : () => pictureInput.current?.click()}
+                className={`flex h-40 w-full items-center justify-center rounded-lg bg-gradient-to-b from-muted to-background ${zoomPicture ? "" : "cursor-pointer"}`}
+                onClick={zoomPicture ? undefined : () => pictureInput.current?.click()}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault();
                   const f = e.dataTransfer.files[0];
                   if (f) void pickPicture(f);
                 }}
-                title={kind === "boot" ? undefined : t("image.clickOrDrop")}
+                title={zoomPicture ? undefined : t("image.clickOrDrop")}
               >
                 {shownUrl ? (
-                  kind === "boot" ? (
+                  zoomPicture ? (
                     <ZoomDialog
                       src={shownUrl}
                       alt={title}
