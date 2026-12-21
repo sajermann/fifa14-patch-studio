@@ -3,11 +3,17 @@ import { useMemo } from 'react'
 import { api, type ListParams } from '@/api/client'
 import type { NotificationQuery, ProjectIssue, Ref } from '@/api/types'
 
+/** How long the status is taken as it is: every part of a screen reads it, and each one asked for it again when it
+ * appeared. Every save invalidates 'status', which asks at once; this only catches what changes elsewhere (the backend
+ * started again, another tab). */
+const STATUS_FRESH = 30_000
+
 /** The backend status; polled while the game is being prepared or a job runs. */
 export function useStatus() {
   return useQuery({
     queryKey: ['status'],
     queryFn: api.status,
+    staleTime: STATUS_FRESH,
     refetchInterval: (q) => {
       const s = q.state.data
       return s && (s.game.state === 'building' || s.job?.state === 'running') ? 500 : false
@@ -59,7 +65,7 @@ const NO_ISSUES: ProjectIssue[] = []
 export function useProjectIssues() {
   const token = useToken()
   const lang = useStatus().data?.names_language
-  const query = useQuery({ queryKey: ['status', 'issues', token, lang], queryFn: api.issues, enabled: !!token })
+  const query = useQuery({ queryKey: ['status', 'issues', token, lang], queryFn: api.issues, enabled: !!token, staleTime: STATUS_FRESH })
   return query.data?.issues ?? NO_ISSUES
 }
 

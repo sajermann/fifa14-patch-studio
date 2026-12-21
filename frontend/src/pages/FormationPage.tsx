@@ -94,7 +94,7 @@ export function FormationPage() {
     kind: 'formation',
     data,
     queryKey,
-    invalidate: ['formations', 'team', 'issues'],
+    invalidate: ['formations', 'team'],
     save: async (f) => {
       let saved = await api.saveFormation(id, {
         name: typeof f.fields.name === 'string' ? f.fields.name : (data?.name ?? ''),
@@ -120,7 +120,7 @@ export function FormationPage() {
   const remove = useMutation({
     mutationFn: () => api.deleteFormation(id),
     onSuccess: () => {
-      for (const k of ['formations', 'team', 'status', 'issues']) void qc.invalidateQueries({ queryKey: [k] })
+      for (const k of ['formations', 'team', 'status']) void qc.invalidateQueries({ queryKey: [k] })
       toast.success(t('formations.deleted'))
       navigate(back.to, { state: back.state })
     },
@@ -136,7 +136,7 @@ export function FormationPage() {
         copy_of: id,
       }),
     onSuccess: (f) => {
-      void qc.invalidateQueries({ queryKey: ['formations'] })
+      for (const k of ['formations', 'status']) void qc.invalidateQueries({ queryKey: [k] })
       toast.success(t('formations.copied'))
       navigate(`/formations/${f.id}`, { state: from.state })
     },

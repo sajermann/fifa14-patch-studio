@@ -86,12 +86,15 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
     currentDir: data?.dir ?? "",
   };
   const [creating, setCreating] = useState(false);
+  const refresh = () => {
+    for (const key of ["equipment", "status"]) void qc.invalidateQueries({ queryKey: [key] });
+  };
   const create = useMutation({
     mutationFn: (n: { name: string; copyOf: number | null }) =>
       api.createEquipment(kind, { name: n.name, copy_of: n.copyOf ?? undefined }),
     onSuccess: (item) => {
       setCreating(false);
-      void qc.invalidateQueries({ queryKey: ["equipment"] });
+      refresh();
       navigate(equipmentPath(kind, item.code), { state: from.state });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -99,7 +102,7 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
   const hide = useMutation({
     mutationFn: ({ code, hidden }: { code: number; hidden: boolean }) =>
       api.setEquipmentHidden(kind, code, hidden),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["equipment"] }),
+    onSuccess: refresh,
     onError: (e: Error) => toast.error(e.message),
   });
   return (

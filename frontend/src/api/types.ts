@@ -30,7 +30,6 @@ export interface PatchStatus {
   built: boolean
   up_to_date: boolean
   built_at?: string
-  files?: string[]
 }
 
 /** Steps of "Gerar patch" in order (f14mod.builder.BUILD_STEPS). */

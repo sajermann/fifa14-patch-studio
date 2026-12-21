@@ -1891,9 +1891,8 @@ def build_patch(body: Optional[BuildBody] = None):
         finally:
             close()
             prog.update(running=False, finished_at=time.time())
-        status = patch_info.status(settings.PATCH_DIR, proj.path, cfg.build_variant())
         # for "N files, X new and Y reused from the cache, in T"
-        return {**summary, 'cache_reused_files': summary['reused_files'], 'files': len(status.get('files', [])),
+        return {**summary, 'cache_reused_files': summary['reused_files'], 'files': patch_info.file_count(settings.PATCH_DIR),
                 'duration_s': round(prog['finished_at'] - prog['started_at'], 1)}
 
     build_cancel.clear()

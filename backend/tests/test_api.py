@@ -685,7 +685,7 @@ def test_build_progress_cache_and_up_to_date(client):
     assert first['cache_reused_files'] == 0 and second['cache_reused_files'] > 0  # the texts came from the cache
     assert second['files'] > 0 and second['duration_s'] >= 0
     patch = client.get('/api/status').json()['patch']
-    assert patch['built'] and patch['up_to_date'] and patch['files']
+    assert patch['built'] and patch['up_to_date'] and set(patch) == {'built', 'built_at', 'up_to_date'}
     status = client.get('/api/status').json()
     assert status['config'].get('adjust_birthdates') is None and status['birthdate_years'] >= 13  # on by default
     # the age setting changes what the build writes: the patch built with the other one is not up to date

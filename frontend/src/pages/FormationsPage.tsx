@@ -50,7 +50,7 @@ export function FormationsPage() {
     mutationFn: ({ id, hidden }: { id: number; hidden: boolean }) => api.setFormationHidden(id, hidden),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['formations'] })
-      void qc.invalidateQueries({ queryKey: ['issues'] })
+      void qc.invalidateQueries({ queryKey: ['status'] })
     },
     onError: (e: Error) => toast.error(e.message),
   })

@@ -36,18 +36,21 @@ export function AdboardsPage() {
   const selection = useListSelection(boards.filter((b) => b.is_new || b.edited).map((b) => b.id), data?.own_count, () => api.pickAdboards({ ...list.request, own_ids: 'true' }))
   const sortState = { sort: list.sort, dir: list.dir, update: list.update, current: data?.sort ?? '', currentDir: data?.dir ?? '' }
   const [creating, setCreating] = useState(false)
+  const refresh = () => {
+    for (const k of ['adboards', 'status']) void qc.invalidateQueries({ queryKey: [k] })
+  }
   const create = useMutation({
     mutationFn: (n: { name: string; copyOf: number | null }) => api.createAdboard({ name: n.name, copy_of: n.copyOf ?? undefined }),
     onSuccess: (board) => {
       setCreating(false)
-      void qc.invalidateQueries({ queryKey: ['adboards'] })
+      refresh()
       navigate(`/adboards/${board.id}`, { state: from.state })
     },
     onError: (e: Error) => toast.error(e.message),
   })
   const hide = useMutation({
     mutationFn: ({ id, hidden }: { id: number; hidden: boolean }) => api.setAdboardHidden(id, hidden),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['adboards'] }),
+    onSuccess: refresh,
     onError: (e: Error) => toast.error(e.message),
   })
   return (

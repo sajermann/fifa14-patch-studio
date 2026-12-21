@@ -114,7 +114,7 @@ export function AdboardPage() {
   const copy = useMutation({
     mutationFn: () => api.createAdboard({ name: t('adboards.copyName', { name: data ? nameOf(data) : '' }), copy_of: id }),
     onSuccess: (board) => {
-      void qc.invalidateQueries({ queryKey: ['adboards'] })
+      for (const k of ['adboards', 'status']) void qc.invalidateQueries({ queryKey: [k] })
       toast.success(t('adboards.copied'))
       navigate(`/adboards/${board.id}`, { state: from.state })
     },
