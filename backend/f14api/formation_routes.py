@@ -1,7 +1,6 @@
 """Formations: the game's 33 (read only: copy one to change it) and the user's (create, copy, save, hide, delete),
 each written as a generic formation the teams with it point at (f14mod.formation, builder.add_project_formations).
 Registered by main (imported before the interface's catch-all route)."""
-import datetime
 from typing import Optional
 
 from pydantic import BaseModel
@@ -12,46 +11,19 @@ from . import paging, queries
 from .main import ApiError, app, db, game, lang, project
 
 
-def _iso(t):
-    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ') if t else None
-
-
 def _ready():
     if game.state != 'ready':
         raise ApiError(409, 'game_not_ready')
 
 
-def _teams(con, fid: int) -> list[dict]:
-    """The teams whose saved formation is this one."""
-    rows = con.execute(
-        f"SELECT t.id, {queries._team_name('full')} AS name, t.is_new, t.has_crest, "  # noqa: SLF001
-        "(SELECT updated_at FROM p.pictures WHERE kind = 'team' AND id = t.id AND slot = 'crest') AS own_crest "
-        "FROM v_teams t WHERE t.id IN (SELECT id FROM p.fields WHERE kind = 'team' AND field = 'formation' "
-        "AND json_extract(value, '$') = :fid) ORDER BY t.id", {'fid': fid, 'lang': lang()})
-    return [{**dict(r), 'is_new': bool(r['is_new']), 'has_crest': bool(r['has_crest'])} for r in rows]
-
-
 def _detail(con, fid: int) -> dict:
-    p = project()
-    shape = p.formation(fid) if fid > fifa14.GAME_FORMATIONS else None
-    if shape is not None:
-        base = queries.formation_row(con, shape['base']) or {'columns': {}}
-        columns = {**base['columns'], **shape['columns']}  # what the drawing leaves out is its base's
-        created_at, updated_at = p.dates('formation', fid)
-        out = {'id': fid, 'is_new': True, 'name': shape['name'], 'base': shape['base'],
-               'hidden': fid in p.hidden('formation'), 'created_at': _iso(created_at), 'updated_at': _iso(updated_at)}
-    else:
-        row = queries.formation_row(con, fid, lang())
-        if row is None:
-            raise ApiError(404, 'not_found')
-        columns = row['columns']
-        out = {'id': fid, 'is_new': False, 'name': row['name'], 'base': fid, 'hidden': False,
-               'created_at': None, 'updated_at': None}
-    columns = {c: columns[c] for c in formation.COLUMNS if c in columns}
+    out = queries.formation_detail(con, lang(), fid)
+    if out is None:
+        raise ApiError(404, 'not_found')
     # the edit screen's form, as the other screens: the name and the drawing of a formation of the user
-    return {**out, 'columns': columns, 'positions': formation.positions_of(columns), 'teams': _teams(con, fid),
+    return {**out, 'positions': formation.positions_of(out['columns']),
             'fields': [], 'values': {'name': '', 'columns': None}, 'edited': False,
-            'saved': {'name': out['name'], 'columns': columns} if out['is_new'] else {}}
+            'saved': {'name': out['name'], 'columns': out['columns']} if out['is_new'] else {}}
 
 
 @app.get('/api/formations')

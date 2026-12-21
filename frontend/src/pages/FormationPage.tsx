@@ -28,7 +28,7 @@ import { useI18n, type MessageKey } from '@/i18n'
 import { BackButton, useBack, useFrom } from '@/lib/back'
 import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
-import { useOptions, useToken } from '@/state/queries'
+import { usePositions, useToken } from '@/state/queries'
 
 // the game's "work rate" of a slot (attackingrole_<i> / defensiverole_<i>, tests FD2/FD3): 0 medium, 1 low, 2 high,
 // 3 default (the game's own formations: 3 everywhere)
@@ -77,7 +77,7 @@ export function FormationPage() {
   const token = useToken()
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const positions = (useOptions().data?.positions ?? []).filter((p) => p.id >= 0 && p.id <= 27)
+  const positions = usePositions().filter((p) => p.id >= 0 && p.id <= 27)
   const queryKey = ['formation', token, id]
   const { data, isLoading, error } = useQuery({
     queryKey,

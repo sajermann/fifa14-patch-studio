@@ -1,7 +1,8 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api } from '@/api/client'
-import type { TournamentCalendar, TournamentError, TournamentFormat, TournamentPhase, TournamentRules, TournamentStage } from '@/api/types'
+import type { TournamentCalendar, TournamentError, TournamentDetail, TournamentFormat, TournamentPhase, TournamentRules, TournamentStage } from '@/api/types'
+import { sameForm } from '@/components/common/edit'
 import { hasMessage, useI18n, type MessageKey, type TFunction } from '@/i18n'
 import { useStatus, useToken } from '@/state/queries'
 
@@ -97,8 +98,9 @@ export function useTournamentOptions(open: boolean) {
   return useQuery({ queryKey: ['tournaments', 'options', token, lang], queryFn: api.tournamentOptions, enabled: !!token && open })
 }
 
-/** What the rules on the screen give today, asked a moment after they stop changing. */
-export function useTournamentPreview(id: number, rules: TournamentRules | null) {
+/** What the rules on the screen give today: the saved ones' comes with the tournament (`saved`), changed ones are asked a
+ * moment after they stop changing. */
+export function useTournamentPreview(id: number, rules: TournamentRules | null, saved: TournamentDetail | undefined) {
   const token = useToken()
   const text = rules ? JSON.stringify(rules) : ''
   const [asked, setAsked] = useState(text)
@@ -106,11 +108,12 @@ export function useTournamentPreview(id: number, rules: TournamentRules | null) 
     const timer = setTimeout(() => setAsked(text), 250)
     return () => clearTimeout(timer)
   }, [text])
+  const known = !!saved && !!rules && sameForm(rules, tidy(saved.saved))
   const query = useQuery({
-    queryKey: ['tournaments', 'preview', token, id, asked],
+    queryKey: ['tournament-preview', token, id, asked],
     queryFn: () => api.previewTournament(id, JSON.parse(asked) as TournamentRules),
-    enabled: !!token && !!asked,
-    placeholderData: keepPreviousData,
+    enabled: !!token && !known && !!asked && asked === text,
+    placeholderData: (previous) => previous ?? saved?.preview,
   })
-  return { data: query.data, busy: query.isFetching || asked !== text }
+  return known ? { data: saved?.preview, busy: false } : { data: query.data, busy: query.isFetching || asked !== text }
 }

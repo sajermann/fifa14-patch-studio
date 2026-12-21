@@ -168,6 +168,8 @@ export interface Status {
   setup: { required: boolean; reasons: ('game_dir' | 'terms')[]; terms_version: number }
   /** how many years earlier the build writes the typed birth dates when adjust_birthdates is on */
   birthdate_years?: number
+  /** the positions of the pitch (code and short name) */
+  positions: Ref[]
 }
 
 /** POST /api/setup/apply: the first-run choices. */
@@ -797,6 +799,8 @@ export interface PlayerDetail extends EditForm, Dated {
   hidden: boolean
   max_squad: number
   attributes: Record<string, number>
+  /** every trait there is (the Traits tab) */
+  trait_keys: string[]
   teams: PlayerTeam[]
   raw: Raw
 }
@@ -804,7 +808,6 @@ export interface PlayerDetail extends EditForm, Dated {
 /** The values the screen offers for the player's codes and the traits (GET /api/player-options). */
 export interface PlayerOptions {
   codes: Record<string, number[]>
-  traits: string[]
   /** codes with pictures (front view of the generic head / hair) */
   thumbs: string[]
   hair_colors: string[]
@@ -874,7 +877,6 @@ export interface PackFace {
 
 export interface Options {
   leagues: Ref[]
-  positions: Ref[]
   languages: string[]
   nations: Ref[]
   teams: Ref[]
@@ -1460,6 +1462,8 @@ export interface TournamentDetail extends TournamentRow, EditForm {
   team_rows: TeamRow[]
   /** The tournament of the game its trophy (`trophy`) is from. */
   trophy_name: string | null
+  /** What the saved rules give today. */
+  preview: TournamentPreview
   /** What a tournament can be made of. */
   options: TournamentOptions
   names: NameTable

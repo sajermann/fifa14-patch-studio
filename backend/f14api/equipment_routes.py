@@ -104,10 +104,15 @@ def _whole(r: dict, fit, uses: dict) -> dict:
     }
 
 
+def _worn(every: list[str]) -> tuple[str, list[str]]:
+    """Who wears the kinds of a screen, as queries.equipment takes it."""
+    owner = 'player' if patchlimits.LIMITS[every[0]].owner == 'player' else 'team'  # (a kit font: the kits' teams)
+    return owner, limits.worn_tables(every)
+
+
 def _listing(con, kinds: list[str], every: list[str], **asked) -> dict:
     """queries.equipment's page with its lines whole, and the `limits` of `every` kind of the screen."""
-    owner = 'player' if patchlimits.LIMITS[every[0]].owner == 'player' else 'team'  # (a kit font: the kits' teams)
-    out = queries.equipment(con, lang(), kinds, worn=(owner, limits.worn_tables(every)), **asked)
+    out = queries.equipment(con, lang(), kinds, worn=_worn(every), **asked)
     counted = out.pop('uses')
     fits = limits.fits_of(con, game.files(), project(), every, _game_codes, counted)
     if len(every) == 1:  # the codes a new item may still take
@@ -117,28 +122,17 @@ def _listing(con, kinds: list[str], every: list[str], **asked) -> dict:
     return out
 
 
-def worn(con, kind: str, owner: dict) -> list[dict]:
-    """The items a player (boot, glove) or a team (ball) wears, as the card on their screen shows them (`owner` = their
-    detail): the one saved, and the game's (what "use the default" goes back to). None worn = not there."""
-    field = equipment.FIELDS[kind][1]
-    codes = list(dict.fromkeys(c for c in (owner['saved'].get(field), owner['values'].get(field)) if c))
-    out = []
-    for code, own in queries.kept(con, kind, codes, EQUIPMENT_PICTURE).items() if codes else ():
-        if not own['is_new'] and code not in _game_codes(kind):
-            continue
-        saved = own['fields']
-        out.append({'code': code, 'is_new': own['is_new'], 'name': saved.get('name') or '',
-                    'game_name': None if own['is_new'] else _game_names(kind).get(code),
-                    'credits': saved.get('credits') or '', 'hidden': own['hidden'], 'picture': own['picture'],
-                    'version': own['changed'] or 0, 'listed': kind != 'glove' or code in _game_codes('glove')})
-    return out
-
-
 def _detail(kind: str, code: int) -> dict:
-    if not _exists(kind, code):
-        raise ApiError(404, 'not_found')
+    """An item whole, in one query; one of the user's takes one more, how its kind fits the patch (a choice among every
+    item of the kind, which the game's own items are not part of)."""
     with db() as con:
-        return _listing(con, [kind], [kind], only=code)['items'][0]
+        out = queries.equipment(con, lang(), [kind], worn=_worn([kind]), only=code)
+        if not out['items']:
+            raise ApiError(404, 'not_found')
+        item, counted, fit = out['items'][0], out['uses'], None
+        if item['is_new']:
+            fit = limits.fits_of(con, game.files(), project(), [kind], _game_codes, counted)[kind]
+    return _whole(item, fit, counted.get(kind, {}))
 
 
 def _game_fonts() -> dict[int, list[int]]:

@@ -242,6 +242,20 @@ class CreatedStadiumFiles:
         return self.files.exists(path)
 
 
+class SceneList:
+    """Which of its files a stadium has, knowing its own already ({name: size}, as in stadium_scene) and the stadium whose
+    files it starts from (None = from scratch): nothing is read or asked of the project."""
+
+    def __init__(self, files, sid: int, own: dict[str, int], template: int | None):
+        self.files, self.sid, self.own, self.template = files, sid, own, template
+
+    def exists(self, path: str) -> bool:
+        """A file of the scene (not a menu picture)."""
+        if self.own:
+            return _marked(path, self.sid) in self.own
+        return self.template is not None and self.files.exists(_moved(path, self.sid, self.template))
+
+
 def picture_slot(variant: int) -> str:
     """The project's picture slot of a stadium's menu picture."""
     return STADIUM_PICTURE.format(variant)

@@ -26,7 +26,7 @@ import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { api, type ListParams } from '@/api/client'
 import { pickedRow, usePickerList } from '@/lib/pickerList'
-import { useOptions, useStatus } from '@/state/queries'
+import { usePositions, useStatus } from '@/state/queries'
 
 export const ALL = '*'
 export type Fields = Record<string, FieldValue>
@@ -65,7 +65,7 @@ const canonical = (value: unknown): unknown =>
         .map((k) => [k, canonical((value as Record<string, unknown>)[k])])
     : value
 
-const sameForm = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b))
+export const sameForm = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b))
 
 // ---- the CRUD of one entity -------------------------------------------------------------------------------------
 
@@ -643,7 +643,7 @@ export const LEAGUE_COUNTRIES = { own: 'countryid', extra: 'extra_countries', hi
 function FieldInput({ spec, value, original, onChange, roster, bar, refs }: { refs?: EditForm['refs']; spec: FieldSpec; value: FieldValue | undefined; original: FieldValue | undefined; onChange: (v: FieldValue) => void; roster?: RosterRow[]; bar?: boolean }) {
   const { t } = useI18n()
   const { label, option } = useFieldLabel()
-  const options = useOptions().data
+  const positions = usePositions()
   const current = value === undefined ? original : value
   const changed = value !== undefined && value !== '' && !sameValue(value, original)
   const ring = changed ? 'border-primary' : undefined
@@ -681,7 +681,7 @@ function FieldInput({ spec, value, original, onChange, roster, bar, refs }: { re
     case 'select':
       return select(spec.options.map((o) => ({ id: o, name: option(spec.name, o) })))
     case 'position':
-      return select(options?.positions ?? [])
+      return select(positions)
     case 'nation':
     case 'team':
       return (

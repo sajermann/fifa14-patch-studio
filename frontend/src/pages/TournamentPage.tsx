@@ -129,7 +129,7 @@ export function TournamentPage() {
     invalid: (f) => !f.names.full?.[ALL]?.trim(),
   })
   const rules = tidy(entity.form.fields) as TournamentRules
-  const preview = useTournamentPreview(id, data && rules.format ? rules : null)
+  const preview = useTournamentPreview(id, data && rules.format ? rules : null, data)
   const change = (values: Partial<TournamentRules>) => {
     for (const [name, value] of Object.entries(values)) entity.setField(name, (value ?? null) as FieldValue)
   }

@@ -31,7 +31,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useI18n, type MessageKey } from '@/i18n'
 import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
-import { useOptions } from '@/state/queries'
+import { usePositions } from '@/state/queries'
 import { autoLineup } from './autoLineup'
 import { GENERATED_SQUAD, generatePlan } from './generatePlan'
 import { BENCH, RESERVE } from './pending'
@@ -156,7 +156,7 @@ export function TeamSquad({
   linkState?: unknown
 }) {
   const { t } = useI18n()
-  const positions = useOptions().data?.positions ?? []
+  const positions = usePositions()
   const [adding, setAdding] = useState(false)
   const [pickingFormation, setPickingFormation] = useState(false)
   const [added, setAdded] = useState<Record<number, PlayerInfo>>({})

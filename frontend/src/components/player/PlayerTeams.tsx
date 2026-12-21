@@ -17,7 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useI18n } from '@/i18n'
 import { useFrom } from '@/lib/back'
 import { cn } from '@/lib/utils'
-import { useOptions } from '@/state/queries'
+import { usePositions } from '@/state/queries'
 
 /** The teams of a player as the screen keeps them (saved with Save). */
 export const savedTeams = (player: PlayerDetail): PlayerTeamBody[] =>
@@ -32,7 +32,7 @@ export const sameTeams = (a: PlayerTeamBody[], b: PlayerTeamBody[]) =>
 export function PlayerTeams({ player, rows, setRows }: { player: PlayerDetail; rows: PlayerTeamBody[]; setRows: (rows: PlayerTeamBody[]) => void }) {
   const { t } = useI18n()
   const from = useFrom(player.name)
-  const positions = useOptions().data?.positions ?? []
+  const positions = usePositions()
   const [adding, setAdding] = useState(false)
   const [names, setNames] = useState<Record<number, string>>({})
   const known = Object.fromEntries(player.teams.map((tm) => [tm.id, tm]))

@@ -75,6 +75,24 @@ def test_an_equipment_list_is_its_page_and_its_limit(client, statements, kind):
     assert len(read) == 2 and ' LIMIT ' in read[0] and 'p.created' in read[1], read
 
 
+@pytest.mark.parametrize('kind', ['boot', 'glove', 'ball', 'eyes', 'hair', 'beard', 'numberfont', 'namefont'])
+def test_an_equipment_screen_is_its_item_and_its_limit(client, statements, kind):
+    """An item of the game's = one query; one of the user's = one more, the patch's limit."""
+    game = client.get(f'/api/picker/equipment/{kind}?origin=original').json()['items'][0]['code']
+    asked = {game: 1}
+    if kind != 'beard':  # (only packages bring beards)
+        asked[client.post(f'/api/equipment/{kind}', json={'name': 'N01'}).json()['code']] = 2
+    for code, queries_made in asked.items():
+        client.get(f'/api/equipment/{kind}/{code}')  # (the game's codes are read once per game)
+        statements.clear()
+        assert client.get(f'/api/equipment/{kind}/{code}').status_code == 200
+        read = [s for s in statements if s.split()[0] in ('SELECT', 'WITH')]
+        assert len(read) == queries_made, read
+        if code != game:
+            client.delete(f'/api/equipment/{kind}/{code}')
+    assert client.get(f'/api/equipment/{kind}/999999').status_code == 404
+
+
 def test_a_list_names_the_first_wearers_and_counts_them_all(client, monkeypatch):
     code = client.post('/api/equipment/boot', json={'name': 'N01'}).json()['code']
     made = [client.post('/api/players', json={'template': fakegame.STAR, 'fields': {
@@ -294,9 +312,177 @@ def test_a_tournament_is_the_same_in_the_list_and_on_its_screen(client):
         for line in lines:
             screen = client.get(f"/api/tournaments/{line['id']}").json()
             assert line == {k: screen[k] for k in line}
+            # what is stored of it is what its rules give when asked, and its choices are the New dialog's
+            assert screen['preview'] == client.post('/api/tournaments/preview', json={
+                'id': line['id'], 'rules': screen['saved']}).json()
+            assert screen['options'] == client.get('/api/tournaments/options').json()
         assert (lines[0]['first'], lines[0]['last'], lines[0]['error']) == ('2013-03-03', '2013-03-03', None)
         assert lines[1]['first'] < lines[1]['last'] and lines[1]['leagues'] == [fakegame.LEAGUE]
     finally:
         for oid in made:
             client.delete(f'/api/tournaments/{oid}')
         client.delete(f'/api/leagues/{fakegame.LEAGUE}/teams')
+
+
+def test_the_game_is_not_read_again_on_every_start(client):
+    """The cache keeps the game's own mark: without it, opening the app builds the cache again."""
+    kept = catalog.read_meta(main.game.catalog_path)['fingerprint']
+    assert kept == catalog.fingerprint(main.game.files()) and kept.startswith(main.game.token)
+
+
+@pytest.mark.parametrize('url', ['/api/countries/54', '/api/countries/{country}', f'/api/leagues/{fakegame.LEAGUE}',
+                                 '/api/leagues/{league}', f'/api/teams/{fakegame.TEAM}', '/api/teams/{team}',
+                                 '/api/stadiums/3', '/api/stadiums/{stadium}', f'/api/players/{fakegame.SHARED}',
+                                 '/api/players/{player}', '/api/formations/8', '/api/formations/{formation}',
+                                 '/api/adboards/1', '/api/adboards/{board}', '/api/tournaments/{tournament}'])
+def test_a_detail_screen_is_one_query(client, statements, url):
+    ids = {'country': client.post('/api/countries', json={'names': {'full': {'*': 'N01'}}, 'template': 54}).json()['id'],
+           'league': client.post('/api/leagues', json={'names': {'full': {'*': 'N02'}}, 'template': fakegame.LEAGUE,
+                                                       'fields': {'countryid': 54}, 'copy_teams': True}).json()['id'],
+           'team': client.post('/api/teams', json={'names': {'full': {'*': 'N04'}}, 'copy': True, 'template': fakegame.TEAM,
+                                                   'league_ids': [fakegame.LEAGUE]}).json()['id'],
+           'stadium': client.post('/api/stadiums', json={'names': {'full': {'*': 'N05'}}, 'template': 3}).json()['id']}
+    ids['player'] = client.post('/api/players', json={'fields': {'name.last': 'N06'}, 'template': fakegame.STAR,
+                                                      'team': ids['team']}).json()['id']
+    client.put(f"/api/teams/{ids['team']}/stadium", json={'stadium': ids['stadium']})
+    board = client.post('/api/adboards', json={'name': 'N03'}).json()['id']
+    ids['board'] = board
+    ids['formation'] = client.post('/api/formations', json={'name': 'N07', 'copy_of': 8}).json()['id']
+    client.put(f"/api/teams/{ids['team']}", json={'fields': {'formation': ids['formation']}})
+    ids['tournament'] = client.post('/api/tournaments', json={'names': {'full': {'*': 'N08'}}, 'rules': {
+        'format': 'cup', 'teams': {'mode': 'teams', 'teams': [ids['team'], fakegame.TEAM]}}}).json()['id']
+    client.put(f"/api/leagues/{ids['league']}/adboard", json={'adboard': board})
+    client.put(f"/api/teams/{ids['team']}/adboard", json={'adboard': board})
+    try:
+        asked = url.format(**ids)
+        client.get(asked)
+        statements.clear()
+        assert client.get(asked).status_code == 200
+        read = [s for s in statements if s.lstrip().split()[0] in ('SELECT', 'WITH')]
+        assert len(read) == 1, read
+        assert client.get(url.split('{')[0].rstrip('/0123456789') + '/999999').status_code == 404
+    finally:
+        client.delete(f"/api/tournaments/{ids['tournament']}")
+        client.delete(f"/api/players/{ids['player']}")
+        client.delete(f"/api/teams/{ids['team']}")
+        client.delete(f"/api/formations/{ids['formation']}")
+        client.delete(f"/api/stadiums/{ids['stadium']}")
+        client.delete(f"/api/countries/{ids['country']}")
+        client.delete(f"/api/leagues/{ids['league']}")
+        client.delete(f'/api/adboards/{board}')
+
+
+def test_a_detail_shows_what_it_points_at_as_their_lists_do(client):
+    """Every line of another list on a screen has the same columns and values as in that list."""
+    def listed(url: str) -> dict:
+        return {r['id']: r for r in client.get(url).json()['items']}
+    country = client.post('/api/countries', json={'names': {'full': {'*': 'N01'}}}).json()['id']
+    league = f'/api/leagues/{fakegame.LEAGUE}'
+    board = client.post('/api/adboards', json={'name': 'N03'}).json()['id']
+    client.put(league, json={'names': {'full': {'*': 'N02'}}, 'fields': {'extra_countries': [country]}})
+    client.put(f'{league}/teams', json={'team_ids': [fakegame.SMALL_TEAM]})
+    client.put(f'{league}/adboard', json={'adboard': board})
+    try:
+        shown = client.get(league).json()
+        countries, teams = listed('/api/countries'), listed('/api/teams')
+        assert {c['id'] for c in shown['countries']} == {shown['country_id'], country}
+        assert all(c == countries[c['id']] for c in shown['countries'])
+        assert [t['id'] for t in shown['teams']] == shown['team_ids'] == [fakegame.SMALL_TEAM]
+        assert shown['game_teams'] and all(t == teams[t['id']] for t in shown['teams'] + shown['game_teams'])
+        assert shown['adboard'] == client.get(f'/api/adboards/{board}').json()
+        assert shown['refs']['nation'][str(country)] == 'N01'
+        leagues = listed('/api/leagues')
+        for cid in (shown['country_id'], country):
+            screen = client.get(f'/api/countries/{cid}').json()
+            assert {k: screen[k] for k in countries[cid]} == countries[cid]
+            assert fakegame.LEAGUE in {x['id'] for x in screen['leagues']}
+            assert all(x == leagues[x['id']] for x in screen['leagues'])
+    finally:
+        client.delete(f'{league}/teams')
+        client.delete(f'{league}/edits')
+        client.put(f'{league}/adboard', json={'adboard': None})
+        client.delete(f'/api/countries/{country}')
+        client.delete(f'/api/adboards/{board}')
+
+
+def test_a_team_shows_what_it_has_as_their_own_screens_do(client):
+    """Its leagues, formations, stadium, ball and board: the same columns and values as in their lists and screens."""
+    team = f'/api/teams/{fakegame.TEAM}'
+    player = client.post('/api/players', json={'fields': {'name.last': 'N01'}}).json()['id']
+    board = client.post('/api/adboards', json={'name': 'N02'}).json()['id']
+    ball = client.post('/api/equipment/ball', json={'name': 'N03'}).json()['code']
+    client.put(team, json={'fields': {'balltype': ball}})
+    client.put(f'{team}/adboard', json={'adboard': board})
+    client.put(f'{team}/stadium', json={'stadium': 3})
+    client.put(f'{team}/roster', json={'rows': [{'player': fakegame.STAR, 'jersey': 10, 'slot': 28},
+                                                {'player': player, 'hidden': True}]})
+    try:
+        shown = client.get(team).json()
+        row = next(t for t in client.get('/api/teams').json()['items'] if t['id'] == fakegame.TEAM)
+        assert {k: shown[k] for k in row} == row
+        leagues = {r['id']: r for r in client.get('/api/leagues').json()['items']}
+        assert shown['leagues'] and all(r == {**leagues[r['id']], 'hidden_here': False} for r in shown['leagues'])
+        stadium = client.get('/api/stadiums/3').json()
+        assert fakegame.TEAM in {t['id'] for t in stadium.pop('teams')} and shown['stadiums'] == [stadium]
+        assert shown['stadium_ids'] == [3] and not shown['stadium_changed']  # (the game's own one)
+        assert shown['adboard'] == client.get(f'/api/adboards/{board}').json()
+        assert [(b['code'], b['is_new'], b['name']) for b in shown['balls']] == [
+            (ball, True, 'N03'), (fakegame.GAME_BALL, False, '')]
+        assert [(p['id'], p['jersey'], p['link_position'], p['hidden'], p['is_new']) for p in shown['roster']] == [
+            (fakegame.STAR, 10, 28, False, False), (player, None, 29, True, True)]
+        listed = {f['id']: f for f in client.get('/api/picker/formations').json()['items']}
+        assert shown['formations'] and all(f.items() <= listed[f['id']].items() for f in shown['formations'])
+        assert not {'look_from', 'pictures', 'has_source'} & set(shown)
+    finally:
+        client.put(f'{team}/adboard', json={'adboard': None})
+        client.put(f'{team}/stadium', json={'stadium': None})
+        client.put(f'{team}/roster', json={'rows': None})
+        client.delete(f'{team}/edits')
+        client.delete(f'/api/adboards/{board}')
+        client.delete(f'/api/equipment/ball/{ball}')
+        client.delete(f'/api/players/{player}')
+
+
+def test_a_player_shows_his_teams_and_what_he_wears(client):
+    player, team = f'/api/players/{fakegame.STAR}', f'/api/teams/{fakegame.SMALL_TEAM}'
+    boot = client.post('/api/equipment/boot', json={'name': 'N01', 'credits': 'N02'}).json()['code']
+    client.put(player, json={'fields': {'shoetypecode': boot}})
+    client.put(f'{team}/roster', json={'rows': [{'player': fakegame.STAR, 'jersey': 7, 'slot': 28},
+                                                {'player': fakegame.SHARED, 'hidden': True}]})
+    try:
+        shown = client.get(player).json()
+        teams = {t['id']: t for t in shown['teams']}
+        assert set(teams) == {fakegame.TEAM, fakegame.SMALL_TEAM}
+        small = teams[fakegame.SMALL_TEAM]
+        assert (small['jersey'], small['position'], small['squad_size'], small['hidden']) == (7, 28, 1, False)
+        full = client.get(f'/api/teams/{fakegame.TEAM}').json()
+        assert teams[fakegame.TEAM]['squad_size'] == len(full['roster'])
+        lineup = next(f['positions'] for f in full['formations'] if f['id'] == full['values']['formation'])
+        assert teams[fakegame.TEAM]['slots'] == lineup
+        assert [(b['code'], b['is_new'], b['name'], b['credits']) for b in shown['boots']][0] == (boot, True, 'N01', 'N02')
+        assert shown['nationality_name'] == shown['refs']['nation'].get(str(shown['nationality']))
+    finally:
+        client.put(f'{team}/roster', json={'rows': None})
+        client.delete(f'{player}/edits')
+        client.delete(f'/api/equipment/boot/{boot}')
+
+
+def test_a_league_knows_its_tournament_at_once(client):
+    """Also in the answer of the save that changes it, before the tournaments are worked out again."""
+    league = f'/api/leagues/{fakegame.LEAGUE}'
+    client.put(f'{league}/teams', json={'team_ids': [fakegame.TEAM, fakegame.SMALL_TEAM]})
+    rules = {'format': 'league', 'country': 54, 'teams': {'mode': 'leagues', 'leagues': [fakegame.LEAGUE]}}
+    oid = client.post('/api/tournaments', json={'names': {'full': {'*': 'N01'}}, 'rules': rules}).json()['id']
+    try:
+        assert client.get(league).json()['tournament_id'] == oid
+        # one team is not a tournament
+        assert client.put(f'{league}/teams', json={'team_ids': [fakegame.TEAM]}).json()['tournament_id'] is None
+        assert client.get(league).json()['tournament_id'] is None
+    finally:
+        client.delete(f'/api/tournaments/{oid}')
+        client.delete(f'{league}/teams')
+
+
+def test_the_positions_come_with_the_status(client):
+    assert client.get('/api/status').json()['positions'][0] == {'id': 0, 'name': 'GK'}
+    assert 'positions' not in client.get('/api/options').json()

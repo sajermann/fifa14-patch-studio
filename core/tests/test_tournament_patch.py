@@ -168,3 +168,25 @@ def test_a_schema_21_project_opens_as_it_is(tmp_path):
     con.close()
     new = Project(path)
     assert new.created('league') == [400] and new.created('tournament') == [] and new.names('tournament', 3001) == {}
+
+
+def test_a_schema_26_project_works_its_tournaments_out_again(tmp_path):
+    """Schema 26 stored them without what the tournament's screen shows; the user's own tournament stays as it is."""
+    path = str(tmp_path / 'project.sqlite')
+    project = Project(path)
+    project.create('tournament', 3001, {'full': {'*': 'A01'}}, {'format': 'cup'})
+    con = project.connect()
+    con.executescript("""
+        DROP TABLE tournament_today; DROP TABLE tournament_total;
+        CREATE TABLE tournament_today (tournament_id INTEGER PRIMARY KEY, teams INTEGER, leagues TEXT, first TEXT,
+                                       last TEXT, error TEXT);
+        CREATE TABLE tournament_total (made_from TEXT, stay INTEGER);
+        INSERT INTO tournament_today VALUES (3001, 2, '[]', NULL, NULL, NULL);
+        INSERT INTO tournament_total VALUES ('game 1', 3);
+        UPDATE meta SET value = '26' WHERE key = 'schema';""")
+    con.close()
+    project = Project(path)
+    assert project.tournaments_from() is None
+    project.store_tournaments('game 2', lambda: ([(3001, 2, '[]', None, None, None, '{}')], {13}, 4, '[]'))
+    assert project.tournaments_from() == 'game 2'
+    assert project.fields('tournament', 3001) == {'format': 'cup'}

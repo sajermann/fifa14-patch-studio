@@ -32,7 +32,7 @@ import { LoadingBlock } from '@/components/layout/LoadingBlock'
 import { useI18n } from '@/i18n'
 import { BackButton, useBack, useTabParam } from '@/lib/back'
 import { toast } from '@/lib/notify'
-import { useStatus, useToken } from '@/state/queries'
+import { usePlayerOptions, useStatus, useToken } from '@/state/queries'
 import { ExportButton } from '@/components/common/ShareExport'
 
 const TABS = ['data', 'ratings', 'traits', 'look', 'accessories', 'raw'] as const
@@ -41,9 +41,8 @@ const NAME_FIELDS = ['name.first', 'name.last', 'name.common']
 /** The codes of one group (accessories, animations): the game's values, chosen with the arrows (the Street Studio's
  * Stepper); "default" = the game's value. */
 function CodeGroup({ player, group, fields, setField, title, description }: { player: PlayerDetail; group: string; fields: Record<string, unknown>; setField: (n: string, v: number | null) => void; title: string; description?: string }) {
-  const token = useToken()
   const { label, option } = useFieldLabel()
-  const options = useQuery({ queryKey: ['player-options', token], queryFn: api.playerOptions, enabled: !!token, staleTime: Infinity }).data
+  const options = usePlayerOptions()
   const specs = player.fields.filter((f) => f.group === group)
   return (
     <Section title={title} description={description}>
@@ -81,8 +80,8 @@ export function PlayerPage() {
   const lang = useStatus().data?.names_language ?? 'eng_us'
   const queryKey = ['player', token, lang, id]
   const { data, isLoading } = useQuery({ queryKey, queryFn: () => api.player(id), enabled: !!token })
-  const options = useQuery({ queryKey: ['player-options', token], queryFn: api.playerOptions, enabled: !!token, staleTime: Infinity }).data
   const tabs = useTabParam(TABS[0])
+  const options = usePlayerOptions(tabs.value === 'look' || tabs.value === 'accessories')
   const back = useBack({ to: '/players', label: { key: 'nav.players' } })
   const hide = usePendingHide(data?.hidden)
   const [deleting, setDeleting] = useState(false)
@@ -223,7 +222,7 @@ export function PlayerPage() {
           {editor(['pace', 'shooting', 'passing', 'dribbling', 'defending', 'physical', 'goalkeeping'], 'md:grid-cols-2 xl:grid-cols-4', true)}
         </TabsContent>
         <TabsContent value="traits">
-          <PlayerTraits all={options?.traits ?? []} value={fields.traits} original={data.values.traits} onChange={(v) => entity.setField('traits', v)} />
+          <PlayerTraits all={data.trait_keys} value={fields.traits} original={data.values.traits} onChange={(v) => entity.setField('traits', v)} />
         </TabsContent>
         <TabsContent value="look">
           <PlayerLook

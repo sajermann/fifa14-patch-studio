@@ -129,6 +129,8 @@ Schema 26 (21/12/2026) adds what the tournaments are today, for the list: `tourn
 `tournament_out` (the game's that leave the patch) and `tournament_total` (one row: what they were worked out from).
 They depend on the leagues, teams, squads, countries and rules, so triggers (TOURNAMENT_TRIGGERS) drop that row when one of
 them changes, whoever writes it, and f14api.tournament_data works them out again after the save or import.
+Schema 27 (21/12/2026) adds to them what the tournament's screen shows: `tournament_today.preview` (the phases with
+their dates and the ready-made formats that fit) and `tournament_total.leagues` (the leagues the patch will have).
 """
 import hashlib
 import json
@@ -139,7 +141,7 @@ import time
 from . import fifa14, formation as formations, overall
 from .filestore import CHANTS, EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, GENERIC, PICTURES, STADIUMS, FileStore, StoredFile
 
-SCHEMA_VERSION = 26  # 23: team_chants; 24: origin_groups; 25: player_overalls; 26: tournament_today
+SCHEMA_VERSION = 27  # 24: origin_groups; 25: player_overalls; 26: tournament_today; 27: its preview
 FILES_SUFFIX = '_files'  # project.sqlite keeps its files in project_files/ (f14mod.filestore)
 DEFAULT_LANG = '*'
 KINDS = ('team', 'league', 'player', 'country', 'stadium', 'adboard', 'boot', 'glove', 'ball', 'formation', 'eyes',
@@ -194,9 +196,9 @@ CREATE TABLE IF NOT EXISTS stadium_names (stadium_id INTEGER, key TEXT, lang TEX
 CREATE TABLE IF NOT EXISTS tournament_names (tournament_id INTEGER, key TEXT, lang TEXT, text TEXT,
                                              PRIMARY KEY (tournament_id, key, lang));
 CREATE TABLE IF NOT EXISTS tournament_today (tournament_id INTEGER PRIMARY KEY, teams INTEGER, leagues TEXT,
-                                             first TEXT, last TEXT, error TEXT);
+                                             first TEXT, last TEXT, error TEXT, preview TEXT);
 CREATE TABLE IF NOT EXISTS tournament_out (tournament_id INTEGER PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS tournament_total (made_from TEXT, stay INTEGER);
+CREATE TABLE IF NOT EXISTS tournament_total (made_from TEXT, stay INTEGER, leagues TEXT);
 CREATE TABLE IF NOT EXISTS team_stadiums (team_id INTEGER PRIMARY KEY, stadium_id INTEGER);
 CREATE TABLE IF NOT EXISTS team_adboards (team_id INTEGER PRIMARY KEY, adboard_id INTEGER);
 CREATE TABLE IF NOT EXISTS league_adboards (league_id INTEGER PRIMARY KEY, adboard_id INTEGER);
@@ -431,10 +433,10 @@ def equipment_missing(kind: str, files) -> list[str]:
     return [n for n in EQUIPMENT_NEEDS[kind] if n not in files]
 
 
-def put_tournaments(con: sqlite3.Connection, made_from: str, today, out, stay: int) -> None:
+def put_tournaments(con: sqlite3.Connection, made_from: str, today, out, stay: int, leagues: str) -> None:
     """Writes the tables of store_tournaments."""
     for table, rows in (('tournament_today', today), ('tournament_out', [(oid,) for oid in sorted(out)]),
-                        ('tournament_total', [(made_from, stay)])):
+                        ('tournament_total', [(made_from, stay, leagues)])):
         con.execute(f'DELETE FROM {table}')
         if rows:
             con.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(rows[0]))})", rows)
@@ -478,6 +480,10 @@ class Project:
                 con.execute('ALTER TABLE league_members ADD COLUMN hidden INTEGER DEFAULT 0')
             if 'folder_stadium' not in {r[1] for r in con.execute('PRAGMA table_info(stadium_sources)')}:
                 con.execute('ALTER TABLE stadium_sources ADD COLUMN folder_stadium INTEGER')
+            for table, column in (('tournament_today', 'preview'), ('tournament_total', 'leagues')):  # schema 26
+                if column not in {r[1] for r in con.execute(f'PRAGMA table_info({table})')}:
+                    con.execute(f'ALTER TABLE {table} ADD COLUMN {column} TEXT')
+                    con.execute('DELETE FROM tournament_total')  # worked out again when the project opens
             if found and row and int(row[0]) < 17:  # a formation drawing kept on a team becomes a formation
                 _absorb_formation_shapes(con, int(time.time()))
             if found and row and int(row[0]) < 19:  # the generic eyes a package brought become items of their own
@@ -537,7 +543,7 @@ class Project:
 
     def store_tournaments(self, made_from: str, work) -> None:
         """Stores what the tournaments are today. work() -> (the rows of tournament_today, the ids of tournament_out, how
-        many competitions of the game stay): it reads the project while nobody else can write to it."""
+        many competitions of the game stay, the leagues as JSON): it reads the project while nobody else can write to it."""
         con = self.connect()
         try:
             con.execute('BEGIN IMMEDIATE')

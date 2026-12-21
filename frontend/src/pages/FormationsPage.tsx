@@ -12,13 +12,13 @@ import { useI18n } from '@/i18n'
 import { useFrom } from '@/lib/back'
 import { FilterBar, FilterSelect, LIST_PAGE, ListPageHeader, Pager, ScrollTable, SearchInput, SortHead, useListState } from '@/lib/list'
 import { toast } from '@/lib/notify'
-import { useList, useOptions } from '@/state/queries'
+import { useList, usePositions } from '@/state/queries'
 
 const FILTERS = ['q', 'origin'] as const
 
 /** The positions of a formation in the game's short names, goalkeeper left out ("RB RCB LCB LB ..."). */
 export function usePositionsText() {
-  const positions = useOptions().data?.positions ?? []
+  const positions = usePositions()
   return (codes: number[]) => codes.slice(1).map((c) => positions.find((p) => p.id === c)?.name ?? String(c)).join(' ')
 }
 

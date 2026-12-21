@@ -163,7 +163,7 @@ def test_face_packs_and_options(client, tmp_path):
     client.delete(f'/api/players/{pid}/edits')
     assert main.project().player_files(pid) == {}
     options = client.get('/api/player-options').json()
-    assert 'flair' in options['traits'] and options['codes']['eyebrowcode'] == [0, 2]
+    assert 'flair' in client.get(f'/api/players/{pid}').json()['trait_keys'] and options['codes']['eyebrowcode'] == [0, 2]
     # only the values some face texture of the game has (the rest would show a checkered face)
     assert options['codes']['skintypecode'] == [0, 2] and options['codes']['sideburnscode'] == [0, 1]
     assert options['codes']['facialhaircolorcode'] == [0, 3]

@@ -206,9 +206,9 @@ def build(game_dir: str, path: str, progress=None) -> str:
                     search.setdefault(oid, set()).add(fold(text))
         rows += [(kind, code, 'full', lang, text) for kind, code, text in _equipment_names(parts)]
         for (oid, *_), title in game_tournaments:
-            for key, sid in (('full', f'TrophyName_{oid}'), ('title', title)):
+            for name, sid in (('full', f'TrophyName_{oid}'), ('title', title)):
                 if sid.startswith(TOURNAMENT_TITLES) and strings.get(sid):
-                    rows.append(('tournament', oid, key, lang, strings[sid]))
+                    rows.append(('tournament', oid, name, lang, strings[sid]))
         con.executemany('INSERT OR REPLACE INTO names VALUES (?,?,?,?,?)', rows)
 
     step('teams', 0.65)

@@ -36,7 +36,7 @@ def _exists(bid: int) -> bool:
 SHOWN = {b: adboards.competitions_of(b) for b in sorted(set(adboards.GAME_TABLE.values()))}
 
 
-def _whole(row: dict) -> dict:
+def whole(row: dict) -> dict:
     """A board as its screen and its list line get it (`row` = queries.adboards')."""
     name, competitions = row['name'], row.pop('competitions')
     out = {**row,
@@ -50,15 +50,12 @@ def _whole(row: dict) -> dict:
     return out
 
 
-def detail(con, bid: int) -> dict:
-    return _whole(queries.adboards(con, lang(), SHOWN, only=bid)['items'][0])
-
-
 def _detail(bid: int) -> dict:
-    if not _exists(bid):
-        raise ApiError(404, 'not_found')
     with db() as con:
-        return detail(con, bid)
+        found = queries.adboards(con, lang(), SHOWN, only=bid)['items']
+    if not found:
+        raise ApiError(404, 'not_found')
+    return whole(found[0])
 
 
 def _picture_png(data: str) -> bytes:
@@ -91,7 +88,7 @@ def pick_adboards(q: str = '', origin: Optional[str] = None, sort: Optional[str]
             return {'own_ids': queries.adboards(con, lang(), SHOWN, q, origin, size=queries.OWN_IDS)['own_ids']}
         out = queries.adboards(con, lang(), SHOWN, q, origin, sort, dir, page, size)
         out['items'] = [{**b, 'uses': None if b['is_new'] else len(b['competitions']) + b['default']}
-                        for b in map(_whole, out['items'])]
+                        for b in map(whole, out['items'])]
     return out
 
 

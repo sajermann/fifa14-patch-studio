@@ -111,6 +111,7 @@ def get_issues():
 
 
 _last_counts: dict = {}
+POSITIONS = [{'id': i, 'name': n} for i, n in enumerate(fifa14.POSITIONS[:28])]  # the game's, always the same
 
 
 @app.get('/api/status')
@@ -132,7 +133,8 @@ def get_status():
         patch_info.status(settings.PATCH_DIR, project().path, cfg.build_variant()))
     return {'version': settings.APP_VERSION, 'config': cfg.model_dump(), 'names_language': cfg.shown_language(),
             'game': game.status(), 'project': _last_counts, 'job': job, 'patch_built': built, 'patch': patch,
-            'folders': _folders(cfg), 'setup': _setup_state(cfg), 'birthdate_years': fifa14.birthdate_years()}
+            'folders': _folders(cfg), 'setup': _setup_state(cfg), 'birthdate_years': fifa14.birthdate_years(),
+            'positions': POSITIONS}
 
 
 def _setup_state(cfg: settings.Config) -> dict:
@@ -344,7 +346,6 @@ def filter_options():
             'leagues': [dict(r) for r in con.execute(
                 f'SELECT * FROM (SELECT l.id, {queries._league_name()} AS name, l.is_new FROM v_leagues l) '  # noqa: SLF001
                 'ORDER BY fold(name)', {'lang': lang()})],
-            'positions': [{'id': i, 'name': n} for i, n in enumerate(fifa14.POSITIONS[:28])],
             'languages': queries.languages(con),
             'nations': [dict(r) for r in con.execute(
                 f'SELECT * FROM (SELECT n.id, {queries._country_name()} AS name, n.is_new FROM v_nations n) '  # noqa: SLF001
@@ -441,46 +442,34 @@ def _clean_fields(con, kind: str, oid: int, body: dict, detail: dict) -> dict:
 
 
 def _stadium_detail(con, lang_code: str, sid: int) -> dict | None:
-    """The stadium screen: the stadium with the project's changes and the teams that play in it."""
-    out = queries.stadium(con, lang_code, sid, game.files(), project())
-    if out is not None:
-        out['teams'] = queries.stadium_teams(con, lang_code, sid)
-    return out
+    return queries.stadium(con, lang_code, sid, game.files())
 
 
 def _team_detail(con, language: str, tid: int) -> dict | None:
-    """The team screen: queries.team with its stadium, crowd, chants, advertising board and ball (every answer of a team
-    carries them: the screen asks nothing else to draw itself)."""
-    from . import equipment_routes  # noqa: PLC0415 - it registers its routes on this module's app
-    out = queries.team(con, language, tid)
+    """The team screen: queries.team, what the game's files give its crowd and whether its chants can be played (every
+    answer of a team carries them: the screen asks nothing else to draw itself)."""
+    from . import adboard_routes  # noqa: PLC0415 - it registers its routes on this module's app
+    out = queries.team(con, language, tid, game.files(), adboard_routes.SHOWN)
     if out is not None:
-        files = game.files()
-        out['stadiums'] = [s for s in (queries.stadium(con, language, sid, files, project())
-                                       for sid in out['stadium_ids']) if s]
-        out['crowd'] = _crowd_info(tid, out)
-        out['chants'] = _chants_info(tid)
-        out['adboard'] = _whole_board(con, out['adboard'])
-        out['balls'] = equipment_routes.worn(con, 'ball', out)
+        out['crowd'] = _crowd_info(out.pop('look_from'), out.pop('pictures'))
+        out['chants'] = _chants_info(out['chants'])
+        out['adboard'] = adboard_routes.whole(out['adboard']) if out['adboard'] else None
     return out
 
 
-def _whole_board(con, board: dict | None) -> dict | None:
-    """The board a team or league is linked to, as its own screen gets it (where the game shows it too)."""
-    from . import adboard_routes  # noqa: PLC0415 - it registers its routes on this module's app
-    return adboard_routes.detail(con, board['id']) if board else None
-
-
 def _league_detail(con, language: str, lid: int) -> dict | None:
-    """The league screen: queries.league with its advertising board, the pictures the game has a file for and the
-    user's tournament made of it (every answer of a league carries them)."""
-    out = queries.league(con, language, lid)
+    """The league screen: queries.league and the pictures the game has a file for (every answer of a league carries
+    them)."""
+    from . import adboard_routes  # noqa: PLC0415 - it registers its routes on this module's app
+    out = queries.league(con, language, lid, adboard_routes.SHOWN, tournament_data.made_from(game.catalog_path))
     if out is not None:
         # the league pictures the game has a file for (the Images tab: the others are made from the user's pictures)
         files = game.files() if game.state == 'ready' else None
         out['game_pictures'] = [slot for slot, pattern in fifa14.LEAGUE_PICTURE_SLOTS.items()
                                 if files is not None and files.exists(pattern.format(lid))]
-        out['adboard'] = _whole_board(con, out['adboard'])
-        out['tournament_id'] = tournament_data.of_league(con, project(), lid)
+        out['adboard'] = adboard_routes.whole(out['adboard']) if out['adboard'] else None
+        if out.pop('tournaments_old'):  # this very save changed them, or an import is running
+            out['tournament_id'] = tournament_data.of_league(con, project(), lid)
     return out
 
 
@@ -862,7 +851,7 @@ def save_team_leagues(tid: int, body: TeamLeaguesBody):
     team list (the same one the league's screen edits; a league left with the game's teams follows the game again)."""
     wanted = list(dict.fromkeys(body.league_ids))
     with db() as con:
-        if queries.team(con, lang(), tid) is None:
+        if not queries.is_team(con, tid):
             raise ApiError(404, 'not_found')
         if wanted:
             marks = ','.join('?' * len(wanted))
@@ -1203,21 +1192,20 @@ def _crowd_game_id(tid: int, team: dict) -> int | None:
     return source[0] if source and source[1] else None
 
 
-def _crowd_info(tid: int, team: dict) -> dict:
-    """The team's crowd (f14mod.crowd): the user's pictures {slot: saved at}, whether the game files give it flags
-    and a banner, and whether its flags are drawn from its crest and colors."""
+def _crowd_info(game_id: int | None, pictures: dict[str, int]) -> dict:
+    """A team's crowd (f14mod.crowd): the user's pictures {slot: saved at}, whether the game files give it flags
+    and a banner, and whether its flags are drawn from its crest and colors (game_id: as _crowd_game_id's)."""
     files = game.files() if game.state == 'ready' else None
-    game_id = _crowd_game_id(tid, team)
     has = lambda path: bool(files is not None and game_id is not None and files.exists(path.format(game_id)))  # noqa: E731
-    return {'own': project().picture_dates('team', tid, crowd.SLOTS), 'game_flags': has(crowd.FLAG),
+    return {'own': {slot: pictures[slot] for slot in crowd.SLOTS if slot in pictures}, 'game_flags': has(crowd.FLAG),
             'game_banner': has(crowd.BANNER), 'drawn': game_id is None}
 
 
-def _chants_info(tid: int) -> dict:
+def _chants_info(saved: list[dict]) -> dict:
     """The team's crowd chants (f14mod.chants) and whether this machine can play them (f14api.chant_preview)."""
     items = [{'id': c['id'], 'name': c['name'], 'sample_id': c['sample_id'],
               'groups': chants.groups_of(c['meta']),
-              'size': c['size'], 'updated_at': c['updated_at']} for c in project().team_chants(tid)]
+              'size': c['size'], 'updated_at': c['updated_at']} for c in saved]
     return {'items': items, 'playable': chant_preview.decoder() is not None}
 
 

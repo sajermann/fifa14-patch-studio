@@ -26,21 +26,10 @@ from .main import IMAGE_HEADERS, ApiError, DETAILS, EntityBody, _clean_fields, _
 BENCH_SIZE = 12  # a player added to a team goes to the bench while it has fewer, else out of the squad
 
 
-# ---- detail with what only the backend knows ------------------------------------------------------------------------
-
 def _detail(con, pid: int) -> dict:
     out = queries.player(con, lang(), pid)
     if out is None:
         raise ApiError(404, 'not_found')
-    from . import equipment_routes  # noqa: PLC0415 - it registers its routes on main's app
-    out['boots'], out['gloves'] = (equipment_routes.worn(con, kind, out) for kind in ('boot', 'glove'))
-    saved_face = out['saved'].get('face')
-    if saved_face and saved_face.get('source') == 'pack':
-        stored = project().player_files(pid)
-        out['face_stored'] = bool(stored)
-        if stored:  # what the saved face does not bring (the screen lists it every time it is opened)
-            hair = out['saved'].get('hairtypecode', out['values'].get('hairtypecode'))
-            out['face_missing'] = facepack.missing_parts(stored, bald=hair == 0)
     return out
 
 
@@ -91,7 +80,7 @@ def create_player(body: CreatePlayerBody):
             source = queries.player(con, lang(), body.template)
             if source is None:
                 raise ApiError(400, 'unknown_player', str(body.template))
-        if body.team is not None and queries.team(con, lang(), body.team) is None:
+        if body.team is not None and not queries.is_team(con, body.team):
             raise ApiError(400, 'unknown_team', str(body.team))
         pid = queries.free_player_id(con, _taken_ids())
         if pid > fifa14.MAX_PLAYER_ID:
@@ -173,7 +162,7 @@ def generate_players(tid: int, body: GeneratePlayersBody):
     if not 1 <= len(positions) <= MAX_GENERATED:
         raise ApiError(400, 'bad_request', 'count')
     with db() as con:
-        if queries.team(con, lang(), tid) is None:
+        if not queries.is_team(con, tid):
             raise ApiError(400, 'unknown_team', str(tid))
         nations = [r[0] for r in con.execute('SELECT id FROM nations WHERE has_flag = 1 AND id BETWEEN 1 AND 4095')]
         taken = {r[0] for r in con.execute("SELECT json_extract(value, '$') FROM p.fields WHERE kind = 'player' "
@@ -629,20 +618,14 @@ def _generic_codes(field: str) -> set[int]:
 @app.get('/api/player-options')
 def player_options():
     """The values the screen offers for each code of the player (`code` fields): the generic heads and hairs the game
-    has files of, the other codes every value its players use (and the field's whole range for small fields), and the
-    traits."""
+    has files of, the other codes every value its players use (the field's whole range for small fields)."""
     cache_key = (game.token, project().generic_stamp())
     if cache_key in _options_cache:
         return _options_cache[cache_key]
     with db() as con:
-        found = {spec.name: set(range(spec.min, spec.max + 1)) if spec.max - spec.min <= 15 else set()
-                 for spec in fields.PLAYER if spec.kind == 'code'}
-        for (raw,) in con.execute('SELECT raw FROM players'):  # each player's row read once, for every field
-            row = json.loads(raw)
-            for name, used in found.items():
-                if row.get(name) is not None:
-                    used.add(row[name])
-    codes = {name: sorted(used) for name, used in found.items()}
+        used = queries.player_codes(con)
+    codes = {spec.name: used.get(spec.name) or list(range(spec.min, spec.max + 1) if spec.name not in used else ())
+             for spec in fields.PLAYER if spec.kind == 'code'}
     heads = _file_codes('data/sceneassets/heads/', r'/head_(\d+)_1\.rx3$')
     hairs = _file_codes('data/sceneassets/hair/', r'/hair_(\d+)_1_0\.rx3$')
     for field, (name, shift) in appearance_thumbs.READY.items():  # the colors the game has a Create Player picture of
@@ -668,7 +651,7 @@ def player_options():
     if faces:  # a generic head with a value no face texture has shows a checkered face in the game
         for field in preview.FACE_CODES:
             codes[field] = [c for c in codes.get(field, []) if preview.face_codes_allowed(field, c, faces)]
-    out = {'codes': codes, 'traits': list(fifa14.TRAITS), 'thumbs': list(appearance_thumbs.FIELDS),
+    out = {'codes': codes, 'thumbs': list(appearance_thumbs.FIELDS),
            'hair_colors': ['#%06x' % c for c in preview.HAIR_COLORS],
            'accessories': {'places': {k: list(v) for k, v in fifa14.ACCESSORY_PLACES.items()},
                            'slots': fifa14.ACCESSORY_SLOTS, 'colours': list(fifa14.ACCESSORY_COLOURS),

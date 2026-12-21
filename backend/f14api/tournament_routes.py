@@ -95,46 +95,41 @@ def _country_names(con) -> dict[int, str]:
     return {r[0]: r[1] for r in con.execute(sql, {'lang': lang()})}
 
 
-def _item(own: dict, names: dict, countries: dict, world: tuple, year: int) -> dict:
-    """A tournament of the user, as its line of the list has it (queries.tournaments), of its rules as they are now
-    (`own` = what the project keeps of it, queries.kept)."""
-    oid, spec = own['id'], own['fields']
-    return {'id': oid, 'is_new': True, 'name': tournament_data.shown_name(names, lang()), 'format': spec.get('format'),
-            'country_id': spec.get('country'), 'country': countries.get(spec.get('country')),
-            **tournament_data.today(oid, spec, year, *world), 'hidden': own['hidden'], 'own_trophy': own['picture'],
-            'trophy': spec.get('trophy_from') or DEFAULT_TROPHY,
-            'created_at': own['created_at'], 'updated_at': own['updated_at']}
+def _league_names(con) -> dict[int, str]:
+    return {r[0]: r[1] for r in con.execute(
+        f'SELECT l.id, {queries._league_name()} FROM v_leagues l', {'lang': lang()})}  # noqa: SLF001
+
+
+def _stored(con, read):
+    """read() -> an answer with what is stored of the tournaments and its `made_from` (None = there is none): read again
+    over tables made for this read alone when the stored ones are not of today."""
+    found = read()
+    if found is not None and found['made_from'] != tournament_data.made_from(game.catalog_path):  # (an import is running)
+        tournament_data.lend(con, project(), game.catalog_path, game.files())
+        found = read()
+    if found is not None:
+        del found['made_from']
+    return found
 
 
 def _detail(con, oid: int) -> dict:
     """The tournament screen, whole: also its teams as their list shows them (`team_rows`), the tournament its trophy
-    of the game is from and what a tournament can be made of (`options`)."""
-    p = project()
-    own = queries.kept(con, KIND, [oid], TROPHY)[oid]
-    if not own['is_new']:
+    of the game is from, what its saved rules give today (`preview`, as preview_tournament's) and what a tournament can
+    be made of (`options`)."""
+    out = _stored(con, lambda: queries.tournament(con, lang(), oid))
+    if out is None:
         raise ApiError(404, 'not_found')
-    world, countries, names = tournament_data.world(con, p), _country_names(con), p.names(KIND, oid)
-    year = tournaments.config(p)['year']
-    item = _item(own, names, countries, world, year)
-    picked = (own['fields'].get('teams') or {}).get('teams') or []
-    return {**item, 'year': year, 'edited': False,
-            'team_rows': queries.teams(con, lang(), ids=picked, size=queries.EVERY)['items'] if picked else [],
-            'trophy_name': queries.trophy_name(con, lang(), item['trophy']),
-            'options': _options(con, world, countries, year),
-            'fields': [], 'values': EMPTY, 'saved': own['fields'], 'names': {}, 'original_names': {},
-            'saved_names': names, 'name_keys': NAME_KEYS[KIND], 'languages': queries.languages(con)}
+    leagues, countries, leagues_named = out.pop('leagues_today'), out.pop('country_names'), out.pop('league_names')
+    return {**out, 'name': tournament_data.shown_name(out['saved_names'], lang()), 'edited': False,
+            'options': _options(leagues, countries, leagues_named, out['year']), 'fields': [], 'values': EMPTY,
+            'names': {}, 'original_names': {}, 'name_keys': NAME_KEYS[KIND]}
 
 
 def _listing(size: Optional[int] = queries.EVERY, **asked) -> dict:
     """A page of the tournaments (queries.tournaments), with the choices for all of them, how many the patch will have
     and `countries`: the countries of every tournament, for the filter."""
     with db() as con:
-        wanted = tournament_data.made_from(game.catalog_path)
-        found = queries.tournaments(con, lang(), size=size, **asked)
-        if found.pop('made_from') != wanted:  # (an import is running)
-            tournament_data.lend(con, project(), game.catalog_path, game.files())
-            found = queries.tournaments(con, lang(), size=size, **asked)
-            del found['made_from']
+        found = _stored(con, lambda: queries.tournaments(con, lang(), size=size, **asked))
     if size is queries.OWN_IDS:
         return found
     return {**found, 'settings': tournaments.choices(found['settings']), 'min_year': MIN_YEAR, 'max_year': MAX_YEAR,
@@ -163,16 +158,13 @@ def pick_tournaments(q: str = '', country: Optional[str] = None, format: Optiona
     return {'own_ids': found['own_ids']} if own_ids else found
 
 
-def _options(con, world: tuple, countries: dict, year: int) -> dict:
-    """What a tournament can be made of: the countries the game will list and their leagues, with the teams of today."""
-    leagues = world[0]
-    names = {r[0]: r[1] for r in con.execute(
-        f'SELECT l.id, {queries._league_name()} FROM v_leagues l', {'lang': lang()})}  # noqa: SLF001
-    return {'countries': sorted(({'id': i, 'name': countries.get(i) or f'#{i}'} for i in tournament_data.listed(leagues)),
-                                key=lambda c: c['name'].casefold()),
-            'leagues': [{'id': x.id, 'name': names.get(x.id) or f'#{x.id}', 'level': x.level,
-                         'countries': sorted(x.countries), 'teams': len(x.teams)}
-                        for x in sorted(leagues.values(), key=lambda x: (x.level or 0, x.id))],
+def _options(leagues: list[dict], countries: dict, names: dict, year: int) -> dict:
+    """What a tournament can be made of: the countries the game will list and their leagues, with the teams of today
+    (`leagues` = tournament_data.league_rows'; countries and names: {id: the name of a country or league})."""
+    return {'countries': sorted(({'id': i, 'name': countries.get(i) or f'#{i}'}
+                                 for i in {c for x in leagues for c in x['countries']}),
+                                key=lambda c: (c['name'].casefold(), c['id'])),
+            'leagues': [{**x, 'name': names.get(x['id']) or f"#{x['id']}"} for x in leagues],
             'year': year, 'default_trophy': DEFAULT_TROPHY}
 
 
@@ -181,7 +173,8 @@ def tournament_options():
     """_options for the New tournament dialog (the tournament's own screen has them in its detail)."""
     with db() as con:
         p = project()
-        return _options(con, tournament_data.world(con, p), _country_names(con), tournaments.config(p)['year'])
+        return _options(tournament_data.league_rows(tournament_data.world(con, p)[0]), _country_names(con),
+                        _league_names(con), tournaments.config(p)['year'])
 
 
 @app.get('/api/picker/trophies')
@@ -200,9 +193,7 @@ def pick_tournament_leagues(q: str = '', country: Optional[int] = None, with_tea
     {id, name, level, countries (names), teams}."""
     with db() as con:
         leagues, _ = tournament_data.world(con, project())
-        countries = _country_names(con)
-        names = {r[0]: r[1] for r in con.execute(
-            f'SELECT l.id, {queries._league_name()} FROM v_leagues l', {'lang': lang()})}  # noqa: SLF001
+        countries, names = _country_names(con), _league_names(con)
     wanted = paging.words(q)
     items = []
     for x in sorted(leagues.values(), key=lambda x: (country is None or country not in x.countries, x.level or 0, x.id)):
@@ -293,6 +284,7 @@ def create_tournament(body: TournamentBody):
     p.create(KIND, oid, names, rules)
     if trophy:
         p.set_picture(KIND, oid, TROPHY, trophy[0])
+    refresh_tournaments()
     with db() as con:
         return _detail(con, oid)
 
@@ -317,6 +309,7 @@ def save_tournament(oid: int, body: TournamentBody):
     p.save(KIND, oid, names, body.rules.fields())
     if png or body.remove_picture:
         p.set_picture(KIND, oid, TROPHY, png)
+    refresh_tournaments()
     with db() as con:
         return _detail(con, oid)
 

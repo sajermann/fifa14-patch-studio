@@ -17,7 +17,7 @@ import { Photo } from '@/components/common/pictures'
 import { BulkActions, RowCheckbox, SelectAllCheckbox, SelectAllDialog, useListSelection } from '@/components/common/selection'
 import { useI18n } from '@/i18n'
 import { FilterBar, FilterSelect, LIST_PAGE, ListPageHeader, Pager, ScrollTable, SearchInput, SortHead, useListState } from '@/lib/list'
-import { useList, useOptions } from '@/state/queries'
+import { useList, useOptions, usePositions } from '@/state/queries'
 
 const FILTERS = ['q', 'position', 'team', 'face', 'origin'] as const
 
@@ -31,6 +31,7 @@ export function PlayersPage() {
   const own = (r: { is_new: boolean; edited?: boolean }) => r.is_new || !!r.edited
   const selection = useListSelection((data?.items ?? []).filter(own).map((r) => r.id), data?.own_count, () => api.players({ ...list.request, own_ids: 'true' }))
   const options = useOptions().data
+  const positions = usePositions()
   const qc = useQueryClient()
   const hide = useHide('player', ['players', 'player', 'teams', 'team'])
   const [creating, setCreating] = useState(false)
@@ -69,7 +70,7 @@ export function PlayersPage() {
           value={list.values.position}
           onChange={(v) => list.update({ position: v })}
           allLabel={t('filter.allPositions')}
-          options={(options?.positions ?? []).map((p) => ({
+          options={positions.map((p) => ({
             value: String(p.id),
             label: p.name,
           }))}

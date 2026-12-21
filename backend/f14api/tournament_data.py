@@ -80,17 +80,15 @@ def preview(oid: int, spec: dict, year: int, leagues: dict[int, League], teams: 
     return out
 
 
-def today(oid: int, spec: dict, year: int, leagues: dict[int, League], teams: set[int]) -> dict:
-    """What the list shows of a tournament: its teams, their leagues, the first and the last day, or `error`."""
-    found = preview(oid, spec, year, leagues, teams)
+def days_of(found: dict) -> tuple[str | None, str | None]:
+    """The first and the last day of a tournament (`found` = preview's)."""
     days = [d for phase in found['phases'] or [] for d in phase['dates']]
-    return {'teams': found['teams'], 'leagues': [x['id'] for x in found['leagues']], 'first': days[0] if days else None,
-            'last': days[-1] if days else None, 'error': found['error']}
+    return (days[0], days[-1]) if days else (None, None)
 
 
-# ---- what the list shows, stored in the project (tournament_today, tournament_out, tournament_total) ------------------
+# ---- what the list and the screen show, stored in the project (tournament_today, tournament_out, tournament_total) ------------------
 
-VERSION = 1  # of the rules below: another one works every project out again
+VERSION = 2  # of the rules below: another one works every project out again
 
 
 def made_from(catalog_path: str) -> str:
@@ -98,15 +96,21 @@ def made_from(catalog_path: str) -> str:
     return f'{os.path.splitext(os.path.basename(catalog_path))[0]} {VERSION}'
 
 
-def _worked_out(con, project, files) -> tuple[list[tuple], set[int], int]:
+def league_rows(leagues: dict[int, League]) -> list[dict]:
+    """The leagues a tournament can be made of, by level, as they are stored: {id, level, countries, teams (how many)}."""
+    return [{'id': x.id, 'level': x.level, 'countries': sorted(x.countries), 'teams': len(x.teams)}
+            for x in sorted(leagues.values(), key=lambda x: (x.level or 0, x.id))]
+
+
+def _worked_out(con, project, files) -> tuple[list[tuple], set[int], int, str]:
     ids, specs, year = project.created(KIND), project.all_fields(KIND), tournaments.config(project)['year']
     leagues, teams = world(con, project) if ids else ({}, set())  # (without one of the user's no rule asks for them)
     rows = []
     for oid in ids:
-        t = today(oid, specs.get(oid, {}), year, leagues, teams)
-        rows.append((oid, t['teams'], json.dumps(t['leagues']), t['first'], t['last'],
-                     json.dumps(t['error']) if t['error'] else None))
-    return rows, *taken_out(files, project, set(leagues))
+        t = preview(oid, specs.get(oid, {}), year, leagues, teams)
+        rows.append((oid, t['teams'], json.dumps([x['id'] for x in t['leagues']]), *days_of(t),
+                     json.dumps(t['error']) if t['error'] else None, json.dumps(t)))
+    return rows, *taken_out(files, project, set(leagues)), json.dumps(league_rows(leagues))
 
 
 def store(project, catalog_path: str, files) -> None:

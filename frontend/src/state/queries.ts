@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { api, type ListParams } from '@/api/client'
-import type { NotificationQuery, ProjectIssue } from '@/api/types'
+import type { NotificationQuery, ProjectIssue, Ref } from '@/api/types'
 
 /** The backend status; polled while the game is being prepared or a job runs. */
 export function useStatus() {
@@ -34,6 +34,19 @@ export function useList<T>(
   return useQuery({ queryKey: [kind, token, lang, params, scope], queryFn: () => fetcher(params), placeholderData: keepPreviousData, enabled: !!token && enabled })
 }
 
+const NO_POSITIONS: Ref[] = []
+
+/** The positions of the pitch (always the same): the status brings them, so no screen asks for them. */
+export const usePositions = () => useStatus().data?.positions ?? NO_POSITIONS
+
+/** The values the player's codes can have, the same for every player: only the tabs that offer them ask for it (they
+ * come from the game's files). */
+export function usePlayerOptions(wanted = true) {
+  const token = useToken()
+  return useQuery({ queryKey: ['player-options', token], queryFn: api.playerOptions, enabled: !!token && wanted, staleTime: Infinity }).data
+}
+
+/** The lists behind the filters of the list screens; a detail screen gets all it needs with its own request. */
 export function useOptions() {
   const token = useToken()
   const lang = useStatus().data?.names_language
