@@ -29,7 +29,7 @@ from f14mod.project import (EQUIPMENT_KINDS, FIRST_OWN_ADBOARD, FIRST_OWN_STADIU
                             MAX_STADIUM_ID)
 
 from . import limits, queries, settings
-from .main import ApiError, app, db, game, jobs, lang, project
+from .main import ApiError, app, db, game, jobs, lang, project, refresh_tournaments
 
 log = logging.getLogger('f14api')
 
@@ -492,6 +492,7 @@ def apply_import(body: ApplyBody):
             prog['error'] = {'code': getattr(e, 'code', None) or 'share_import_failed', 'detail': str(e)}
             raise
         finally:
+            refresh_tournaments()
             prog.update(running=False, finished_at=time.time())
         with _lock:
             _staged.pop(body.token, None)

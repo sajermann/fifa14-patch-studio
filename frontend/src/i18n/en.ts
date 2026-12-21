@@ -1057,6 +1057,7 @@ export const en: Record<MessageKey, string> = {
   'share.selectAll': 'Select all',
   'share.selectAllTitle': 'Select which?',
   'share.selectAllDescription': 'Only the {page} items on this page, or the {all} on every page (with the current filters)?',
+  'share.selectAllError': 'Could not get the items of every page.',
   'share.selectPage': 'This page ({count})',
   'share.selectEvery': 'Every page ({count})',
   'share.deleteSelected': 'Delete ({count})',

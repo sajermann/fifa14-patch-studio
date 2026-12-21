@@ -225,7 +225,7 @@ def test_free_country_and_league_crud(client):
     for kind in ('leagues', 'teams', 'players', 'stadiums'):
         for origin, is_new in (('new', True), ('game', False)):
             page = client.get(f'/api/{kind}', params={'origin': origin}).json()
-            assert all(x['is_new'] == is_new for x in page['items']) and 'own_ids' not in page, (kind, origin)
+            assert all(x['is_new'] == is_new for x in page['items']) and 'own_count' not in page, (kind, origin)
         assert client.get(f'/api/{kind}', params={'origin': 'game'}).json()['total'], kind
     # status filters: 'visible' and 'hidden'
     assert cid in [x['id'] for x in client.get('/api/countries', params={'status': 'visible'}).json()['items']]
@@ -541,11 +541,12 @@ def test_bulk_delete_takes_created_and_resets_edited(client):
     a = client.post('/api/leagues', json={'names': {'full': {'*': 'Bulk A'}}}).json()['id']
     b = client.post('/api/leagues', json={'names': {'full': {'*': 'Bulk B'}}}).json()['id']
     listed = client.get('/api/leagues', params={'q': 'Bulk'}).json()
-    assert {a, b} <= set(listed['own_ids'])
+    assert listed['own_count'] == 2 and 'own_ids' not in listed  # the ids only when every page is picked
+    assert set(client.get('/api/leagues', params={'q': 'Bulk', 'own_ids': True}).json()['own_ids']) == {a, b}
     r = client.post('/api/bulk-delete', json={'kind': 'league', 'ids': [a, b, a]})
     assert r.status_code == 200, r.text
     assert sorted(r.json()['deleted']) == sorted([a, b]) and r.json()['skipped'] == []
-    assert client.get('/api/leagues', params={'q': 'Bulk'}).json()['own_ids'] == []
+    assert client.get('/api/leagues', params={'q': 'Bulk'}).json()['own_count'] == 0
     prog = client.get('/api/bulk-delete/progress').json()  # what the progress window read while it ran
     assert not prog['running'] and prog['kind'] == 'league' and (prog['done'], prog['total'], prog['deleted']) == (2, 2, 2)
     assert not prog['cancelled'] and prog['elapsed'] >= 0

@@ -125,6 +125,10 @@ table starts empty: every part that differs counts as changed by the user).
 Schema 25 (21/12/2026) adds `player_overalls`: the overall the attributes of each edited or created player give
 (f14mod.overall), written with every save and import. It goes over the game's rows, so `meta` 'overalls_of' says which
 game it was worked out from; use_game fills it for older files and works it out again for another game.
+Schema 26 (21/12/2026) adds what the tournaments are today, for the list: `tournament_today` (of each of the user's),
+`tournament_out` (the game's that leave the patch) and `tournament_total` (one row: what they were worked out from).
+They depend on the leagues, teams, squads, countries and rules, so triggers (TOURNAMENT_TRIGGERS) drop that row when one of
+them changes, whoever writes it, and f14api.tournament_data works them out again after the save or import.
 """
 import hashlib
 import json
@@ -135,7 +139,7 @@ import time
 from . import fifa14, formation as formations, overall
 from .filestore import CHANTS, EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, GENERIC, PICTURES, STADIUMS, FileStore, StoredFile
 
-SCHEMA_VERSION = 25  # 22: tournaments (tournament_names); 23: team_chants; 24: origin_groups; 25: player_overalls
+SCHEMA_VERSION = 26  # 23: team_chants; 24: origin_groups; 25: player_overalls; 26: tournament_today
 FILES_SUFFIX = '_files'  # project.sqlite keeps its files in project_files/ (f14mod.filestore)
 DEFAULT_LANG = '*'
 KINDS = ('team', 'league', 'player', 'country', 'stadium', 'adboard', 'boot', 'glove', 'ball', 'formation', 'eyes',
@@ -189,6 +193,10 @@ CREATE TABLE IF NOT EXISTS stadium_names (stadium_id INTEGER, key TEXT, lang TEX
                                           PRIMARY KEY (stadium_id, key, lang));
 CREATE TABLE IF NOT EXISTS tournament_names (tournament_id INTEGER, key TEXT, lang TEXT, text TEXT,
                                              PRIMARY KEY (tournament_id, key, lang));
+CREATE TABLE IF NOT EXISTS tournament_today (tournament_id INTEGER PRIMARY KEY, teams INTEGER, leagues TEXT,
+                                             first TEXT, last TEXT, error TEXT);
+CREATE TABLE IF NOT EXISTS tournament_out (tournament_id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS tournament_total (made_from TEXT, stay INTEGER);
 CREATE TABLE IF NOT EXISTS team_stadiums (team_id INTEGER PRIMARY KEY, stadium_id INTEGER);
 CREATE TABLE IF NOT EXISTS team_adboards (team_id INTEGER PRIMARY KEY, adboard_id INTEGER);
 CREATE TABLE IF NOT EXISTS league_adboards (league_id INTEGER PRIMARY KEY, adboard_id INTEGER);
@@ -213,6 +221,31 @@ CREATE INDEX IF NOT EXISTS stadium_scene_file ON stadium_scene (file);
 CREATE INDEX IF NOT EXISTS generic_files_file ON generic_files (file);
 CREATE INDEX IF NOT EXISTS team_chants_file ON team_chants (file);
 """
+
+
+def _tournament_triggers() -> str:
+    """The triggers that drop `tournament_total` when something the tournaments depend on changes (f14api.tournament_data:
+    the leagues and teams the patch will have, the rules). A team's or a player's own values only count for one made
+    from scratch, which stays out of the patch while incomplete."""
+    def scratch(owner: str, oid: str) -> str:
+        return f'EXISTS (SELECT 1 FROM {owner}_sources s WHERE s.{owner}_id = {oid} AND s.template IS NULL)'
+    listed = "{row}.kind IN ('team', 'league', 'player', 'country', 'tournament')"
+    watched = {
+        'created': listed, 'hidden': listed,
+        'fields': "{row}.kind IN ('league', 'tournament', 'tournaments') OR "
+                  f"{{row}}.kind = 'team' AND {scratch('team', '{row}.id')} OR "
+                  f"{{row}}.kind = 'player' AND {scratch('player', '{row}.id')}",
+        'team_rosters': scratch('team', '{row}.team_id'), 'team_stadiums': scratch('team', '{row}.team_id'),
+        'league_members': '1', 'league_members_set': '1', 'team_sources': '1', 'player_sources': '1'}
+    return '\n'.join(
+        f'CREATE TRIGGER IF NOT EXISTS tournaments_{table}_{event.lower()} AFTER {event} ON {table} '
+        # (once dropped, the other rows of an import have nothing else to check)
+        f"WHEN EXISTS (SELECT 1 FROM tournament_total) AND ({when.format(row='OLD' if event == 'DELETE' else 'NEW')}) "
+        'BEGIN DELETE FROM tournament_total; END;'
+        for table, when in watched.items() for event in ('INSERT', 'UPDATE', 'DELETE'))
+
+
+TOURNAMENT_TRIGGERS = _tournament_triggers()
 ADBOARD_PICTURE = 'board'  # picture slot of an advertising board
 MENU_KIND = 'menu'  # the game's menus (f14mod.menus): not an entity of KINDS
 MENU_PICTURE = 'tile/'  # + the picture's name: the user's picture of a menu item (f14mod.menus.TILE_FILE)
@@ -398,6 +431,15 @@ def equipment_missing(kind: str, files) -> list[str]:
     return [n for n in EQUIPMENT_NEEDS[kind] if n not in files]
 
 
+def put_tournaments(con: sqlite3.Connection, made_from: str, today, out, stay: int) -> None:
+    """Writes the tables of store_tournaments."""
+    for table, rows in (('tournament_today', today), ('tournament_out', [(oid,) for oid in sorted(out)]),
+                        ('tournament_total', [(made_from, stay)])):
+        con.execute(f'DELETE FROM {table}')
+        if rows:
+            con.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(rows[0]))})", rows)
+
+
 class Project:
     def __init__(self, path: str):
         self.path = path
@@ -418,7 +460,7 @@ class Project:
                                    'it is not converted, start a new project')
             had_dates = found and con.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'dates'").fetchone()
-            con.executescript(SCHEMA)
+            con.executescript(SCHEMA + TOURNAMENT_TRIGGERS)
             if found and row and int(row[0]) == 11:  # created boards move out of the game's numbers
                 _renumber_boards(con)
             if found and row and int(row[0]) < 10:  # a game entity was never created by the project
@@ -481,6 +523,28 @@ class Project:
             overall.store(con, self.catalog_path, ids)
         else:
             con.execute("DELETE FROM meta WHERE key = 'overalls_of'")
+
+    # ---- what the tournaments are today (f14api.tournament_data) -------------------------------------------------
+
+    def tournaments_from(self) -> str | None:
+        """What the stored tournaments (`tournament_today`) were worked out from; None = something changed since."""
+        con = self.connect()
+        try:
+            row = con.execute('SELECT made_from FROM tournament_total').fetchone()
+            return row[0] if row else None
+        finally:
+            con.close()
+
+    def store_tournaments(self, made_from: str, work) -> None:
+        """Stores what the tournaments are today. work() -> (the rows of tournament_today, the ids of tournament_out, how
+        many competitions of the game stay): it reads the project while nobody else can write to it."""
+        con = self.connect()
+        try:
+            con.execute('BEGIN IMMEDIATE')
+            put_tournaments(con, made_from, *work())
+            con.commit()
+        finally:
+            con.close()
 
     # ---- any entity -------------------------------------------------------------------------------------------
 

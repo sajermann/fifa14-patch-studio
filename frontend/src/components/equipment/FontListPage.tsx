@@ -93,7 +93,8 @@ export function FontListPage() {
   // the user's items can be deleted, the game's edited ones restored, in bulk (every page)
   const selection = useListSelection(
     items.filter((e) => e.is_new || e.edited).map(keyOf),
-    data?.own_ids ?? [],
+    data?.own_count,
+    () => api.pickEquipment({ ...list.request, kind: "fonts", own_ids: "true" }),
   );
   const sortState = {
     sort: list.sort,

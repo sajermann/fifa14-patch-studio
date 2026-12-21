@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { Loader2, Trash2 } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { ApiError, api } from '@/api/client'
 import type { BulkKind } from '@/api/types'
 import {
@@ -20,10 +20,19 @@ import { useI18n, type MessageKey } from '@/i18n'
 import { toast } from '@/lib/notify'
 
 // ---------------------------------------------------------------- selection in the lists (as in the Street Studio)
-/** Rows picked by their checkbox; the header one asks "this page or every page". */
-export function useListSelection(pageKeys: number[], allKeys: number[]) {
+/** Rows picked by their checkbox; the header one asks "this page or every page". ownCount: how many can be picked on
+ * every page; fetchOwn: the same list asked for their ids, only when the user picks every page. */
+export function useListSelection(pageKeys: number[], ownCount: number | undefined, fetchOwn: () => Promise<{ own_ids?: number[] }>) {
+  const { t } = useI18n()
   const [selected, setSelected] = useState<Set<number>>(new Set())
-  const [askAll, setAskAll] = useState(false)
+  const [askAll, setAskAllOpen] = useState(false)
+  const [loadingAll, setLoadingAll] = useState(false)
+  const asked = useRef(0) // closing the window drops the answer still on its way
+  const setAskAll = (open: boolean) => {
+    asked.current += 1
+    setLoadingAll(false)
+    setAskAllOpen(open)
+  }
   const toggle = (key: number) =>
     setSelected((s) => {
       const next = new Set(s)
@@ -35,8 +44,20 @@ export function useListSelection(pageKeys: number[], allKeys: number[]) {
     setSelected((s) => new Set([...s, ...keys]))
     setAskAll(false)
   }
+  const pickAll = async () => {
+    const mine = ++asked.current
+    setLoadingAll(true)
+    try {
+      const { own_ids } = await fetchOwn()
+      if (mine === asked.current) pick(own_ids ?? [])
+    } catch (e) {
+      if (mine !== asked.current) return
+      setLoadingAll(false)
+      toast.error(e instanceof ApiError ? e.message : t('share.selectAllError'))
+    }
+  }
   const allOnPage = pageKeys.length > 0 && pageKeys.every((k) => selected.has(k))
-  return { selected, toggle, clear: () => setSelected(new Set()), allOnPage, askAll, setAskAll, pick, pageKeys, allKeys }
+  return { selected, toggle, clear: () => setSelected(new Set()), allOnPage, askAll, setAskAll, pick, pickAll, loadingAll, pageKeys, ownCount: ownCount ?? 0 }
 }
 export type ListSelection = ReturnType<typeof useListSelection>
 
@@ -73,17 +94,19 @@ export function SelectAllDialog({ selection }: { selection: ListSelection }) {
         <AlertDialogHeader>
           <AlertDialogTitle>{t('share.selectAllTitle')}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t('share.selectAllDescription', { page: selection.pageKeys.length, all: selection.allKeys.length })}
+            {t('share.selectAllDescription', { page: selection.pageKeys.length, all: selection.ownCount })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-          <Button variant="outline" onClick={() => selection.pick(selection.pageKeys)}>
+          <Button variant="outline" disabled={selection.loadingAll} onClick={() => selection.pick(selection.pageKeys)}>
             {t('share.selectPage', { count: selection.pageKeys.length })}
           </Button>
-          <AlertDialogAction onClick={() => selection.pick(selection.allKeys)}>
-            {t('share.selectEvery', { count: selection.allKeys.length })}
-          </AlertDialogAction>
+          {/* a plain button: the window stays open, loading, until the ids are in */}
+          <Button disabled={selection.loadingAll} aria-busy={selection.loadingAll} onClick={() => void selection.pickAll()}>
+            {selection.loadingAll && <Loader2 className="animate-spin" />}
+            {t('share.selectEvery', { count: selection.ownCount })}
+          </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

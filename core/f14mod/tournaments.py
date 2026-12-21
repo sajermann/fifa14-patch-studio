@@ -61,7 +61,12 @@ class TournamentError(ValueError):
 def config(project) -> dict:
     """{'year': first year of the calendar, 'originals': 'auto' (the game's tournaments whose leagues are not shown leave
     the list), 'all' (every club tournament of the game leaves it) or 'keep', 'international_name': {lang: text}}."""
-    return {'year': GAME_YEAR, 'originals': 'auto', **project.fields(TOURNAMENTS_KIND, TOURNAMENTS_ID)}
+    return choices(project.fields(TOURNAMENTS_KIND, TOURNAMENTS_ID))
+
+
+def choices(saved: dict) -> dict:
+    """config, of the values saved."""
+    return {'year': GAME_YEAR, 'originals': 'auto', **saved}
 
 
 # ---- dates ------------------------------------------------------------------------------------------------------------

@@ -32,7 +32,7 @@ export function StadiumsPage() {
   const { data, isFetching } = useList('stadiums', list.request, api.stadiums)
   const options = useOptions().data
   // the project's ones can be picked: a created one is deleted, an edited one goes back to the game's
-  const selection = useListSelection((data?.items ?? []).filter((r) => r.edited || r.is_new).map((r) => r.id), data?.own_ids ?? [])
+  const selection = useListSelection((data?.items ?? []).filter((r) => r.edited || r.is_new).map((r) => r.id), data?.own_count, () => api.stadiums({ ...list.request, own_ids: 'true' }))
   const [creating, setCreating] = useState(false)
   const hide = useHide('stadium', ['stadiums', 'stadium'])
   const create = useMutation({

@@ -59,9 +59,7 @@ def list_formations():
     """The user's formations, then the game's 33."""
     _ready()
     with db() as con:
-        own = queries.project_formations(con)
-        game_items = [{**f, 'is_new': False, 'hidden': False} for f in queries.formations(con, lang())]
-    return {'items': own + sorted(game_items, key=lambda f: f['id']), 'max': fifa14.MAX_FORMATIONS}
+        return {'items': queries.formation_page(con, lang(), size=queries.EVERY)['items'], 'max': fifa14.MAX_FORMATIONS}
 
 
 @app.get('/api/picker/formations')
@@ -70,15 +68,9 @@ def pick_formations(q: str = '', origin: Optional[str] = None, sort: Optional[st
     """The formations, a page at a time (the Formations screen and the picker dialogs): the user's (the hidden ones
     too: a team may keep one), then the game's 33, by name, ID or the positions' names; `origin` = project or
     original. Each line: as list_formations'; `max` = the formations the game takes."""
-    whole = list_formations()['items']
-    wanted = paging.words(q)
-    names = fifa14.POSITIONS
-    rows = [f for f in whole
-            if (origin != 'project' or f.get('is_new')) and (origin != 'original' or not f.get('is_new'))
-            and paging.found(wanted, f['name'], f['id'], *(names[c] for c in f['positions'][1:] if 0 <= c < len(names)))]
-    sorts = {'name': lambda f: f['name'], 'id': lambda f: f['id'], 'teams': lambda f: f.get('teams') or 0}
-    return {**paging.sorted_page(rows, sorts, sort, dir, page, size, own=lambda f: bool(f.get('is_new'))),
-            'max': fifa14.MAX_FORMATIONS}
+    _ready()
+    with db() as con:
+        return {**queries.formation_page(con, lang(), q, origin, sort, dir, page, size), 'max': fifa14.MAX_FORMATIONS}
 
 
 @app.get('/api/formations/{fid}')

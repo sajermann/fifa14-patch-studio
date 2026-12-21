@@ -32,39 +32,33 @@ def _exists(bid: int) -> bool:
     return project().is_created('adboard', bid) or _is_game_board(bid)
 
 
-def details(bids: list[int], con) -> list[dict]:
-    """The boards whole (their screen's and their list line's), in the same few queries whatever their number."""
-    kept = queries.kept(con, 'adboard', bids, ADBOARD_PICTURE)
-    users = queries.board_users(con, lang(), bids)
-    # where the game itself shows its boards (its table; the default board: also everything it lacks)
-    shown = {b: adboards.competitions_of(b) for b in bids if not kept[b]['is_new']}
-    named = queries.league_names(con, lang(), sorted({c for found in shown.values() for c in found}))
-    out = []
-    for bid in bids:
-        own = kept[bid]
-        created, picture = own['is_new'], own['picture']
-        name = own['fields'].get('name') or '' if created else ''
-        item = {'id': bid, 'is_new': created, 'name': name, 'hidden': own['hidden'],
-                # the picture's version: when the user's picture was saved, 0 = the game's own picture, None = none yet
-                'picture': picture if picture is not None else (None if created else 0),
-                'edited': not created and picture is not None,
-                'teams': users[bid]['team'], 'leagues': users[bid]['league'],
-                'size': list(adboards.SIZE), 'bands': adboards.BANDS,
-                'created_at': own['created_at'], 'updated_at': own['updated_at'],
-                # the edit screen's form, as the other screens (one text field: the name of a board the user created)
-                'fields': [], 'values': {'name': ''}, 'saved': {'name': name} if name else {}}
-        if not created:
-            item['competitions'] = [named.get(c) or {'id': c, 'name': None, 'is_new': False} for c in shown[bid]]
-            item['default'] = bid == adboards.DEFAULT_BOARD
-        out.append(item)
+# where the game itself shows its boards (its table; the default board: also everything it lacks)
+SHOWN = {b: adboards.competitions_of(b) for b in sorted(set(adboards.GAME_TABLE.values()))}
+
+
+def _whole(row: dict) -> dict:
+    """A board as its screen and its list line get it (`row` = queries.adboards')."""
+    name, competitions = row['name'], row.pop('competitions')
+    out = {**row,
+           # the picture's version: when the user's picture was saved, 0 = the game's own picture, None = none yet
+           'picture': row['picture'] if row['picture'] is not None else (None if row['is_new'] else 0),
+           'size': list(adboards.SIZE), 'bands': adboards.BANDS,
+           # the edit screen's form, as the other screens (one text field: the name of a board the user created)
+           'fields': [], 'values': {'name': ''}, 'saved': {'name': name} if name else {}}
+    if not row['is_new']:
+        out.update(competitions=competitions, default=row['id'] == adboards.DEFAULT_BOARD)
     return out
+
+
+def detail(con, bid: int) -> dict:
+    return _whole(queries.adboards(con, lang(), SHOWN, only=bid)['items'][0])
 
 
 def _detail(bid: int) -> dict:
     if not _exists(bid):
         raise ApiError(404, 'not_found')
     with db() as con:
-        return details([bid], con)[0]
+        return detail(con, bid)
 
 
 def _picture_png(data: str) -> bytes:
@@ -87,14 +81,17 @@ def _game_picture(bid: int) -> bytes:
 
 @app.get('/api/picker/adboards')
 def pick_adboards(q: str = '', origin: Optional[str] = None, sort: Optional[str] = None, dir: Optional[str] = None,
-                  page: int = 1, size: int = paging.DEFAULT_PAGE_SIZE):
+                  page: int = 1, size: int = paging.DEFAULT_PAGE_SIZE, own_ids: bool = False):
     """The boards, a page at a time (the Boards screen and the picker dialogs): the user's, then the game's edited
     ones, then the untouched, by name or ID; `origin` = project (created), original (the game's) or edited. Each line
-    is the board's whole (its teams and leagues) and `uses`: where the game itself shows one of its boards."""
+    is the board's whole (its teams and leagues) and `uses`: where the game itself shows one of its boards.
+    `own_ids` = only the ids of the project's boards on every page."""
     with db() as con:
-        out = queries.adboards(con, q, origin, sort, dir, page, size)
+        if own_ids:
+            return {'own_ids': queries.adboards(con, lang(), SHOWN, q, origin, size=queries.OWN_IDS)['own_ids']}
+        out = queries.adboards(con, lang(), SHOWN, q, origin, sort, dir, page, size)
         out['items'] = [{**b, 'uses': None if b['is_new'] else len(b['competitions']) + b['default']}
-                        for b in details([r['id'] for r in out['items']], con)]
+                        for b in map(_whole, out['items'])]
     return out
 
 

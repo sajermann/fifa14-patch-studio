@@ -187,7 +187,9 @@ export interface Page<T> {
   pages: number
   sort: string
   dir: 'asc' | 'desc'
-  /** every page's items of the project (created or edited) that match the filters: what the checkboxes can pick */
+  /** how many items of the project (created or edited) match the filters, on every page: what the checkboxes can pick */
+  own_count?: number
+  /** their ids: the only thing in the answer of a list asked with `own_ids` (the header's checkbox, every page) */
   own_ids?: number[]
 }
 
@@ -966,7 +968,7 @@ export interface Equipment extends EditForm, Dated {
   version: number
   /** False for a new glove: the game's edit player screen does not list it. */
   listed: boolean
-  /** Players (boot, glove) or teams (ball) wearing it. */
+  /** Players (boot, glove) or teams (ball) wearing it, by name (a list line: only the first ones). */
   wearers: (Ref & { is_new: boolean })[]
   wearer_count: number
   /** A limited kind (backend f14mod.patchlimits): 'in' = goes in the patch (under patch_code),

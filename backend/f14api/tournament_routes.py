@@ -15,7 +15,7 @@ from f14mod.tournaments import KIND, MAX_YEAR, MIN_YEAR
 
 from . import paging, queries, tournament_data
 from .main import (NAME_KEYS, NAME_LIMITS, ApiError, HiddenBody, _clean_names, _picture, _required_name, app, db, game, lang,
-                   project)
+                   project, refresh_tournaments)
 
 NAME_LIMITS[KIND] = {'full': 60, 'abbr15': 15}
 NAME_KEYS[KIND] = list(fifa14.TOURNAMENT_NAME_STRINGS)
@@ -96,14 +96,12 @@ def _country_names(con) -> dict[int, str]:
 
 
 def _item(own: dict, names: dict, countries: dict, world: tuple, year: int) -> dict:
-    """A tournament of the user, as the list shows it (`own` = what the project keeps of it, queries.kept)."""
+    """A tournament of the user, as its line of the list has it (queries.tournaments), of its rules as they are now
+    (`own` = what the project keeps of it, queries.kept)."""
     oid, spec = own['id'], own['fields']
-    today = tournament_data.preview(oid, spec, year, *world)
-    days = [d for phase in today['phases'] or [] for d in phase['dates']]
     return {'id': oid, 'is_new': True, 'name': tournament_data.shown_name(names, lang()), 'format': spec.get('format'),
             'country_id': spec.get('country'), 'country': countries.get(spec.get('country')),
-            'teams': today['teams'], 'leagues': [x['id'] for x in today['leagues']], 'first': days[0] if days else None, 'last': days[-1] if days else None,
-            'error': today['error'], 'hidden': own['hidden'], 'own_trophy': own['picture'],
+            **tournament_data.today(oid, spec, year, *world), 'hidden': own['hidden'], 'own_trophy': own['picture'],
             'trophy': spec.get('trophy_from') or DEFAULT_TROPHY,
             'created_at': own['created_at'], 'updated_at': own['updated_at']}
 
@@ -131,17 +129,15 @@ def _listing(size: Optional[int] = queries.EVERY, **asked) -> dict:
     """A page of the tournaments (queries.tournaments), with the choices for all of them, how many the patch will have
     and `countries`: the countries of every tournament, for the filter."""
     with db() as con:
-        p = project()
-        world, countries = tournament_data.world(con, p), _country_names(con)
-        options = tournaments.config(p)
-        ids, names = p.created(KIND), p.all_names(KIND)
-        kept = queries.kept(con, KIND, ids, TROPHY)
-        own = [_item(kept[oid], names.get(oid, {}), countries, world, options['year']) for oid in ids]
-        out, stay = tournament_data.taken_out(game.files(), p, set(world[0]))
-        found = queries.tournaments(con, lang(), own, out, size=size, **asked)
-        found['countries'] = queries.tournament_countries(con, lang(), own)
-    ready = sum(1 for x in own if not x['hidden'] and not x['error'])
-    return {**found, 'settings': options, 'min_year': MIN_YEAR, 'max_year': MAX_YEAR, 'competitions': stay + ready,
+        wanted = tournament_data.made_from(game.catalog_path)
+        found = queries.tournaments(con, lang(), size=size, **asked)
+        if found.pop('made_from') != wanted:  # (an import is running)
+            tournament_data.lend(con, project(), game.catalog_path, game.files())
+            found = queries.tournaments(con, lang(), size=size, **asked)
+            del found['made_from']
+    if size is queries.OWN_IDS:
+        return found
+    return {**found, 'settings': tournaments.choices(found['settings']), 'min_year': MIN_YEAR, 'max_year': MAX_YEAR,
             'max_competitions': MAX_COMPETITIONS}
 
 
@@ -155,13 +151,16 @@ def list_tournaments():
 @app.get('/api/picker/tournaments')
 def pick_tournaments(q: str = '', country: Optional[str] = None, format: Optional[str] = None,  # noqa: A002
                      origin: Optional[str] = None, status: Optional[str] = None, sort: Optional[str] = None,
-                     dir: Optional[str] = None, page: int = 1, size: int = paging.DEFAULT_PAGE_SIZE):  # noqa: A002
+                     dir: Optional[str] = None, page: int = 1, size: int = paging.DEFAULT_PAGE_SIZE,  # noqa: A002
+                     own_ids: bool = False):
     """The tournaments, a page at a time (the Tournaments screen): the user's, then the game's, searched by name, ID or
     country; `country` = a country's id or `international`; `origin` = project or original; `status` = visible (in
     the patch), hidden (out of it) or problem (one of the user's that cannot be made). Also what the screen's header
-    and settings show (as /api/tournaments) and `countries`: the countries of every tournament, for the filter."""
-    return _listing(size, q=q, country=country, form=format, origin=origin, status=status, sort=sort, direction=dir,
-                    page=page)
+    and settings show (as /api/tournaments) and `countries`: the countries of every tournament, for the filter.
+    `own_ids` = only the ids of the user's tournaments on every page."""
+    found = _listing(queries.OWN_IDS if own_ids else size, q=q, country=country, form=format, origin=origin,
+                     status=status, sort=sort, direction=dir, page=page)
+    return {'own_ids': found['own_ids']} if own_ids else found
 
 
 def _options(con, world: tuple, countries: dict, year: int) -> dict:
@@ -255,6 +254,7 @@ def save_tournament_settings(body: ChoicesBody):
         spec = p.fields(KIND, oid)
         spec['calendar'] = tournaments.move_calendar(spec.get('calendar') or {}, before, body.year)
         p.save(KIND, oid, p.names(KIND, oid), spec)
+    refresh_tournaments()
     return list_tournaments()
 
 

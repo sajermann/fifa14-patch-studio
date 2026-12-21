@@ -33,7 +33,7 @@ export function AdboardsPage() {
   const { data, isFetching } = useList('adboards', list.request, api.pickAdboards)
   const boards = data?.items ?? []
   // the user's boards can be deleted, the game's edited ones restored, in bulk (every page)
-  const selection = useListSelection(boards.filter((b) => b.is_new || b.edited).map((b) => b.id), data?.own_ids ?? [])
+  const selection = useListSelection(boards.filter((b) => b.is_new || b.edited).map((b) => b.id), data?.own_count, () => api.pickAdboards({ ...list.request, own_ids: 'true' }))
   const sortState = { sort: list.sort, dir: list.dir, update: list.update, current: data?.sort ?? '', currentDir: data?.dir ?? '' }
   const [creating, setCreating] = useState(false)
   const create = useMutation({

@@ -144,6 +144,18 @@ game = GameState()
 _opening = threading.Lock()
 
 
+def refresh_tournaments(found: Project) -> None:
+    """What the tournaments are today, stored again if a save changed it (tournament_data.store). A failure only leaves
+    the list to work it out each time it is read."""
+    from . import tournament_data  # noqa: PLC0415 - it reads the project, only needed here
+    if game.state != 'ready' or not game.catalog_path:
+        return
+    try:
+        tournament_data.store(found, game.catalog_path, game.files())
+    except Exception:  # noqa: BLE001 - what the user saved is saved
+        log.exception('the tournaments could not be worked out')
+
+
 def _with_game(found: Project) -> Project:
     """The project over the game that is open (its players' overalls come from the game's rows)."""
     path = game.catalog_path
@@ -151,6 +163,7 @@ def _with_game(found: Project) -> Project:
         with _opening:
             if found.catalog_path != path:
                 found.use_game(path)
+                refresh_tournaments(found)
     return found
 
 

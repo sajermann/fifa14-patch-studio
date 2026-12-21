@@ -11,6 +11,7 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from . import settings  # noqa: I001 - first: it puts the core folder on the path
@@ -22,6 +23,7 @@ from f14mod.project import EQUIPMENT_KINDS  # noqa: E402
 
 from . import chant_preview, diagnostics, dialogs, paging, patch_info, queries, tournament_data, validation  # noqa: E402
 from . import limits as patch_limits  # noqa: E402
+from . import state  # noqa: E402
 from .state import Jobs, game, project  # noqa: E402
 
 log = logging.getLogger('f14api')
@@ -65,6 +67,31 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title='FIFA 14 Patch Studio', version=settings.APP_VERSION, lifespan=lifespan)
+
+
+def refresh_tournaments() -> None:
+    """What the tournaments are today, stored again after a save (state.refresh_tournaments)."""
+    if game.state == 'ready':
+        state.refresh_tournaments(project())
+
+
+class AfterSave:
+    """Every save changes what the tournaments are today before its answer goes out (nothing to do when it touched none of
+    what they depend on). A job that is writing to the project does it at its end."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        async def answer(message):
+            if message['type'] == 'http.response.start' and (jobs.view() or {}).get('state') != 'running':
+                await run_in_threadpool(refresh_tournaments)
+            await send(message)
+        saves = scope['type'] == 'http' and scope['method'] not in ('GET', 'HEAD', 'OPTIONS')
+        await self.inner(scope, receive, answer if saves else send)
+
+
+app.add_middleware(AfterSave)
 
 
 # ---- status, settings and the game --------------------------------------------------------------------------------
@@ -239,6 +266,12 @@ def recheck_game():
 
 # ---- lists --------------------------------------------------------------------------------------------------------
 
+def _own_only(found: dict) -> dict:
+    """The answer of a list asked with `own_ids`: no page, only the ids of the project's items on every page, with the
+    same filters (what the header's checkbox picks)."""
+    return {'own_ids': found['own_ids']}
+
+
 def _yes_no(value: Optional[str]):
     return {'yes': True, 'no': False}.get(value or '')
 
@@ -247,11 +280,13 @@ def _yes_no(value: Optional[str]):
 def list_leagues(q: str = '', country: Optional[int] = None, level: Optional[int] = None,
                  origin: Optional[str] = None, status: Optional[str] = None, sort: Optional[str] = None,
                  dir: Optional[str] = None, page: int = 1, size: int = queries.DEFAULT_PAGE_SIZE,
-                 ids: Optional[str] = None):
+                 ids: Optional[str] = None, own_ids: bool = False):
     """`ids` (comma separated) = only these leagues (the list a page is editing)."""
     with db() as con:
-        return queries.leagues(con, lang(), q, sort, dir, page, size, country=country, ids=_id_list(ids),
+        found = queries.leagues(con, lang(), q, sort, dir, page,
+                                queries.OWN_IDS if own_ids else size, country=country, ids=_id_list(ids),
                                level=level, origin=origin, status=status)
+    return _own_only(found) if own_ids else found
 
 
 def _id_list(ids: Optional[str]) -> Optional[list[int]]:
@@ -264,34 +299,40 @@ def _id_list(ids: Optional[str]) -> Optional[list[int]]:
 @app.get('/api/teams')
 def list_teams(q: str = '', league: Optional[int] = None, edited: Optional[str] = None, sort: Optional[str] = None,
                dir: Optional[str] = None, page: int = 1, size: int = queries.DEFAULT_PAGE_SIZE,
-               ids: Optional[str] = None, origin: Optional[str] = None):
+               ids: Optional[str] = None, origin: Optional[str] = None, own_ids: bool = False):
     """`ids` (comma separated) = only these teams (the list a page is editing)."""
     try:
         only_ids = [int(x) for x in ids.split(',') if x.strip()] if ids is not None else None
     except ValueError:
         raise ApiError(400, 'bad_request', 'ids')
     with db() as con:
-        return queries.teams(con, lang(), q, league, _yes_no(edited), sort, dir, page, size, ids=only_ids,
+        found = queries.teams(con, lang(), q, league, _yes_no(edited), sort, dir, page,
+                              queries.OWN_IDS if own_ids else size, ids=only_ids,
                              origin=origin)
+    return _own_only(found) if own_ids else found
 
 
 @app.get('/api/players')
 def list_players(q: str = '', team: Optional[int] = None, position: Optional[int] = None,
                  sort: Optional[str] = None, dir: Optional[str] = None, page: int = 1,
                  size: int = queries.DEFAULT_PAGE_SIZE, origin: Optional[str] = None, status: Optional[str] = None,
-                 face: Optional[str] = None):
+                 face: Optional[str] = None, own_ids: bool = False):
     with db() as con:
-        return queries.players(con, lang(), q, team, position, sort, dir, page, size, origin, status, face)
+        found = queries.players(con, lang(), q, team, position, sort, dir, page,
+                                queries.OWN_IDS if own_ids else size, origin, status, face)
+    return _own_only(found) if own_ids else found
 
 
 @app.get('/api/stadiums')
 def list_stadiums(q: str = '', country: Optional[int] = None, home: Optional[str] = None,
                   origin: Optional[str] = None, sort: Optional[str] = None, dir: Optional[str] = None, page: int = 1,
-                  size: int = queries.DEFAULT_PAGE_SIZE, ids: Optional[str] = None):
+                  size: int = queries.DEFAULT_PAGE_SIZE, ids: Optional[str] = None, own_ids: bool = False):
     """`home` = yes/no: with or without a home team; `origin` = project (edited) / original."""
     with db() as con:
-        return queries.stadiums(con, lang(), q, sort, dir, page, size, country=country, home=_yes_no(home),
+        found = queries.stadiums(con, lang(), q, sort, dir, page,
+                                 queries.OWN_IDS if own_ids else size, country=country, home=_yes_no(home),
                                 origin=origin, ids=_id_list(ids))
+    return _own_only(found) if own_ids else found
 
 
 @app.get('/api/options')
@@ -426,7 +467,7 @@ def _team_detail(con, language: str, tid: int) -> dict | None:
 def _whole_board(con, board: dict | None) -> dict | None:
     """The board a team or league is linked to, as its own screen gets it (where the game shows it too)."""
     from . import adboard_routes  # noqa: PLC0415 - it registers its routes on this module's app
-    return adboard_routes.details([board['id']], con)[0] if board else None
+    return adboard_routes.detail(con, board['id']) if board else None
 
 
 def _league_detail(con, language: str, lid: int) -> dict | None:
@@ -560,11 +601,13 @@ def reset_league(lid: int):
 @app.get('/api/countries')
 def list_countries(q: str = '', origin: Optional[str] = None, status: Optional[str] = None,
                    confederation: Optional[int] = None, sort: Optional[str] = None, dir: Optional[str] = None, page: int = 1,
-                   size: int = queries.DEFAULT_PAGE_SIZE, ids: Optional[str] = None):
+                   size: int = queries.DEFAULT_PAGE_SIZE, ids: Optional[str] = None, own_ids: bool = False):
     """`ids` (comma separated) = only these countries (the list a page is editing)."""
     with db() as con:
-        return queries.countries(con, lang(), q, sort, dir, page, size, origin=origin, status=status,
+        found = queries.countries(con, lang(), q, sort, dir, page,
+                                  queries.OWN_IDS if own_ids else size, origin=origin, status=status,
                                  ids=_id_list(ids), confederation=confederation)
+    return _own_only(found) if own_ids else found
 
 
 @app.get('/api/countries/{cid}')

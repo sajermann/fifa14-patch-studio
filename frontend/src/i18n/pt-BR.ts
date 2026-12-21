@@ -1055,6 +1055,7 @@ export const ptBR = {
   'share.selectAll': 'Selecionar todos',
   'share.selectAllTitle': 'Selecionar quais?',
   'share.selectAllDescription': 'Só os {page} itens desta página, ou os {all} de todas as páginas (com os filtros atuais)?',
+  'share.selectAllError': 'Não foi possível buscar os itens de todas as páginas.',
   'share.selectPage': 'Esta página ({count})',
   'share.selectEvery': 'Todas as páginas ({count})',
   'share.deleteSelected': 'Excluir ({count})',

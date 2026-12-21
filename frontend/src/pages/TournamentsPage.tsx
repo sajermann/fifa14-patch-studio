@@ -42,7 +42,7 @@ export function TournamentsPage() {
   const { q, country, format, origin, status } = list.values
   const formatName = (f: string | null) => (f && hasMessage(`tournament.format.${f}`) ? t(`tournament.format.${f}` as MessageKey) : '—')
   const countryName = (r: TournamentRow) => (r.country_id === null ? t('tournament.international') : (r.country ?? `#${r.country_id}`))
-  const selection = useListSelection(rows.filter((r) => r.is_new).map((r) => r.id), data?.own_ids ?? [])
+  const selection = useListSelection(rows.filter((r) => r.is_new).map((r) => r.id), data?.own_count, () => api.pickTournaments({ ...list.request, own_ids: 'true' }))
   const sortState = { sort: list.sort, dir: list.dir, update: list.update, current: data?.sort ?? '', currentDir: data?.dir ?? '' }
   const hide = useHide('tournament', ['tournaments', 'tournament'])
   const [creating, setCreating] = useState(false)

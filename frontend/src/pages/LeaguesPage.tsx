@@ -32,7 +32,7 @@ export function LeaguesPage() {
   const withLeagues = new Set(options?.league_countries ?? [])
   // the project's items (created, or edited ones of the game) can be picked and deleted in bulk, like in the Street Studio
   const own = (r: { is_new: boolean; edited?: boolean }) => r.is_new || !!r.edited
-  const selection = useListSelection((data?.items ?? []).filter(own).map((r) => r.id), data?.own_ids ?? [])
+  const selection = useListSelection((data?.items ?? []).filter(own).map((r) => r.id), data?.own_count, () => api.leagues({ ...list.request, own_ids: 'true' }))
   const hide = useHide('league', ['leagues', 'league', 'country'])
   const qc = useQueryClient()
   const [creating, setCreating] = useState(false)

@@ -1,4 +1,4 @@
-"""One page of a list built in Python (the lists that are not one SQL query: formations, the fonts a kit can show, the
+"""One page of a list built in Python (the lists that are not one SQL query: the fonts a kit can show, the
 leagues a tournament can take), for their screens and their picker dialogs: the search, the filters, the order
 and the page are made here, so the page asks one page at a time, as with the lists of queries._page."""
 import re
@@ -49,13 +49,10 @@ def _natural(value) -> tuple:
 
 def sorted_page(rows: list[dict], sorts: dict[str, Callable[[dict], object]], sort: Optional[str],
                 direction: Optional[str], page: int, size: int,
-                own: Callable[[dict], bool] = lambda r: bool(r.get('is_new') or r.get('edited')),
-                key_of: Callable[[dict], object] = lambda r: r['id'],
                 expand: Optional[Callable[[list[dict]], list[dict]]] = None) -> dict:
     """A page of a whole list (filtered) in the lists' order: created, edited, then untouched, and inside each the
     column asked (`sorts`; none = as built), empty values last; texts (TEXT_SORTS) ascending at first, numbers and
-    dates descending. Also `own_ids`, on every page: the keys (`key_of`) of the project's items (`own`), what the list's
-    checkboxes can pick (as queries._page's). `expand`: the page's light rows (what filters and sorts) made whole
+    dates descending. `expand`: the page's light rows (what filters and sorts) made whole
     (what a line shows), so only the page's are."""
     key = sorts.get(sort or '')
     desc = (direction or ('asc' if sort in TEXT_SORTS else 'desc')) == 'desc' if key else False
@@ -67,6 +64,5 @@ def sorted_page(rows: list[dict], sorts: dict[str, Callable[[dict], object]], so
     out = page_of(rows, page, size)
     if expand is not None:
         out['items'] = expand(out['items'])
-    out.update(sort=sort if key else '', dir=('desc' if desc else 'asc') if key else '',
-               own_ids=[key_of(r) for r in rows if own(r)])
+    out.update(sort=sort if key else '', dir=('desc' if desc else 'asc') if key else '')
     return out

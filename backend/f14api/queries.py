@@ -8,11 +8,15 @@ import sqlite3
 from f14mod import catalog, dressing, fields, fifa14, formation, stadium3d, stadium_files
 from f14mod.project import ADBOARD_PICTURE, EQUIPMENT_PICTURE, GAME_ADBOARD_MAX
 from f14mod.teamkits import MASKS, MODEL_TEAM
+from f14mod.tournament_files import DEFAULT_TROPHY, TROPHY
+
+from . import kit_prints
 
 PAGE_SIZES = (25, 50, 100)
 # a created team made from scratch, in the views (source `s` = p.team_sources): blank, no model values
 BLANK = '(s.team_id IS NOT NULL AND s.template IS NULL AND s.copy = 0)'
 DEFAULT_PAGE_SIZE = 50
+OWN_IDS = 'own_ids'  # as the size of a list: no page, the ids of the project's items in it (see _page)
 EVERY = None  # as the size of a list: all of it in one page (the rows a detail screen shows, never an API parameter)
 FALLBACK_LANG = 'eng_us'
 
@@ -55,6 +59,13 @@ def _blank_player_raw(raw: str) -> str:
 
 # a created player made from scratch, in the views (source `s` = p.player_sources)
 BLANK_PLAYER = '(s.player_id IS NOT NULL AND s.template IS NULL)'
+
+
+def _created_codes() -> str:
+    """catalog.PLAYER_CODES of a created player, as its row (`raw`) has them."""
+    blank = fields.player_blank_columns()
+    return ', '.join(f"CASE WHEN {BLANK_PLAYER} THEN {'NULL' if blank[c] is None else blank[c]} ELSE t.{c} END"
+                     if c in blank else f't.{c}' for c in catalog.PLAYER_CODES)
 
 
 # the originals and what the project created, as one table each (temporary views of this connection)
@@ -113,7 +124,8 @@ VIEWS = [
                COALESCE((SELECT o.overall FROM p.player_overalls o WHERE o.player_id = players.id), overall) AS overall,
                potential, position, nationality, birthdate,
                height, has_photo OR EXISTS (SELECT 1 FROM p.pictures WHERE kind = 'player' AND id = players.id
-                                            AND slot = 'photo') AS has_photo, search, raw, 0 AS is_new
+                                            AND slot = 'photo') AS has_photo, search,
+               {', '.join(catalog.PLAYER_CODES)}, raw, 0 AS is_new
         FROM players
         UNION ALL
         SELECT c.id, 'Player ' || c.id, NULL, NULL, NULL, NULL,
@@ -124,7 +136,16 @@ VIEWS = [
                CASE WHEN {BLANK_PLAYER} THEN '{fields.PLAYER_DEFAULTS['birthdate']}' ELSE t.birthdate END,
                COALESCE({_saved_sql('player', 'c', 'height')}, CASE WHEN {BLANK_PLAYER} THEN {fields.PLAYER_DEFAULTS['height']} ELSE t.height END),
                EXISTS (SELECT 1 FROM p.pictures WHERE kind = 'player' AND id = c.id AND slot = 'photo'), CAST(c.id AS TEXT),
+               {_created_codes()},
                CASE WHEN {BLANK_PLAYER} THEN {_blank_player_raw('t.raw')} ELSE t.raw END, 1
+        FROM p.created c LEFT JOIN p.player_sources s ON s.player_id = c.id
+             LEFT JOIN players t ON t.id = CASE WHEN {BLANK_PLAYER} THEN {fifa14.MODEL_PLAYER} ELSE s.template END
+        WHERE c.kind = 'player'""",
+    # what every player wears (catalog.PLAYER_CODES) and nothing else: read from an index, for counting
+    f"""CREATE TEMP VIEW v_player_codes AS
+        SELECT id, 0 AS is_new, {', '.join(catalog.PLAYER_CODES)} FROM players
+        UNION ALL
+        SELECT c.id, 1, {_created_codes()}
         FROM p.created c LEFT JOIN p.player_sources s ON s.player_id = c.id
              LEFT JOIN players t ON t.id = CASE WHEN {BLANK_PLAYER} THEN {fifa14.MODEL_PLAYER} ELSE s.template END
         WHERE c.kind = 'player'""",
@@ -158,6 +179,8 @@ VIEWS = [
         WHERE league_id NOT IN (SELECT league_id FROM p.league_members_set)
         UNION ALL
         SELECT league_id, team_id, ord, COALESCE(hidden, 0) FROM p.league_members""",
+    # the fonts and colors every kit shows
+    kit_prints.view(),
 ]
 
 TEAM_NAME_KEYS = list(fifa14.TEAM_NAME_STRINGS)
@@ -215,7 +238,7 @@ def _real_face(alias: str) -> str:
     game's own one (a generic face = 0)."""
     return (f"CASE (SELECT json_extract(value, '$.source') FROM p.fields WHERE kind = 'player' AND id = {alias}.id "
             f"AND field = 'face') WHEN 'pack' THEN 1 WHEN 'player' THEN 1 WHEN 'generic' THEN 0 "
-            f"ELSE ({alias}.is_new = 0 AND json_extract({alias}.raw, '$.headclasscode') = 0) END")
+            f"ELSE ({alias}.is_new = 0 AND {alias}.headclasscode = 0) END")
 
 
 def _edited(kind: str, alias: str) -> str:
@@ -243,6 +266,17 @@ def _in_country(alias: str, country: str) -> str:
     """The league `alias` shows in `country`: its own country or one of the extra countries saved for it."""
     return (f"({alias}.country_id = {country} OR EXISTS (SELECT 1 FROM p.fields f, json_each(f.value) j "
             f"WHERE f.kind = 'league' AND f.id = {alias}.id AND f.field = 'extra_countries' AND j.value = {country}))")
+
+
+def _hidden_by_countries(alias: str) -> str:
+    """1 when every country the league `alias` shows in (its own, the extra ones) is hidden in the game, or hides this
+    league: the league is out of the patch too."""
+    def countries(field: str) -> str:
+        return (f"SELECT j.value AS id FROM p.fields f, json_each(f.value) j WHERE f.kind = 'league' "
+                f"AND f.id = {alias}.id AND f.field = '{field}'")
+    shown = f"SELECT id FROM (SELECT {alias}.country_id AS id UNION ALL {countries('extra_countries')}) WHERE id > 0"
+    return (f"(EXISTS ({shown}) AND NOT EXISTS (SELECT 1 FROM ({shown}) WHERE id NOT IN ("
+            f"SELECT id FROM p.hidden WHERE kind = 'country' UNION ALL {countries('hidden_in_countries')})))")
 
 
 def _player_name(alias: str = 'pl') -> str:
@@ -289,6 +323,11 @@ def kept(con, kind: str, ids, picture: str) -> dict[int, dict]:
 NAMES_FROM = 10000  # a name font's `id` in a list of both kinds of font (each has its own codes, 0 to 9999)
 
 
+def _item_id(alias: str) -> str:
+    """The `id` of an item in a list, of its kind and code (SQL)."""
+    return f"({alias}.code + ({alias}.kind = 'namefont') * {NAMES_FROM})"
+
+
 def _found(texts: str, q: str, params: dict) -> list[str]:
     """The conditions of a search: every word (no case, no accents) is in the texts (SQL)."""
     out = []
@@ -299,22 +338,27 @@ def _found(texts: str, q: str, params: dict) -> list[str]:
 
 
 def _page_of_items(con, select: str, where: list[str], params: dict, sorts: dict[str, str], sort, direction, page, size,
-                   texts: tuple[str, ...] = (), tie: str = 'id') -> dict:
+                   texts: tuple[str, ...] = (), tie: str = 'id', whole: str | None = None, tables=(),
+                   page_tables=()) -> dict:
     """_page with the project's items first; no `sort` (or one the list does not have) = as they come (`tie`). texts:
     the sorts that are ascending at first."""
     if sort not in sorts:
-        out = _page(con, select, where, params, {'': tie}, '', 'asc', ('', 'asc'), page, size, True, tie)
-        return {**out, 'dir': ''}
+        out = _page(con, select, where, params, {'': tie}, '', 'asc', ('', 'asc'), page, size, True, tie,
+                    whole, tables, page_tables)
+        return out if size is OWN_IDS else {**out, 'dir': ''}
     direction = direction or ('asc' if sort in texts else 'desc')
-    return _page(con, select, where, params, sorts, sort, direction, (sort, direction), page, size, True, tie)
+    return _page(con, select, where, params, sorts, sort, direction, (sort, direction), page, size, True, tie, whole,
+                 tables, page_tables)
 
 
 def equipment(con, lang: str, kinds: list[str], q='', visible=False, origin: str | None = None,
-              status: str | None = None, uses: dict[str, dict[int, int]] | None = None, sort=None, direction=None,
-              page=1, size=DEFAULT_PAGE_SIZE) -> dict:
-    """The `kind` and `code` of a page of the equipment of these kinds: the user's and the game's (the originals
-    cache's) as one table, filtered, sorted and paged by the database. The filters are the route's
-    (equipment_routes.pick_equipment); uses: {kind: {code: how many wear it}}, for the sort by wearers."""
+              status: str | None = None, sort=None, direction=None, page=1, size=DEFAULT_PAGE_SIZE,
+              worn: tuple[str, list[str]] | None = None, only: int | None = None) -> dict:
+    """A page of the equipment of these kinds: the user's and the game's (the originals cache's) as one table, each
+    with what the project keeps of it. The filters are the route's (equipment_routes.pick_equipment).
+    worn: ('player' or 'team', the tables of who wears the screen's kinds, limits.worn_tables): each line gets its
+    `wearer_count` and its first `wearers` by name (NAMED; all of them with `only`, one item alone), and the answer
+    `uses` (used) = how many use each item of those whole kinds. only: one item of one kind."""
     def saved(field: str) -> str:
         return (f"(SELECT json_extract(value, '$') FROM p.fields WHERE kind = e.kind AND id = e.code "
                 f"AND field = '{field}')")
@@ -327,22 +371,55 @@ def equipment(con, lang: str, kinds: list[str], q='', visible=False, origin: str
     dates = ', '.join(f'(SELECT {_iso_sql(col)} FROM p.dates WHERE kind = e.kind AND id = e.code) AS {col}'
                       for col in ('created_at', 'updated_at'))
     listed = ', '.join(f"'{k}'" for k in kinds)
-    select = f"""SELECT * FROM (
+    tables, params = [], {'lang': lang}
+    if worn:
+        owner, tables = worn
+        view, name = ('v_teams', _team_name('full', 'o')) if owner == 'team' else ('v_players', _player_name('o'))
+        params['most'] = NAMED if only is None else -1
+        uses = 'SELECT json_group_array(json_array(kind, code, color, n)) FROM used'
+        count = 'COALESCE((SELECT n FROM counted u WHERE u.kind = e.kind AND u.code = e.code), 0)'
+        # everyone who wears an item of the page, by name, in one go
+        people = f"""people AS MATERIALIZED (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY item ORDER BY name, id) AS place FROM (
+                SELECT {_item_id('w')} AS item, o.id, {name} AS name, o.is_new FROM worn w JOIN {view} o ON o.id = w.id
+                WHERE {_item_id('w')} IN ({PAGE_IDS})))"""
+        wearing = f"""(SELECT json_group_array(json_object('id', id, 'name', name, 'is_new', is_new))
+                      FROM (SELECT * FROM people WHERE item = {_item_id('e')} AND (:most < 0 OR place <= :most) ORDER BY place))
+                          AS wearers, ({uses}) AS _uses,"""
+    else:
+        count, people, wearing = '0', '', ''
+    if only is None:
+        items = f"""(SELECT kind, id AS code, 0 AS is_new FROM game_items WHERE kind IN ({listed})
+                     UNION ALL SELECT kind, id, 1 FROM p.created WHERE kind IN ({listed})) e"""
+    else:
+        params['only'] = only
+        items = f"""(SELECT {listed} AS kind, :only AS code,
+                            EXISTS (SELECT 1 FROM p.created WHERE kind = {listed} AND id = :only) AS is_new) e"""
+
+    def lines(more: str) -> str:
+        return f"""SELECT * FROM (
         SELECT *, COALESCE(NULLIF(TRIM(own_name), ''), CASE WHEN is_new THEN NULL
                            ELSE COALESCE(game_name, 'Original ' || code) END) AS name,
                COALESCE(NULLIF(own_credits, ''), CASE WHEN is_new THEN NULL ELSE 'EA' END) AS credits
-        FROM (SELECT e.kind, e.code, e.code + (e.kind = 'namefont') * {NAMES_FROM} AS id, e.is_new,
+        FROM (SELECT e.kind, e.code, {_item_id('e')} AS id, e.is_new,
                      e.is_new = 0 AND ({changed}) AS edited,
                      e.is_new AND EXISTS (SELECT 1 FROM p.hidden WHERE kind = e.kind AND id = e.code) AS hidden,
                      {dates}, {saved('name')} AS own_name, {saved('credits')} AS own_credits,
                      CASE WHEN e.is_new THEN NULL ELSE COALESCE({named(':lang')}, {named(f"'{FALLBACK_LANG}'")}) END
-                         AS game_name,
-                     COALESCE((SELECT u.value FROM json_each(:uses) u WHERE u.key = e.kind || ' ' || e.code), 0)
-                         AS wearers
-              FROM (SELECT kind, id AS code, 0 AS is_new FROM game_items WHERE kind IN ({listed})
-                    UNION ALL SELECT kind, id, 1 FROM p.created WHERE kind IN ({listed})) e))"""
-    counted = {f'{kind} {code}': n for kind in kinds for code, n in (uses or {}).get(kind, {}).items()}
-    params: dict = {'lang': lang, 'uses': json.dumps(counted if sort == 'wearers' else {})}
+                         AS game_name, {more}
+                     {count} AS wearer_count
+              FROM {items}))"""
+    # where the files are: the colors of a number font are read from them
+    paths = '''(SELECT json_group_object(name, file) FROM p.equipment_files WHERE kind = e.kind AND id = e.code
+                AND kind = 'numberfont') AS paths,''' if 'numberfont' in kinds else ''
+    whole = lines(f"""{wearing}
+                     (SELECT json_group_object(field, json(value)) FROM p.fields WHERE kind = e.kind AND id = e.code)
+                         AS fields,
+                     (SELECT json_group_object(name, digest) FROM p.equipment_files WHERE kind = e.kind AND id = e.code)
+                         AS files,{paths}
+                     (SELECT updated_at FROM p.pictures WHERE kind = e.kind AND id = e.code
+                      AND slot = '{EQUIPMENT_PICTURE}') AS picture,
+                     (SELECT updated_at FROM p.dates WHERE kind = e.kind AND id = e.code) AS changed,""")
     where = _found("COALESCE(own_name, '') || ' ' || COALESCE(game_name, '') || ' ' || COALESCE(credits, '') || ' ' "
                    '|| code', q, params)
     if visible or status == 'in':
@@ -351,33 +428,95 @@ def equipment(con, lang: str, kinds: list[str], q='', visible=False, origin: str
         where.append('hidden')
     if origin in ITEM_ORIGINS:
         where.append(ITEM_ORIGINS[origin])
-    sorts = {'name': 'natural(name)', 'type': "kind = 'namefont'", 'credits': 'natural(credits)', 'wearers': 'wearers',
-             'id': 'code', 'created_at': 'created_at', 'updated_at': 'updated_at'}
-    return _page_of_items(con, select, where, params, sorts, sort, direction, page, size, ('name', 'type', 'credits'))
+    sorts = {'name': 'natural(name)', 'type': "kind = 'namefont'", 'credits': 'natural(credits)',
+             'wearers': 'wearer_count', 'id': 'code', 'created_at': 'created_at', 'updated_at': 'updated_at'}
+    out = _page_of_items(con, lines(''), where, params, sorts, sort, direction, page, size,
+                         ('name', 'type', 'credits'), whole=whole, tables=tables, page_tables=[people] if people else [])
+    for r in out['items']:
+        r.update(is_new=bool(r['is_new']), hidden=bool(r['hidden']), fields=json.loads(r['fields']),
+                 files=json.loads(r['files']), paths=json.loads(r.get('paths') or '{}'))
+        if worn:
+            r['wearers'] = [{**w, 'is_new': bool(w['is_new'])} for w in json.loads(r['wearers'])]
+            out['uses'] = r.pop('_uses')
+    if worn and size is not OWN_IDS:
+        found = out.get('uses') or con.execute(  # (a page without lines says nothing: counted on its own)
+            f"WITH {', '.join(tables)} {uses}", params).fetchone()[0]
+        out['uses'] = used(json.loads(found))
+    return out
+
+
+def used(rows) -> dict[str, dict]:
+    """{kind: {code, or (font, color code) of a number font: how many use it}} of limits.worn_tables' `used`."""
+    out: dict[str, dict] = {}
+    for kind, code, color, n in rows:
+        out.setdefault(kind, {})[code if color is None else (code, color)] = n
+    return out
+
+
+NAMED = 30  # how many of an item's wearers a list line names (the tooltip of its count)
+
+
+def limited_items(con, kinds) -> list[dict]:
+    """The user's items of these kinds, for the patch's limit: {kind, id, hidden, files ({name: digest})}."""
+    return [{**dict(r), 'hidden': bool(r['hidden']), 'files': json.loads(r['files'])} for r in con.execute("""
+        SELECT c.kind, c.id, EXISTS (SELECT 1 FROM p.hidden WHERE kind = c.kind AND id = c.id) AS hidden,
+               (SELECT json_group_object(name, digest) FROM p.equipment_files WHERE kind = c.kind AND id = c.id) AS files
+        FROM p.created c WHERE c.kind IN (SELECT value FROM json_each(?)) ORDER BY c.kind, c.id""",
+        (json.dumps(list(kinds)),))]
 
 
 ITEM_ORIGINS = {'project': 'is_new', 'original': 'NOT is_new', 'edited': 'edited'}
 
 
-def adboards(con, q='', origin: str | None = None, sort=None, direction=None, page=1, size=DEFAULT_PAGE_SIZE) -> dict:
-    """The `id` of a page of the advertising boards: the user's and the game's (the originals cache's) as one table.
-    The filters are the route's (adboard_routes.pick_adboards)."""
-    select = f"""SELECT * FROM (
-        SELECT b.id, b.is_new, b.is_new = 0 AND EXISTS (SELECT 1 FROM p.pictures WHERE kind = 'adboard' AND id = b.id
-                                                        AND slot = '{ADBOARD_PICTURE}') AS edited,
-               CASE WHEN b.is_new THEN {_saved('adboard', 'b', 'name')} END AS name, {_dates('adboard', 'b')},
-               (SELECT COUNT(*) FROM p.team_adboards WHERE adboard_id = b.id) AS teams,
-               (SELECT COUNT(*) FROM p.league_adboards WHERE adboard_id = b.id) AS leagues
-        FROM (SELECT id, 0 AS is_new FROM game_items WHERE kind = 'adboard' AND id <= {GAME_ADBOARD_MAX}
-              UNION ALL SELECT id, 1 FROM p.created WHERE kind = 'adboard') b)"""
-    params: dict = {}
-    where = _found("COALESCE(name, '') || ' ' || id", q, params)
+def adboards(con, lang: str, shown: dict[int, list[int]], q='', origin: str | None = None, sort=None, direction=None,
+             page=1, size=DEFAULT_PAGE_SIZE, only: int | None = None) -> dict:
+    """A page of the advertising boards: the user's and the game's (the originals cache's) as one table, each with the
+    teams and leagues it is on. shown: {board: the competitions the game itself shows it in}; only: this board alone
+    (its screen). The filters are the route's (adboard_routes.pick_adboards)."""
+    def users(kind: str, view: str, name: str) -> str:
+        return (f"(SELECT json_group_array(json_object('id', id, 'name', name, 'is_new', is_new)) FROM ("
+                f'SELECT x.id, {name} AS name, x.is_new FROM p.{kind}_adboards a JOIN {view} x ON x.id = a.{kind}_id '
+                'WHERE a.adboard_id = b.id ORDER BY x.id))')
+    # what filters and sorts; the whole line is only worked out for the page's
+    light = f"""SELECT b.id, b.is_new, b.is_new = 0 AND {_board_picture('b')} IS NOT NULL AS edited,
+                COALESCE(CASE WHEN b.is_new THEN {_saved('adboard', 'b', 'name')} END, '') AS name, {_dates('adboard', 'b')},
+                (SELECT COUNT(*) FROM p.team_adboards WHERE adboard_id = b.id) AS team_count,
+                (SELECT COUNT(*) FROM p.league_adboards WHERE adboard_id = b.id) AS league_count"""
+    boards = f"""(SELECT id, 0 AS is_new FROM game_items WHERE kind = 'adboard' AND id <= {GAME_ADBOARD_MAX}
+                  UNION ALL SELECT id, 1 FROM p.created WHERE kind = 'adboard') b"""
+    if only is not None:  # (a team may keep a board another game had and this one lacks)
+        boards = "(SELECT :only AS id, EXISTS (SELECT 1 FROM p.created WHERE kind = 'adboard' AND id = :only) AS is_new) b"
+    whole = f"""{light}, b.is_new AND {_flag('hidden', 'adboard', 'b')} AS hidden, {_board_picture('b')} AS picture,
+                {users('team', 'v_teams', _team_name('full', 'x'))} AS teams,
+                {users('league', 'v_leagues', _league_name('x'))} AS leagues,
+                (SELECT json_group_array(json_object('id', c.value, 'name', CASE WHEN x.id IS NOT NULL
+                                                     THEN {_league_name('x')} END, 'is_new', COALESCE(x.is_new, 0)))
+                 FROM json_each(:shown, '$."' || b.id || '"') c LEFT JOIN v_leagues x ON x.id = c.value) AS competitions
+                FROM {boards}"""
+    params: dict = {'lang': lang, 'shown': json.dumps(shown)}
+    where = _found("name || ' ' || id", q, params)
     if origin in ITEM_ORIGINS:
         where.append(ITEM_ORIGINS[origin])
+    if only is not None:
+        params['only'] = only
     # a game board has no name: the screen names it by its number
-    sorts = {'name': "natural(COALESCE(NULLIF(name, ''), id))", 'teams': 'teams', 'leagues': 'leagues',
+    sorts = {'name': "natural(COALESCE(NULLIF(name, ''), id))", 'teams': 'team_count', 'leagues': 'league_count',
              'created_at': 'created_at', 'updated_at': 'updated_at'}
-    return _page_of_items(con, select, where, params, sorts, sort, direction, page, size, ('name',))
+    out = _page_of_items(con, f'SELECT * FROM ({light} FROM {boards})', where, params, sorts, sort, direction, page,
+                         size, ('name',), whole=whole)
+    for r in out['items']:
+        del r['team_count'], r['league_count']
+        for key in ('is_new', 'edited', 'hidden'):
+            r[key] = bool(r[key])
+        for key in ('teams', 'leagues', 'competitions'):
+            r[key] = [{**x, 'is_new': bool(x['is_new'])} for x in json.loads(r[key])]
+    return out
+
+
+def _board_picture(alias: str) -> str:
+    """When the user's picture of the board `alias` was saved (NULL = none)."""
+    return (f"(SELECT updated_at FROM p.pictures WHERE kind = 'adboard' AND id = {alias}.id "
+            f"AND slot = '{ADBOARD_PICTURE}')")
 
 
 def _tournament_name() -> str:
@@ -393,28 +532,46 @@ def _country_of(column: str) -> str:
     return f'(SELECT {_country_name()} FROM v_nations n WHERE n.id = {column})'
 
 
-def tournaments(con, lang: str, own: list[dict], out: set[int], q='', country: str | None = None,
-                form: str | None = None, origin: str | None = None, status: str | None = None, sort=None,
-                direction=None, page=1, size=DEFAULT_PAGE_SIZE) -> dict:
-    """A page of the tournaments: the user's (`own`: what each is today, as tournament_routes._item works it out from
-    its rules) and the game's as one table. out: the game's that leave the patch (tournament_data.taken_out). The
-    filters are the route's (tournament_routes.pick_tournaments)."""
-    def of(name: str) -> str:
-        return f"json_extract(j.value, '$.{name}')"
-    select = f"""SELECT * FROM (
-        SELECT t.*, {_country_of('t.country_id')} AS country FROM (
-            SELECT {of('id')} AS id, 1 AS is_new, j.key AS ord, {of('name')} AS name, {of('country_id')} AS country_id,
-                   {of('format')} AS format, {of('trophy')} AS trophy, {of('hidden')} AS hidden,
-                   {of('error')} IS NOT NULL AS problem, {of('hidden')} OR {of('error')} IS NOT NULL AS out,
-                   {of('teams')} AS teams, {of('first')} AS first, {of('last')} AS last,
-                   {of('created_at')} AS created_at, {of('updated_at')} AS updated_at
-            FROM json_each(:own) j
+def tournaments(con, lang: str, q='', country: str | None = None, form: str | None = None, origin: str | None = None,
+                status: str | None = None, sort=None, direction=None, page=1, size=DEFAULT_PAGE_SIZE) -> dict:
+    """A page of the tournaments: the user's and the game's as one table, with what the user's are today (stored:
+    tournament_data.store) and, of the whole list, the choices saved for them all (`settings`), how many the patch will
+    have (`competitions`), the `countries` with one ({id, name}, by name) and `made_from`. The filters are the route's
+    (tournament_routes.pick_tournaments)."""
+    def text(language: str) -> str:
+        return ("(SELECT text FROM p.tournament_names WHERE tournament_id = c.id AND key = 'full' "
+                f'AND {language} LIMIT 1)')
+    saved = {name: _saved_sql('tournament', 'c', name) for name in ('country', 'format', 'trophy_from')}
+    hidden = "EXISTS (SELECT 1 FROM p.hidden WHERE kind = 'tournament' AND id = {}.id)"
+
+    def lines(more: str) -> str:
+        return f"""SELECT *{more} FROM (
+        SELECT t.*, {_country_of('t.country_id')} AS country, hidden OR error IS NOT NULL OR taken AS out FROM (
+            SELECT c.id, 1 AS is_new, c.id AS ord,
+                   COALESCE({text('lang = :lang')}, {text("lang = '*'")}, {text('1 ORDER BY rowid')}, '') AS name,
+                   {saved['country']} AS country_id, {saved['format']} AS format,
+                   COALESCE(NULLIF({saved['trophy_from']}, 0), {DEFAULT_TROPHY}) AS trophy, {hidden.format('c')} AS hidden,
+                   0 AS taken, d.teams, d.leagues, d.first, d.last, d.error,
+                   {_date('tournament', 'c', 'created_at')} AS created_at, {_date('tournament', 'c', 'updated_at')} AS updated_at,
+                   (SELECT updated_at FROM p.pictures WHERE kind = 'tournament' AND id = c.id AND slot = '{TROPHY}')
+                       AS own_trophy
+            FROM p.created c LEFT JOIN tournament_today d ON d.tournament_id = c.id WHERE c.kind = 'tournament'
             UNION ALL
-            SELECT g.id, 0, g.ord, {_tournament_name()}, g.country_id, g.format, g.trophy,
-                   EXISTS (SELECT 1 FROM p.hidden WHERE kind = 'tournament' AND id = g.id), 0,
-                   g.id IN (SELECT value FROM json_each(:out)), NULL, NULL, NULL, NULL, NULL
+            SELECT g.id, 0, g.ord, {_tournament_name()}, g.country_id, g.format, g.trophy, {hidden.format('g')},
+                   g.id IN (SELECT tournament_id FROM tournament_out), NULL, '[]', NULL, NULL, NULL, NULL, NULL, NULL
             FROM game_tournaments g) t)"""
-    params: dict = {'lang': lang, 'own': json.dumps(own), 'out': json.dumps(sorted(out))}
+    whole = f"""SELECT json_object(
+        'made_from', (SELECT made_from FROM tournament_total),
+        'settings', (SELECT json_group_object(field, json(value)) FROM p.fields WHERE kind = 'tournaments' AND id = 0),
+        'competitions', (SELECT stay FROM tournament_total) + (
+            SELECT COUNT(*) FROM p.created c JOIN tournament_today d ON d.tournament_id = c.id
+            WHERE c.kind = 'tournament' AND d.error IS NULL AND NOT {hidden.format('c')}),
+        'countries', (SELECT json_group_array(json_object('id', id, 'name', name)) FROM (
+            SELECT c.id, COALESCE({_country_of('c.id')}, '#' || c.id) AS name FROM (
+                SELECT country_id AS id FROM game_tournaments
+                UNION SELECT {saved['country']} FROM p.created c WHERE c.kind = 'tournament') c
+            WHERE c.id IS NOT NULL ORDER BY fold(name))))"""
+    params: dict = {'lang': lang}
     where = _found("COALESCE(name, '') || ' ' || id || ' ' || COALESCE(country, '')", q, params)
     if country == INTERNATIONAL:
         where.append('country_id IS NULL')
@@ -427,30 +584,27 @@ def tournaments(con, lang: str, own: list[dict], out: set[int], q='', country: s
     if origin in ('project', 'original'):
         where.append(ITEM_ORIGINS[origin])
     if status in ('visible', 'hidden', 'problem'):
-        where.append({'visible': 'NOT out', 'hidden': 'out', 'problem': 'problem AND NOT hidden'}[status])
+        where.append({'visible': 'NOT out', 'hidden': 'out', 'problem': 'error IS NOT NULL AND NOT hidden'}[status])
     sorts = {'name': 'natural(name)', 'country': 'natural(country)', 'format': 'natural(format)',
              **{k: k for k in ('teams', 'first', 'last', 'id', 'created_at', 'updated_at')}}
-    found = _page_of_items(con, select, where, params, sorts, sort, direction, page, size,
-                           ('name', 'country', 'format'), 'ord')
-    mine = {r['id']: r for r in own}
-    found['items'] = [mine[r['id']] if r['is_new'] else {
-        **{k: r[k] for k in ('id', 'name', 'country_id', 'country', 'format', 'trophy')}, 'is_new': False,
-        'hidden': bool(r['hidden']), 'out': bool(r['out']), 'teams': None, 'leagues': [], 'first': None, 'last': None,
-        'error': None, 'own_trophy': None} for r in found['items']]
-    return found
+    found = _page_of_items(con, lines(''), where, params, sorts, sort, direction, page, size,
+                           ('name', 'country', 'format'), 'ord', whole=lines(f', ({whole}) AS _whole'))
+    if size is OWN_IDS:
+        row = con.execute('SELECT made_from FROM tournament_total').fetchone()
+        return {**found, 'made_from': row[0] if row else None}
+    # a page without lines says nothing of the whole list: asked on its own
+    said = found['items'][0]['_whole'] if found['items'] else con.execute(whole, {'lang': lang}).fetchone()[0]
+    for r in found['items']:
+        for key in ('_whole', 'ord', 'taken'):
+            del r[key]
+        r.update(is_new=bool(r['is_new']), hidden=bool(r['hidden']), out=bool(r['out']), leagues=json.loads(r['leagues'] or '[]'),
+                 error=json.loads(r['error']) if r['error'] else None)
+        for key in ('out',) if r['is_new'] else ('created_at', 'updated_at'):
+            del r[key]
+    return {**found, **json.loads(said)}
 
 
 INTERNATIONAL = 'international'  # the country filter of the tournaments: the ones of no country
-
-
-def tournament_countries(con, lang: str, own: list[dict]) -> list[dict]:
-    """The countries ({id, name}) with a tournament, the game's or the user's, by name."""
-    return [dict(r) for r in con.execute(f"""
-        SELECT * FROM (
-            SELECT c.id, COALESCE({_country_of('c.id')}, '#' || c.id) AS name FROM (
-                SELECT country_id AS id FROM game_tournaments UNION SELECT value FROM json_each(:own)) c
-            WHERE c.id IS NOT NULL)
-        ORDER BY fold(name)""", {'lang': lang, 'own': json.dumps([r['country_id'] for r in own])})]
 
 
 def trophies(con, lang: str, q='', page=1, size=DEFAULT_PAGE_SIZE) -> dict:
@@ -502,27 +656,6 @@ def equipment_names(con, lang: str, kind: str) -> dict[int, str]:
         (kind, FALLBACK_LANG, lang, lang))}
 
 
-def board_users(con, lang: str, bids) -> dict[int, dict[str, list[dict]]]:
-    """{board: {'team': [{id, name, is_new}], 'league': [...]}}: the teams and leagues each board is on, by id."""
-    out: dict[int, dict[str, list[dict]]] = {b: {'team': [], 'league': []} for b in bids}
-    params = {'lang': lang, 'ids': json.dumps(list(bids))}
-    for kind, table, view, name in (('team', 'team_adboards', 'v_teams', _team_name('full', 'x')),
-                                    ('league', 'league_adboards', 'v_leagues', _league_name('x'))):
-        for r in con.execute(
-                f'SELECT a.adboard_id AS board, x.id, {name} AS name, x.is_new FROM p.{table} a '
-                f'JOIN {view} x ON x.id = a.{kind}_id WHERE a.adboard_id IN (SELECT value FROM json_each(:ids)) '
-                'ORDER BY x.id', params):
-            out[r['board']][kind].append({'id': r['id'], 'name': r['name'], 'is_new': bool(r['is_new'])})
-    return out
-
-
-def league_names(con, lang: str, ids) -> dict[int, dict]:
-    """{id: {id, name, is_new}} of these leagues."""
-    return {r['id']: {'id': r['id'], 'name': r['name'], 'is_new': bool(r['is_new'])} for r in con.execute(
-        f'SELECT l.id, {_league_name()} AS name, l.is_new FROM v_leagues l '
-        'WHERE l.id IN (SELECT value FROM json_each(:ids))', {'lang': lang, 'ids': json.dumps(list(ids))})}
-
-
 def linked_board(con, kind: str, oid: int) -> dict | None:
     """The advertising board linked to a team or a league, as its row shows it (_board_json), or None."""
     row = con.execute(f'SELECT {_board_json(kind, "x")} FROM (SELECT ? AS id) x', (oid,)).fetchone()
@@ -560,43 +693,61 @@ def _search(column: str, q: str, params: dict) -> str:
     return ' AND '.join(parts)
 
 
-PAGE_IDS = 'SELECT value FROM json_each(:page_ids)'  # the ids of the page being read (_page), in its `whole`
+PAGE_IDS = 'SELECT id FROM page_ids'  # the ids of the page being read (_page), for its `whole`
 
 
 def _page(con, select: str, where: list[str], params: dict, sorts: dict[str, str], sort: str | None,
-          direction: str | None, default: tuple[str, str], page_no: int, size: int, new_first: bool = False,
-          tie: str = 'id', whole: str | None = None) -> dict:
-    """One page of `select`. With `new_first` (the select has an `is_new` column) the user's created items come
-    before the game's, and the game's edited ones (with an `edited` column) before the untouched, whatever the sort,
-    and `own_ids` lists, across every page, the ones of the project (created, or edited when the select has an `edited`
-    column): what the list's checkboxes can pick. tie: the order of equal ones.
-
-    One query orders the ids of every line, another reads the lines of the page. whole: the select of those lines,
-    when `select` has only what the filters and the order need."""
+          direction: str | None, default: tuple[str, str], page_no: int, size, new_first: bool = False,
+          tie: str = 'id', whole: str | None = None, tables=(), page_tables=()) -> dict:
+    """One page of `select`, filtered, ordered, counted and cut by the database in one query. With `new_first` (the select has an
+    `is_new` column) the user's created items come before the game's, and the game's edited ones (with an `edited`
+    column) before the untouched, whatever the sort, and `own_count` says how many lines, across every page, are of the
+    project (created, or edited when the select has an `edited` column): what the list's checkboxes can pick. Their
+    ids only come when asked for: size OWN_IDS = no page, just `own_ids`. tie: the order of equal ones. whole: the
+    select of the page's lines (every column, the ones the order uses among them), when `select` has only what the
+    filters and the order need. tables: the common tables (`name AS (select)`) both read; page_tables: the ones only
+    `whole` does, made of the page's ids."""
     key, default_dir = default
     if sort in sorts:
         key = sort
         default_dir = 'asc' if sort in ('name', 'league', 'team', 'nationality', 'country') else 'desc'
     desc = (direction or default_dir) == 'desc'
-    size = size if size in PAGE_SIZES or size is EVERY else DEFAULT_PAGE_SIZE
     clause = f"WHERE {' AND '.join(where)}" if where else ''
-    order = sorts[key]
-    # created first, then the game's the project edited ("was original"), then the untouched ones
     edited = ' AS edited' in select
-    first = ('is_new DESC, edited DESC, ' if edited else 'is_new DESC, ') if new_first else ''
     mine = ('is_new OR edited' if edited else 'is_new') if new_first else '0'
-    lines = con.execute(f'SELECT id, {mine} FROM ({select} {clause}) ORDER BY {first}({order}) IS NULL, {order} '
-                        f'{"DESC" if desc else "ASC"}, {tie}', params).fetchall()
-    total = len(lines)
+    if size is OWN_IDS:
+        return {'items': [], 'own_ids': [r[0] for r in con.execute(
+            f'SELECT id FROM ({select} {clause}) WHERE {mine}', params)]}
+    size = size if size in PAGE_SIZES or size is EVERY else DEFAULT_PAGE_SIZE
+    # created first, then the game's the project edited ("was original"), then the untouched ones
+    first = ('is_new DESC, edited DESC, ' if edited else 'is_new DESC, ') if new_first else ''
+    order = f'{first}({sorts[key]}) IS NULL, {sorts[key]} {"DESC" if desc else "ASC"}, {tie}'
+
+    def read(number: int) -> list[dict]:
+        # the database orders and cuts the ids first, so it works out the whole line only of the page's; the counts
+        # are of every line the filters let through, before the cut
+        return [dict(r) for r in con.execute(f"""
+            WITH {''.join(f'{table}, ' for table in tables)}page_ids AS MATERIALIZED (
+                SELECT id, COUNT(*) OVER () AS total, SUM({mine}) OVER () AS own FROM ({select} {clause})
+                ORDER BY {order} LIMIT :limit OFFSET :offset){''.join(f', {table}' for table in page_tables)}
+            SELECT *, (SELECT total FROM page_ids) AS _total, (SELECT own FROM page_ids) AS _own
+            FROM ({whole or select}) WHERE id IN ({PAGE_IDS}) ORDER BY {order}""",
+            {**params, 'limit': size or -1, 'offset': (number - 1) * (size or 0)})]
+    page_no = max(1, page_no)
+    rows = read(page_no)
+    if not rows and page_no > 1:  # past the end (the list got shorter): its last page
+        total = con.execute(
+            f"{'WITH ' + ', '.join(tables) if tables else ''} SELECT COUNT(*) FROM ({select} {clause})",
+            params).fetchone()[0]
+        page_no = max(1, math.ceil(total / size)) if size else 1
+        rows = read(page_no)
+    total, own = (rows[0]['_total'], rows[0]['_own']) if rows else (0, 0)
     pages = max(1, math.ceil(total / size)) if size else 1
-    page_no = min(max(1, page_no), pages)
-    ids = [r[0] for r in (lines[(page_no - 1) * size:page_no * size] if size else lines)]
-    rows = {r['id']: dict(r) for r in con.execute(f'SELECT * FROM ({whole or select}) WHERE id IN ({PAGE_IDS})',
-                                                  {**params, 'page_ids': json.dumps(ids)})}
-    out = {'items': [rows[i] for i in ids], 'total': total, 'page': page_no, 'size': size, 'pages': pages,
+    items = [{k: v for k, v in r.items() if k not in ('_total', '_own')} for r in rows]
+    out = {'items': items, 'total': total, 'page': page_no, 'size': size, 'pages': pages,
            'sort': key, 'dir': 'desc' if desc else 'asc'}
     if new_first:
-        out['own_ids'] = [r[0] for r in lines if r[1]]
+        out['own_count'] = own
     return out
 
 
@@ -617,7 +768,7 @@ def leagues(con, lang: str, q='', sort=None, direction=None, page=1, size=DEFAUL
                  (SELECT value FROM p.fields WHERE kind = 'league' AND id = l.id AND field = 'hidden_in_countries')
                      AS hidden_in_countries,
                  (SELECT updated_at FROM p.pictures WHERE kind = 'league' AND id = l.id AND slot = 'logo') AS own_logo,
-                 {_board_json('league', 'l')} AS adboard
+                 {_board_json('league', 'l')} AS adboard, {_hidden_by_countries('l')} AS hidden_by_countries
                  FROM v_leagues l"""
     where = []
     if country is not None:
@@ -647,7 +798,6 @@ def leagues(con, lang: str, q='', sort=None, direction=None, page=1, size=DEFAUL
              'team_count': 'team_count', 'created_at': 'created_at',
              'updated_at': 'updated_at'}
     out = _page(con, select, where, params, sorts, sort, direction, ('name', 'asc'), page, size, new_first=not group)
-    countries_hidden = {r[0] for r in con.execute("SELECT id FROM p.hidden WHERE kind = 'country'")}
     for r in out['items']:
         r.pop('search', None)
         r['edited'] = bool(r['edited'])
@@ -657,10 +807,7 @@ def leagues(con, lang: str, q='', sort=None, direction=None, page=1, size=DEFAUL
         r['extra_countries'] = json.loads(r['extra_countries']) if r['extra_countries'] else []
         r['hidden_in_countries'] = json.loads(r['hidden_in_countries']) if r['hidden_in_countries'] else []
         r['has_logo'] = bool(r['has_logo'] or r['own_logo'])
-        # same rule as the league detail: every country it shows in is out of the patch (or out there only)
-        shown_in = [c for c in dict.fromkeys([r['country_id'], *r['extra_countries']]) if c]
-        gone = countries_hidden | set(r['hidden_in_countries'])
-        r['hidden_by_countries'] = bool(shown_in) and all(c in gone for c in shown_in)
+        r['hidden_by_countries'] = bool(r['hidden_by_countries'])
         r['adboard'] = _board(r['adboard'])  # the league's board (None = the game's boards)
     return out
 
@@ -901,7 +1048,7 @@ def team(con, lang: str, tid: int) -> dict | None:
             'roster': roster, 'roster_changed': con.execute(
                 'SELECT 1 FROM p.team_rosters_set WHERE team_id = ?', (tid,)).fetchone() is not None,
             'leagues': leagues_of, 'template': template if head['is_new'] else None, 'copied': copied,
-            'formations': formations(con, lang) + project_formations(con), 'kits': team_kits(con, tid, look_from, bool(head['is_new'])),
+            'formations': formations(con, lang, own=True), 'kits': team_kits(con, tid, look_from, bool(head['is_new'])),
             'adboard': linked_board(con, 'team', tid),
             'max_squad': fifa14.MAX_SQUAD, **form, 'raw': raw}
 
@@ -944,42 +1091,49 @@ def _spots(columns: dict) -> list[list[float]]:
     return [[columns.get(f'offset{i}y', 0.5), columns.get(f'offset{i}x', 0.5)] for i in range(formation.STARTERS)]
 
 
-def formations(con, lang: str | None = None) -> list[dict]:
-    """The game's 33 formations: {id, name (as the game shows it), positions (11 position codes), spots (_spots), teams
-    (how many the user gave it to)}."""
-    return [{'id': r['formation_id'], 'name': r['shown'], 'positions': json.loads(r['positions']),
-             'spots': _spots(json.loads(r['row'] or '{}')), 'teams': r['teams']}
-            for r in con.execute(f"""
-                SELECT f.*, {_formation_name(lang)} AS shown, COALESCE(t.teams, 0) AS teams FROM formations f
-                LEFT JOIN (SELECT json_extract(value, '$') AS formation, COUNT(*) AS teams FROM p.fields
-                           WHERE kind = 'team' AND field = 'formation' GROUP BY 1) t ON t.formation = f.formation_id
-                WHERE f.generic = 1 ORDER BY shown, formation_id""", {'lang': lang})]
-
-
-def project_formations(con) -> list[dict]:
-    """The formations the user created (f14mod.formation, the Formations screen): {id, name, positions, is_new,
-    teams (how many have it)}; any team may take one."""
-    out = []
-    # json_extract of a text is the text, of an object its JSON; what the drawing leaves out is its base's (`row`)
-    for r in con.execute("""
-            SELECT c.id, json_extract(n.value, '$') AS name, d.value AS columns, g.row, COALESCE(t.teams, 0) AS teams,
-                   h.id IS NOT NULL AS hidden
+def formation_page(con, lang: str | None, q='', origin: str | None = None, sort=None, direction=None, page=1,
+                   size=DEFAULT_PAGE_SIZE) -> dict:
+    """A page of the formations: the user's (f14mod.formation, the Formations screen) and the game's 33 as one table.
+    Each: id, name (as the game shows it), positions (11 position codes), spots (_spots), is_new, hidden, teams (how
+    many the user gave it to). The filters are the route's (formation_routes.pick_formations)."""
+    # what a drawing leaves out is its base's (`row`); json_extract of a text is the text, of an object its JSON
+    drawn = ', '.join(f"json_extract(d.value, '$.position{i}')" for i in range(formation.STARTERS))
+    select = f"""SELECT * FROM (
+        SELECT a.*, COALESCE(t.teams, 0) AS teams FROM (
+            SELECT f.formation_id AS id, 0 AS is_new, 0 AS hidden, {_formation_name(lang)} AS name, f.positions,
+                   f.row, NULL AS columns FROM formations f WHERE f.generic = 1
+            UNION ALL
+            SELECT c.id, 1, {_flag('hidden', 'formation', 'c')}, COALESCE({_saved('formation', 'c', 'name')}, ''),
+                   json_array({drawn}), g.row, d.value
             FROM p.created c
             JOIN p.fields d ON d.kind = 'formation' AND d.id = c.id AND d.field = 'columns'
-            LEFT JOIN p.fields n ON n.kind = 'formation' AND n.id = c.id AND n.field = 'name'
-            LEFT JOIN p.fields b ON b.kind = 'formation' AND b.id = c.id AND b.field = 'base'
-            LEFT JOIN formations g ON g.generic = 1 AND g.formation_id = json_extract(b.value, '$')
-            LEFT JOIN p.hidden h ON h.kind = 'formation' AND h.id = c.id
-            LEFT JOIN (SELECT json_extract(value, '$') AS formation, COUNT(*) AS teams FROM p.fields
-                       WHERE kind = 'team' AND field = 'formation' GROUP BY 1) t ON t.formation = c.id
-            WHERE c.kind = 'formation' ORDER BY c.id"""):
-        columns = json.loads(r['columns'])
-        if not columns:
-            continue
-        out.append({'id': r['id'], 'name': r['name'] or '', 'positions': formation.positions_of(columns),
-                    'spots': _spots({**json.loads(r['row'] or '{}'), **columns}), 'is_new': True, 'teams': r['teams'],
-                    'hidden': bool(r['hidden'])})
+                 AND d.value NOT IN ('{{}}', 'null')
+            LEFT JOIN formations g ON g.generic = 1 AND g.formation_id = {_saved('formation', 'c', 'base')}
+            WHERE c.kind = 'formation') a
+        LEFT JOIN (SELECT json_extract(value, '$') AS formation, COUNT(*) AS teams FROM p.fields
+                   WHERE kind = 'team' AND field = 'formation' GROUP BY 1) t ON t.formation = a.id)"""
+    params: dict = {'lang': lang}
+    if q.strip():
+        params['codes'] = json.dumps(fifa14.POSITIONS)
+    where = _found("name || ' ' || id || ' ' || (SELECT group_concat(json_extract(:codes, '$[' || value || ']'), ' ') "
+                   'FROM json_each(positions) WHERE key > 0)', q, params)  # (the first is always the goalkeeper)
+    if origin in ITEM_ORIGINS and origin != 'edited':
+        where.append(ITEM_ORIGINS[origin])
+    sorts = {'name': 'natural(name)', 'id': 'id', 'teams': 'teams'}
+    out = _page_of_items(con, select, where, params, sorts, sort, direction, page, size, ('name',))
+    for r in out['items']:
+        row, columns = json.loads(r.pop('row') or '{}'), json.loads(r.pop('columns') or '{}')
+        r.update(positions=json.loads(r['positions']), spots=_spots({**row, **columns}), is_new=bool(r['is_new']),
+                 hidden=bool(r['hidden']))
     return out
+
+
+def formations(con, lang: str | None = None, own: bool = False) -> list[dict]:
+    """The game's 33 formations by name (formation_page's lines); own: after the ones the user created (any team may
+    take one)."""
+    every = formation_page(con, lang, size=EVERY)['items']
+    game = [{k: v for k, v in f.items() if k not in ('is_new', 'hidden')} for f in every if not f['is_new']]
+    return sorted(game, key=lambda f: (f['name'], f['id'])) + ([f for f in every if f['is_new']] if own else [])
 
 
 def formation_row(con, fid: int, lang: str | None = None) -> dict | None:

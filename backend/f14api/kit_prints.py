@@ -1,62 +1,53 @@
-"""The name and numbers every kit shows (the project's, else the game's): which teams show each kit font
-(f14mod.fontitems) and how many kits each font file draws."""
-import json
-import sqlite3
-
+"""The name and numbers every kit shows (the project's, else the game's): which kits show each kit font
+(f14mod.fontitems) and each of its files, in SQL."""
 from f14mod import fontitems
+from f14mod.teamkits import MODEL_TEAM
 
-from . import queries
-
-
-def all_prints(con: sqlite3.Connection) -> dict[tuple[int, int], dict]:
-    """{(team, kit type): its fonts and colors (teamkits.PRINT keys)} of every kit of the game and of the project's
-    teams."""
-    game: dict[int, dict[int, dict]] = {}
-    for r in con.execute('SELECT team_id, kind, print FROM kit_print'):
-        game.setdefault(r[0], {})[r[1]] = json.loads(r[2])
-    out = {(team, kind): shown for team, kits in game.items() for kind, shown in kits.items()}
-    for team, template in con.execute('SELECT c.id, s.template FROM p.created c LEFT JOIN p.team_sources s '
-                                      "ON s.team_id = c.id WHERE c.kind = 'team'"):  # a created team: its model's
-        model = game.get(template if template is not None else queries.MODEL_TEAM, {})
-        for kind in (model if template is not None else (0, 1, 2)):
-            out[team, kind] = model.get(kind) or model.get(0) or {}
-    for team, kind, config in con.execute('SELECT team_id, kind, config FROM p.team_kits'):
-        own = json.loads(config).get('print') or {}
-        base = out.get((team, kind)) or out.get((team, 0)) or {}
-        out[team, kind] = {**base, **{k: v for k, v in own.items() if v is not None}}
-    return out
+KEYS = tuple(dict.fromkeys(key for pair in (*fontitems.NUMBER_KEYS, (fontitems.NAME_KEY,)) for key in pair))
 
 
-def _files(kind: str, shown: dict) -> set:
-    """What a kit shows of a kind of font: number files (font, color code), or the name font."""
-    if kind == fontitems.NAME:
-        return {shown[fontitems.NAME_KEY]} if isinstance(shown.get(fontitems.NAME_KEY), int) else set()
-    return {(shown[f], shown[c]) for f, c in fontitems.NUMBER_KEYS
-            if isinstance(shown.get(f), int) and isinstance(shown.get(c), int)}
+def view() -> str:
+    """v_kit_prints: the fonts and colors (KEYS, of teamkits.PRINT) of every kit of the game and of the project's teams.
+    What the user chose (team_kits) goes over the kit the team has in the game (a created team: its model's); a kit type
+    the team lacks starts from its home kit, as in the build."""
+    def chosen(key: str) -> str:
+        return ', '.join(f"json_extract({column}, '$.{path}{key}')" for column, path in (
+            ('own', 'print.'), ('own_home', 'print.'), ('game', '')))
+    columns = ', '.join(f'COALESCE({chosen(key)}) AS {key}' for key in KEYS)
+    return f"""CREATE TEMP VIEW v_kit_prints AS
+        WITH base AS (
+            SELECT team_id, kind, print FROM kit_print
+            UNION ALL
+            SELECT c.id, k.kind, k.print FROM p.created c JOIN p.team_sources s ON s.team_id = c.id
+                JOIN kit_print k ON k.team_id = s.template
+            WHERE c.kind = 'team'
+            UNION ALL
+            SELECT c.id, k.kind, k.print FROM p.created c LEFT JOIN p.team_sources s ON s.team_id = c.id
+                JOIN (SELECT n.value AS kind, COALESCE(
+                          (SELECT print FROM kit_print WHERE team_id = {MODEL_TEAM} AND kind = n.value),
+                          (SELECT print FROM kit_print WHERE team_id = {MODEL_TEAM} AND kind = 0)) AS print
+                      FROM json_each('[0, 1, 2]') n) k
+            WHERE c.kind = 'team' AND s.template IS NULL)
+        SELECT team_id, kind, {columns} FROM (
+            SELECT b.team_id, b.kind, o.config AS own, NULL AS own_home, b.print AS game
+            FROM base b LEFT JOIN p.team_kits o ON o.team_id = b.team_id AND o.kind = b.kind
+            UNION ALL
+            SELECT o.team_id, o.kind, o.config, h.config, b.print
+            FROM p.team_kits o LEFT JOIN p.team_kits h ON h.team_id = o.team_id AND h.kind = 0
+                 LEFT JOIN base b ON b.team_id = o.team_id AND b.kind = 0
+            WHERE (o.team_id, o.kind) NOT IN (SELECT team_id, kind FROM base))"""
 
 
-def uses(con: sqlite3.Connection, kind: str) -> dict:
-    """{(font, color code) or name font: how many kits show it}."""
-    out: dict = {}
-    for shown in all_prints(con).values():
-        for file in _files(kind, shown):
-            out[file] = out.get(file, 0) + 1
-    return out
-
-
-def wearers(con: sqlite3.Connection, kind: str, lang: str, fonts: set[int] | None = None) -> dict[int, list[dict]]:
-    """{font: [{id, name, is_new}]} of the teams with a kit that shows it (`fonts` = only these)."""
-    teams: dict[int, set[int]] = {}
-    for (team, _), shown in all_prints(con).items():
-        for file in _files(kind, shown):
-            font = file if kind == fontitems.NAME else file[0]
-            if fonts is None or font in fonts:
-                teams.setdefault(font, set()).add(team)
-    wanted = set().union(*teams.values()) if teams else set()
-    names = {}
-    if wanted:
-        sql = f'SELECT t.id, {queries._team_name("full")} AS name, t.is_new FROM v_teams t'  # noqa: SLF001
-        names = {r['id']: {'id': r['id'], 'name': r['name'], 'is_new': bool(r['is_new'])}
-                 for r in con.execute(sql, {'lang': lang}) if r['id'] in wanted}
-    return {font: sorted((names[t] for t in ids if t in names), key=lambda w: (w['name'] or '', w['id']))
-            for font, ids in teams.items()}
+def shown(kinds) -> list[str]:
+    """The common tables of what each kit shows of these kinds of font: `shown` = kind, team, kit, code and color, once
+    per kit: a number file (font, color code) or a name font (no color)."""
+    parts = []
+    if fontitems.NUMBER in kinds:
+        parts += [f"SELECT '{fontitems.NUMBER}' AS kind, team_id AS team, kind AS kit, {font} AS code, {color} AS color "
+                  f'FROM prints WHERE {font} IS NOT NULL AND {color} IS NOT NULL'
+                  for font, color in fontitems.NUMBER_KEYS]
+    if fontitems.NAME in kinds:
+        parts.append(f"SELECT '{fontitems.NAME}' AS kind, team_id AS team, kind AS kit, {fontitems.NAME_KEY} AS code, "
+                     f'NULL AS color FROM prints WHERE {fontitems.NAME_KEY} IS NOT NULL')
+    return ['prints AS MATERIALIZED (SELECT * FROM v_kit_prints)',
+            f"shown AS MATERIALIZED ({' UNION '.join(parts)})"]

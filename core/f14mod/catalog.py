@@ -16,15 +16,20 @@ from . import (adboards, compdata, equipment, fifa14, fontitems, formation, inst
                tournament_files)
 from .gamefs import DATABASE, GameFiles
 
-SCHEMA_VERSION = 11  # 2: country names and flags; 3: formations and the kit files of each team; 4: kit print, fonts;
+SCHEMA_VERSION = 13  # 2: country names and flags; 3: formations and the kit files of each team; 4: kit print, fonts;
 #                    5: the country's confederation; 6: the country's row and its sound row (audionation);
 #                    7: stadiums (rows, names, files) and the teams' stadium links; 8: each formation's row;
 #                    9: the full names the game shows for some generic formations (names kind 'formation');
 #                    11: the game's own equipment, boards and tournaments (codes, and names under the same kind) and
-#                    what each number file shows
+#                    what each number file shows; 12: what a player wears as columns (PLAYER_CODES); 13: and their
+#                    index
 LOCALE = 'data/loc/locale.big'
 
-SCHEMA = """
+# the codes of what a player wears and of his face: columns of their own, so counting who wears each item reads no JSON
+PLAYER_CODES = ('shoetypecode', 'gkglovetypecode', 'eyecolorcode', 'hairtypecode', 'facialhairtypecode',
+                'headclasscode')
+
+SCHEMA = f"""
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE languages (code TEXT PRIMARY KEY);
 CREATE TABLE names (kind TEXT, id INTEGER, key TEXT, lang TEXT, text TEXT, PRIMARY KEY (kind, id, key, lang));
@@ -37,7 +42,8 @@ CREATE TABLE teams (id INTEGER PRIMARY KEY, db_name TEXT, overall INTEGER, attac
 CREATE TABLE league_teams (league_id INTEGER, team_id INTEGER, PRIMARY KEY (league_id, team_id));
 CREATE TABLE players (id INTEGER PRIMARY KEY, name TEXT, first TEXT, last TEXT, common TEXT, jersey_name TEXT,
                       overall INTEGER, potential INTEGER, position INTEGER, nationality INTEGER, birthdate TEXT,
-                      height INTEGER, has_photo INTEGER, search TEXT, raw TEXT);
+                      height INTEGER, has_photo INTEGER, search TEXT, {' INTEGER, '.join(PLAYER_CODES)} INTEGER,
+                      raw TEXT);
 CREATE TABLE team_players (team_id INTEGER, player_id INTEGER, jersey INTEGER, position INTEGER,
                            PRIMARY KEY (team_id, player_id));
 CREATE TABLE formations (team_id INTEGER, formation_id INTEGER, generic INTEGER, base INTEGER, name TEXT,
@@ -56,6 +62,7 @@ CREATE INDEX team_players_player ON team_players (player_id);
 CREATE INDEX league_teams_team ON league_teams (team_id);
 CREATE INDEX players_overall ON players (overall);
 CREATE INDEX players_nationality ON players (nationality);
+CREATE INDEX players_codes ON players ({', '.join(PLAYER_CODES)});
 """
 
 TEAM_KEYS = fifa14.TEAM_NAME_STRINGS     # full, abbr15, abbr10, abbr7, abbr3, commentary
@@ -254,8 +261,8 @@ def build(game_dir: str, path: str, progress=None) -> str:
                      fifa14.to_date(r.get('birthdate')), r.get('height'),
                      int(fifa14.PHOTO.format(pid) in photos),
                      ' '.join([str(pid), *sorted({fold(v) for v in n.values()})]),
-                     json.dumps(r, ensure_ascii=False)))
-    con.executemany('INSERT INTO players VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', rows)
+                     *(r.get(code) for code in PLAYER_CODES), json.dumps(r, ensure_ascii=False)))
+    con.executemany(f"INSERT INTO players VALUES ({','.join('?' * (15 + len(PLAYER_CODES)))})", rows)
     con.executemany('INSERT OR IGNORE INTO team_players VALUES (?,?,?,?)', [
         (ln['teamid'], ln['playerid'], ln.get('jerseynumber'), ln.get('position'))
         for links in src.team_links.values() for ln in links])

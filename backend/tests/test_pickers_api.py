@@ -52,10 +52,29 @@ def test_unknown_kinds_are_refused(client):
     assert client.get('/api/picker/kit-fonts', params={'kind': 'nothing'}).status_code == 400
 
 
+def own(client, what: str, **asked) -> set[int]:
+    """The ids the header's checkbox picks on every page; the list's own answer only counts them."""
+    found = client.get(f'/api/{what}', params={**asked, 'own_ids': True}).json()
+    page = client.get(f'/api/{what}', params=asked).json()
+    assert set(found) == {'own_ids'} and 'own_ids' not in page and page['own_count'] == len(found['own_ids'])
+    return set(found['own_ids'])
+
+
+def test_the_own_ids_of_every_list_follow_its_filters(client):
+    for what in ('players', 'teams', 'leagues', 'countries', 'stadiums', 'picker/adboards', 'picker/tournaments',
+                 'picker/equipment/boot', 'picker/equipment/fonts'):
+        everything = own(client, what)
+        assert own(client, what, q='no such name') == set()
+        assert own(client, what, origin='project') <= everything
+        page = client.get(f'/api/{what}', params={'size': 100}).json()
+        if page['pages'] == 1 and 'fonts' not in what:
+            assert everything == {r.get('code', r.get('id')) for r in page['items'] if r['is_new'] or r.get('edited')}
+
+
 def test_adboards_list_filters_sorts_and_picks(client):
     board = client.post('/api/adboards', json={'name': 'Aaa Listed Board'}).json()
     mine = client.get('/api/picker/adboards', params={'origin': 'project', 'sort': 'name'}).json()
-    assert all(b['is_new'] for b in mine['items']) and set(mine['own_ids']) == {b['id'] for b in mine['items']}
+    assert all(b['is_new'] for b in mine['items']) and own(client, 'picker/adboards', origin='project') == {b['id'] for b in mine['items']}
     # a whole line: the board's teams and leagues, as its screen ("Aaa": the first by name)
     line = mine['items'][0]
     assert line['id'] == board['id']
@@ -69,7 +88,7 @@ def test_adboards_list_filters_sorts_and_picks(client):
 def test_equipment_list_filters_and_fonts_together(client):
     boot = client.post('/api/equipment/boot', json={'name': 'Listed Boot'}).json()
     mine = client.get('/api/picker/equipment/boot', params={'origin': 'project'}).json()
-    assert boot['code'] in [e['code'] for e in mine['items']] and boot['code'] in mine['own_ids']
+    assert boot['code'] in [e['code'] for e in mine['items']] and boot['code'] in own(client, 'picker/equipment/boot')
     assert all(e['is_new'] for e in mine['items'])
     assert {'wearers', 'wearer_count', 'patch'} <= set(mine['items'][0]) and 'free' in mine and 'limit' in mine
     client.put(f"/api/equipment/boot/{boot['code']}/hidden", json={'hidden': True})
@@ -80,7 +99,7 @@ def test_equipment_list_filters_and_fonts_together(client):
     # the Fonts screen: both kinds in one list, a name font's key above the number fonts'
     font = client.post('/api/equipment/namefont', json={'name': 'Listed Font'}).json()
     fonts = client.get('/api/picker/equipment/fonts', params={'origin': 'project'}).json()
-    assert font['code'] + 10000 in fonts['own_ids'] and set(fonts['limits']) == {'numberfont', 'namefont'}
+    assert font['code'] + 10000 in own(client, 'picker/equipment/fonts', origin='project') and set(fonts['limits']) == {'numberfont', 'namefont'}
     names = client.get('/api/picker/equipment/fonts', params={'type': 'namefont', 'size': 100}).json()
     assert {e['kind'] for e in names['items']} == {'namefont'}
     by_code = client.get('/api/picker/equipment/boot', params={'origin': 'original', 'sort': 'id', 'dir': 'asc'}).json()
@@ -111,7 +130,7 @@ def test_boots_are_one_list_of_the_database(client):
     assert codes(origin='edited') == [changed] and codes(q='zed original') == [changed]
     assert codes()[:3] == [ten, two, changed]  # the user's, the edited ones, then the untouched
     page = client.get(url, params={'size': 25}).json()
-    assert set(page['own_ids']) == {ten, two, changed} and page['total'] == len(game) + 2 and page['sort'] == ''
+    assert own(client, 'picker/equipment/boot') == {ten, two, changed} and page['total'] == len(game) + 2 and page['sort'] == ''
     client.put(f'/api/players/{fakegame.KEEPER}', json={'fields': {'shoetypecode': two}})
     assert codes(sort='wearers', origin='project') == [two, ten]
     client.delete(f'/api/players/{fakegame.KEEPER}/edits')
@@ -147,7 +166,7 @@ def test_tournaments_sort_by_date(client):
 def test_formations_list_filters_and_sorts(client):
     game = client.get('/api/picker/formations', params={'origin': 'original', 'sort': 'id', 'dir': 'desc'}).json()
     ids = [f['id'] for f in game['items']]
-    assert ids == sorted(ids, reverse=True) and game['own_ids'] == [] and game['max'] > 0
+    assert ids == sorted(ids, reverse=True) and game['max'] > 0
     assert all(not f.get('is_new') for f in game['items'])
 
 
@@ -155,12 +174,12 @@ def test_tournaments_list_filters_sorts_and_picks(client):
     rules = {'format': 'cup', 'teams': {'mode': 'auto'}}
     made = client.post('/api/tournaments', json={'names': {'full': {'*': 'Paged Cup Omega'}}, 'rules': rules}).json()
     found = client.get('/api/picker/tournaments', params={'q': 'cup omega'}).json()
-    assert [t['id'] for t in found['items']] == [made['id']] and made['id'] in found['own_ids']
+    assert [t['id'] for t in found['items']] == [made['id']] and own(client, 'picker/tournaments', q='cup omega') == {made['id']}
     # the header's numbers and the countries of the filter come with the page
     assert {'settings', 'min_year', 'max_year', 'competitions', 'max_competitions', 'countries'} <= set(found)
     game = client.get('/api/picker/tournaments', params={'origin': 'original', 'sort': 'id', 'dir': 'asc'}).json()
     ids = [t['id'] for t in game['items']]
-    assert ids == sorted(ids) and game['own_ids'] == [] and all(not t['is_new'] for t in game['items'])
+    assert ids == sorted(ids) and game['own_count'] == 0 and all(not t['is_new'] for t in game['items'])
     cups = client.get('/api/picker/tournaments', params={'format': 'cup', 'origin': 'project'}).json()
     assert cups['items'] and all(t['format'] == 'cup' and t['is_new'] for t in cups['items'])
     world = client.get('/api/picker/tournaments', params={'country': 'international'}).json()

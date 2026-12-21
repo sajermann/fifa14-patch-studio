@@ -4,9 +4,10 @@ import json
 import os
 
 from f14mod import compdata, fifa14, tournament_files, tournaments
+from f14mod.project import put_tournaments
 from f14mod.tournaments import KIND, League, TournamentError
 
-from . import validation
+from . import queries, validation
 
 
 # ---- the project as the patch will have it ----------------------------------------------------------------------------
@@ -77,6 +78,60 @@ def preview(oid: int, spec: dict, year: int, leagues: dict[int, League], teams: 
     except TournamentError as e:
         out['error'] = {'code': e.code, 'detail': e.detail}
     return out
+
+
+def today(oid: int, spec: dict, year: int, leagues: dict[int, League], teams: set[int]) -> dict:
+    """What the list shows of a tournament: its teams, their leagues, the first and the last day, or `error`."""
+    found = preview(oid, spec, year, leagues, teams)
+    days = [d for phase in found['phases'] or [] for d in phase['dates']]
+    return {'teams': found['teams'], 'leagues': [x['id'] for x in found['leagues']], 'first': days[0] if days else None,
+            'last': days[-1] if days else None, 'error': found['error']}
+
+
+# ---- what the list shows, stored in the project (tournament_today, tournament_out, tournament_total) ------------------
+
+VERSION = 1  # of the rules below: another one works every project out again
+
+
+def made_from(catalog_path: str) -> str:
+    """What the stored tables have to be made from to be of the game that is open."""
+    return f'{os.path.splitext(os.path.basename(catalog_path))[0]} {VERSION}'
+
+
+def _worked_out(con, project, files) -> tuple[list[tuple], set[int], int]:
+    ids, specs, year = project.created(KIND), project.all_fields(KIND), tournaments.config(project)['year']
+    leagues, teams = world(con, project) if ids else ({}, set())  # (without one of the user's no rule asks for them)
+    rows = []
+    for oid in ids:
+        t = today(oid, specs.get(oid, {}), year, leagues, teams)
+        rows.append((oid, t['teams'], json.dumps(t['leagues']), t['first'], t['last'],
+                     json.dumps(t['error']) if t['error'] else None))
+    return rows, *taken_out(files, project, set(leagues))
+
+
+def store(project, catalog_path: str, files) -> None:
+    """Works the tournaments out again and stores them, when something they depend on changed since (the project's
+    triggers know): called after every save and import and when a project opens."""
+    wanted = made_from(catalog_path)
+    if project.tournaments_from() == wanted:
+        return
+
+    def work():
+        con = queries.connect(catalog_path, project.path)
+        try:
+            return _worked_out(con, project, files)
+        finally:
+            con.close()
+    project.store_tournaments(wanted, work)
+
+
+def lend(con, project, catalog_path: str, files) -> None:
+    """The same tables for this connection only (temporary ones, over the project's): what a read uses when the stored
+    ones are not of today, as during an import; reading never writes to the project."""
+    found = _worked_out(con, project, files)
+    for table in ('tournament_today', 'tournament_out', 'tournament_total'):
+        con.execute(f'CREATE TEMP TABLE {table} AS SELECT * FROM p.{table} WHERE 0')
+    put_tournaments(con, made_from(catalog_path), *found)
 
 
 def of_league(con, project, lid: int) -> int | None:

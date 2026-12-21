@@ -58,6 +58,7 @@ def test_an_import_stores_the_overall(client):
         assert r.status_code == 200, r.text
         wait(lambda: client.get('/api/job').json()['state'] != 'running')
         assert client.get('/api/job').json()['state'] == 'done'
+        assert main.project().tournaments_from()  # (the import works the tournaments out again too)
         after = stored()
         made += set(after) - before
         assert after[made[0]] == 77 and after[pid] == (40 if as_new else 77)

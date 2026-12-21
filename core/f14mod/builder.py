@@ -2179,7 +2179,7 @@ def limit_fits(files: GameFiles, project: Project, uses: dict[str, dict[int, int
             continue
         counted = (uses or {}).get(name)
         if limit.owner == patchlimits.KIT:
-            out[name] = _font_fit(files, project, visible, name, limit, counted)
+            out[name] = _font_fit(files, project, visible, name, counted)
             continue
         if counted is None:
             counted = {}
@@ -2201,7 +2201,7 @@ def limit_fits(files: GameFiles, project: Project, uses: dict[str, dict[int, int
     return out
 
 
-def _font_fit(files: GameFiles, project: Project, visible, kind: str, limit: patchlimits.Limit, counted: dict | None):
+def _font_fit(files: GameFiles, project: Project, visible, kind: str, counted: dict | None):
     """The fit of the project's number or name fonts. counted: {(font, color code) or font: how many kits show it};
     None = only what the project's kits say."""
     if counted is None:
@@ -2213,17 +2213,24 @@ def _font_fit(files: GameFiles, project: Project, visible, kind: str, limit: pat
                     (shown.get(f), shown.get(c)) for f, c in fontitems.NUMBER_KEYS]
                 for key in found:
                     counted[key] = counted.get(key, 0) + 1
-    game = fontitems.game_fonts(files, kind)
     names = project.equipment_names(kind)
-    items = [c for c in visible.created(kind) if names.get(c)]
+    return font_fit(files, project, kind, names, [c for c in visible.created(kind) if names.get(c)],
+                    project.created(kind), counted)
+
+
+def font_fit(files: GameFiles, project: Project, kind: str, names: dict[int, dict[str, str]], items, known,
+             counted: dict) -> patchlimits.Fit | patchlimits.NumberFit:
+    """The fit of a kind of font. names: {font: {file name: digest}}; items: the visible ones with their files; known:
+    every one of the project; counted: _font_fit's."""
+    limit, game = patchlimits.LIMITS[kind], fontitems.game_fonts(files, kind)
     if kind == fontitems.NAME:
-        return patchlimits.fit(limit, game, items, counted, project.created(kind))
+        return patchlimits.fit(limit, game, items, counted, known)
 
     def ink_of(font: int, color: int):
         dig = names.get(font, {}).get(str(color))
         return fontitems.ink(lambda: project.equipment_file(kind, font, str(color)), dig) if dig else None
     return patchlimits.fit_numbers(game, {c: sorted(int(n) for n in names[c]) for c in items}, counted,
-                                   project.created(kind), ink_of,
+                                   known, ink_of,
                                    functools.lru_cache(maxsize=1)(lambda: fontitems.game_inks(files, game)))
 
 

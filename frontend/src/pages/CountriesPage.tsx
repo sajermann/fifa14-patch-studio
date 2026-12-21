@@ -41,7 +41,7 @@ export function CountriesPage() {
   const { data, isFetching } = useList('countries', list.request, api.countries)
   // the project's items (created, or edited ones of the game) can be picked and deleted in bulk, like in the Street Studio
   const own = (r: { is_new: boolean; edited?: boolean }) => r.is_new || !!r.edited
-  const selection = useListSelection((data?.items ?? []).filter(own).map((r) => r.id), data?.own_ids ?? [])
+  const selection = useListSelection((data?.items ?? []).filter(own).map((r) => r.id), data?.own_count, () => api.countries({ ...list.request, own_ids: 'true' }))
   const hide = useHide('country', ['countries', 'country', 'leagues'])
   const [creating, setCreating] = useState(false)
   const create = useMutation({
