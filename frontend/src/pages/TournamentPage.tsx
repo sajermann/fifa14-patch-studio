@@ -13,7 +13,7 @@ import { PickerDialog } from '@/components/common/PickerDialog'
 import { TrophyImage, readPicture } from '@/components/common/pictures'
 import { LoadingBlock } from '@/components/layout/LoadingBlock'
 import { Choice } from '@/components/tournament/parts'
-import { tidy, useTournamentOptions, useTournamentPreview, useTournaments } from '@/components/tournament/rules'
+import { tidy, useTournamentPreview } from '@/components/tournament/rules'
 import { TournamentCalendar } from '@/components/tournament/TournamentCalendar'
 import { TournamentFormat } from '@/components/tournament/TournamentFormat'
 import { TournamentSummary } from '@/components/tournament/TournamentSummary'
@@ -33,7 +33,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useI18n, type MessageKey } from '@/i18n'
 import { BackButton, useBack, useKeepBack, useTabParam } from '@/lib/back'
 import { toast } from '@/lib/notify'
-import { usePickerList } from '@/lib/pickerList'
+import { pickedRow, usePickerList } from '@/lib/pickerList'
 import { useStatus, useToken } from '@/state/queries'
 
 const TABS = ['data', 'teams', 'format', 'calendar', 'trophy'] as const
@@ -46,7 +46,7 @@ type PendingPicture = { data: string; url: string } | 'remove' | null
 function GameTrophyDialog({ open, onOpenChange, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; onPick: (id: number) => void }) {
   const { t } = useI18n()
   // one line per trophy (some tournaments of the game share theirs), a page at a time from the backend
-  const list = usePickerList({ kind: 'tournaments', fetcher: api.pickTrophies, open })
+  const list = usePickerList({ kind: 'tournaments', fetcher: api.pickTrophies, open, remember: 'trophies' })
   return (
     <PickerDialog
       open={open}
@@ -89,7 +89,7 @@ export function TournamentPage() {
   const lang = useStatus().data?.names_language ?? 'eng_us'
   const queryKey = ['tournament', token, lang, id]
   const { data, isLoading, error } = useQuery({ queryKey, queryFn: () => api.tournament(id), enabled: !!token })
-  const options = useTournamentOptions().data
+  const options = data?.options
   const tabs = useTabParam(TABS[0])
   const back = useBack({ to: '/tournaments', label: { key: 'nav.tournaments' } })
   const keep = useKeepBack()
@@ -250,7 +250,7 @@ export function TournamentPage() {
             required={['full']}
           />
         </TabsContent>
-        <TabsContent value="teams">{withSummary(<TournamentTeams rules={rules} options={options} onChange={(teams) => change({ teams })} />)}</TabsContent>
+        <TabsContent value="teams">{withSummary(<TournamentTeams rules={rules} options={options} saved={data.team_rows} onChange={(teams) => change({ teams })} />)}</TabsContent>
         <TabsContent value="format">{withSummary(<TournamentFormat rules={rules} options={options} preview={preview.data} onChange={change} />)}</TabsContent>
         <TabsContent value="calendar">{withSummary(<TournamentCalendar rules={rules} year={data.year} preview={preview.data} onChange={(calendar) => change({ calendar })} />)}</TabsContent>
         <TabsContent value="trophy" className="grid items-start gap-4 lg:grid-cols-2">
@@ -297,7 +297,7 @@ export function TournamentPage() {
             <Button type="button" variant="outline" className="h-auto w-full justify-between font-normal" onClick={() => setPicking(true)}>
               <span className="flex min-w-0 items-center gap-3">
                 <TrophyImage id={gameTrophy} gameOnly size={128} className="size-12" />
-                <GameTrophyName id={gameTrophy} />
+                <span className="truncate">{(gameTrophy === data.trophy ? data.trophy_name : pickedRow<{ trophy: number; name: string }>('trophies', gameTrophy)?.name) ?? `#${gameTrophy}`}</span>
               </span>
               <ChevronDown className="opacity-50" />
             </Button>
@@ -323,8 +323,4 @@ export function TournamentPage() {
   )
 }
 
-/** The tournament of the game a trophy is from. */
-function GameTrophyName({ id }: { id: number }) {
-  const { data } = useTournaments()
-  return <span className="truncate">{data?.items.find((r) => !r.is_new && r.trophy === id)?.name ?? `#${id}`}</span>
-}
+

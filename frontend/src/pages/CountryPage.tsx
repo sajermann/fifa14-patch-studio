@@ -12,13 +12,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { usePickerList } from '@/lib/pickerList'
+import { pickedRow, usePickerList } from '@/lib/pickerList'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { EntityIssues } from '@/components/common/form'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { api } from '@/api/client'
+import type { LeagueRow } from '@/api/types'
 import { EntryDates } from '@/components/common/dates'
 import { Facts, FillScroll, OriginalBadge, RawTable, Section } from '@/components/common/detail'
 import { ALL, EditActions, FieldsEditor, NamesGrid, useEntityForm } from '@/components/common/edit'
@@ -150,13 +151,7 @@ export function CountryPage() {
   /** The league shown or left out of the patch in this country only (it stays in the country in the app). */
   const setShownHere = (lid: number, shown: boolean) =>
     setHidden(shown ? hiddenIds.filter((x) => x !== lid) : [...hiddenIds, lid])
-  const leagueRows = useQuery({
-    queryKey: ['leagues', token, lang, 'ids', leagueIds.join(',')],
-    queryFn: () => api.leagues({ ids: leagueIds.join(','), size: 100, sort: 'name' }),
-    enabled: !!token && leagueIds.length > 0,
-    placeholderData: (previous) => previous,
-  })
-  const rowsById = new Map((leagueRows.data?.items ?? []).map((r) => [r.id, r]))
+  const rowsById = new Map((data?.leagues ?? []).map((r) => [r.id, r]))
   const fileInput = useRef<HTMLInputElement>(null)
   const chooseFlag = useMutation({
     mutationFn: async (file: File) => {
@@ -346,9 +341,9 @@ export function CountryPage() {
                     <TableHead className="w-16" />
                   </TableRow>
                 </TableHeader>
-                <TableBody className={leagueRows.isFetching ? 'opacity-70' : undefined}>
+                <TableBody>
                   {leagueIds.map((lid) => {
-                    const l = rowsById.get(lid)
+                    const l = rowsById.get(lid) ?? pickedRow<LeagueRow>('leagues', lid)
                     const leagueOut = !!l?.hidden || !!l?.game_hidden // out of the patch (or the game) everywhere
                     const hiddenHere = hiddenIds.includes(lid)
                     return (
@@ -368,7 +363,7 @@ export function CountryPage() {
                         <TableCell className="text-center tabular-nums">{l?.level ?? '—'}</TableCell>
                         <TableCell className="text-center tabular-nums">{l?.team_count ?? '—'}</TableCell>
                         <TableCell>
-                          <LeagueAdboard id={l?.adboard_id ?? null} state={from.state} />
+                          <LeagueAdboard board={l?.adboard ?? null} state={from.state} />
                         </TableCell>
                         <TableCell className="text-center tabular-nums">{lid}</TableCell>
                         <TableCell className="text-center">

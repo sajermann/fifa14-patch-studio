@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeftRight, Landmark, LoaderCircle, Repeat } from 'lucide-react'
 import { useState } from 'react'
-import { usePickerList } from '@/lib/pickerList'
+import { pickedRow, usePickerList } from '@/lib/pickerList'
 import { api } from '@/api/client'
-import type { StadiumInfo } from '@/api/types'
+import type { StadiumInfo, StadiumRow } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Section } from '@/components/common/detail'
 import { PickerDialog } from '@/components/common/PickerDialog'
@@ -11,7 +11,7 @@ import { StadiumImage } from '@/components/common/pictures'
 import { Stadium3D, StadiumDetails } from '@/components/common/stadium'
 import { useI18n } from '@/i18n'
 import type { useFrom } from '@/lib/back'
-import { useOptions, useStatus, useToken } from '@/state/queries'
+import { useStatus, useToken } from '@/state/queries'
 
 /** The stadium chosen on the team's screen but not saved yet: a stadium id, or 'game' = the game's again. */
 export type PendingStadium = number | 'game' | null
@@ -106,7 +106,6 @@ export function TeamStadiums({
   linkState: ReturnType<typeof useFrom>['state']
 }) {
   const { t } = useI18n()
-  const names = new Map((useOptions().data?.stadiums ?? []).map((s) => [s.id, s.name]))
   const [picking, setPicking] = useState(false)
   const token = useToken()
   const lang = useStatus().data?.names_language ?? 'eng_us'
@@ -131,7 +130,7 @@ export function TeamStadiums({
   const notice =
     pending !== null ? (
       <p className="mb-3 text-xs text-amber-600 dark:text-amber-400">
-        {pending === 'game' ? t('team.stadiumPendingGame') : t('team.stadiumPending', { name: names.get(pending) ?? `#${pending}` })}
+        {pending === 'game' ? t('team.stadiumPendingGame') : t('team.stadiumPending', { name: chosen.data?.name ?? pickedRow<StadiumRow>('stadiums', pending)?.name ?? `#${pending}` })}
       </p>
     ) : null
   return (

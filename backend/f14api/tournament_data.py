@@ -1,15 +1,12 @@
 """What the tournament screens need to know without building the patch: the leagues and teams the patch will have, the
 game's own tournaments, and what each of the user's tournaments is today (f14mod.tournaments)."""
-import functools
 import json
 import os
 
-from f14mod import catalog, compdata, fifa14, tournament_files, tournaments
+from f14mod import compdata, fifa14, tournament_files, tournaments
 from f14mod.tournaments import KIND, League, TournamentError
 
-from . import queries, validation
-
-TITLES = ('TrophyName_', 'MatchType')
+from . import validation
 
 
 # ---- the project as the patch will have it ----------------------------------------------------------------------------
@@ -82,6 +79,22 @@ def preview(oid: int, spec: dict, year: int, leagues: dict[int, League], teams: 
     return out
 
 
+def of_league(con, project, lid: int) -> int | None:
+    """The user's league tournament with this league's teams only (the first one), or None."""
+    specs = {i: spec for i, spec in project.all_fields(KIND).items() if spec.get('format') == 'league'}
+    if not specs:
+        return None
+    leagues, teams = world(con, project)
+    for oid in project.created(KIND):
+        try:
+            if oid in specs and [p.league for p in tournaments.pools_of(specs[oid], leagues, teams)
+                                 if p.league is not None] == [lid]:
+                return oid
+        except TournamentError:  # it cannot be made today
+            continue
+    return None
+
+
 def issues(con, lang: str, project) -> list[dict]:
     """The tournaments that would stay out of the patch, and why (codes tournament_*)."""
     ids = [i for i in project.created(KIND) if i not in project.hidden(KIND)]
@@ -105,35 +118,15 @@ def shown_name(names: dict, lang: str) -> str:
 
 # ---- the game's own tournaments ---------------------------------------------------------------------------------------
 
-@functools.lru_cache(maxsize=8)
-def _texts(token: str, lang: str, files) -> dict[str, str]:  # noqa: ARG001 - the token: another game, other texts
-    return {**catalog._language_strings(files, queries.FALLBACK_LANG, TITLES),  # noqa: SLF001
-            **catalog._language_strings(files, lang, TITLES)}  # noqa: SLF001
-
-
-def originals(files, token: str, lang: str, project, shown_leagues: set[int]) -> tuple[list[dict], int]:
-    """The game's club tournaments with what the patch does to each, and how many of the game's competitions stay."""
+def taken_out(files, project, shown_leagues: set[int]) -> tuple[set[int], int]:
+    """The game's club tournaments that leave the patch (hidden, with no teams, or depending on one that is), and how
+    many of the game's competitions stay."""
     rows = compdata.read(files)
     if rows is None:
-        return [], 0
-    texts, hidden = _texts(token, lang, files), project.hidden_in_game(KIND)
+        return set(), 0
     root, options = compdata.load(rows), tournaments.config(project)
-    everything = compdata.competitions(root)
-    items = []
-    for comp, parent in everything:
-        oid = tournament_files.original_id(comp)
-        if oid is None or not compdata.for_clubs(comp):
-            continue
-        country = parent.setting('nation_id')
-        kind = str(comp.setting('comp_type') or 'CUP').lower()
-        trophy = str(comp.setting('asset_id') or oid)
-        items.append({'id': oid, 'name': texts.get(f'TrophyName_{oid}') or texts.get(comp.name) or f'#{oid}',
-                      'country_id': int(country) if country and country != '-1' else None,
-                      'format': kind, 'trophy': int(trophy) if trophy.isdigit() else oid,
-                      'hidden': oid in hidden, 'code': comp.code})
+    everything = len(compdata.competitions(root))
     own = set(project.created(KIND)) - set(project.hidden(KIND))
     mode = options['originals'] if own or options['originals'] == 'all' else 'keep'
-    removed = {c.code for c in tournament_files.hide_originals(root, mode, hidden, shown_leagues)}
-    for item in items:
-        item['out'] = item.pop('code') in removed  # out of the patch: hidden, with no teams, or depending on one that is
-    return items, len(everything) - len(removed)
+    removed = tournament_files.hide_originals(root, mode, project.hidden_in_game(KIND), shown_leagues)
+    return {oid for c in removed if (oid := tournament_files.original_id(c)) is not None}, everything - len(removed)

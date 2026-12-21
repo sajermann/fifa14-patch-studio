@@ -1,26 +1,19 @@
-import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ArrowLeftRight, Megaphone, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '@/api/client'
-import type { Adboard, AdboardRow } from '@/api/types'
+import type { Adboard, AdboardLink, AdboardRow } from '@/api/types'
 import { OriginalBadge, Section } from '@/components/common/detail'
 import { PickerDialog } from '@/components/common/PickerDialog'
 import { ZoomDialog } from '@/components/common/pictures'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
 import type { useFrom } from '@/lib/back'
-import { usePickerList } from '@/lib/pickerList'
+import { pickedRow, usePickerList } from '@/lib/pickerList'
 import { cn } from '@/lib/utils'
-import { useToken } from '@/state/queries'
 
 /** A board chosen on a team or league screen but not saved yet: a board id, or 'none' = no board. */
 export type PendingAdboard = number | 'none' | null
-
-export const useAdboards = () => {
-  const token = useToken()
-  return useQuery({ queryKey: ['adboards', token], queryFn: api.adboards, enabled: !!token })
-}
 
 /** The shown name of a board: the user's name, or "Game board <n>" for one of the game's. */
 export function useAdboardName() {
@@ -51,17 +44,16 @@ export function AdboardThumb({ board, width = 48, className, zoomLabel, fill }: 
 }
 
 /** The league's board in a league list (the leagues screen, a country's leagues): its picture and name, or a dash (the game's boards). */
-export function LeagueAdboard({ id, state }: { id: number | null; state?: ReturnType<typeof useFrom>['state'] }) {
+export function LeagueAdboard({ board, state }: { board: AdboardLink | null; state?: ReturnType<typeof useFrom>['state'] }) {
   const { t } = useI18n()
   const nameOf = useAdboardName()
-  const board = useAdboards().data?.items.find((b) => b.id === id)
-  if (id === null) return <span className="block text-center text-muted-foreground" title={t('adboard.none')}>—</span>
-  const name = board ? nameOf(board) : `#${id}`
+  if (!board) return <span className="block text-center text-muted-foreground" title={t('adboard.none')}>—</span>
+  const name = nameOf(board)
   return (
     <span className="flex items-center justify-center gap-2">
       <AdboardThumb board={board} width={14} zoomLabel={state ? name : undefined} />
       {state ? (
-        <Link to={`/adboards/${id}`} state={state} title={name} className="max-w-40 truncate text-xs/6 font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline">
+        <Link to={`/adboards/${board.id}`} state={state} title={name} className="max-w-40 truncate text-xs/6 font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline">
           {name}
         </Link>
       ) : (
@@ -97,17 +89,15 @@ export function GameBoardWarning({ board, className }: { board: Adboard; classNa
 
 /** The board tab of a team or a league: the board it has (the saved one, or the one chosen and not saved yet) and the
  * buttons to choose another (the user's or the game's) or none. The choice is saved with the rest of the screen. */
-export function AdboardChoice({ kind, saved, pending, onPending, state }: { kind: 'team' | 'league'; saved: number | null; pending: PendingAdboard; onPending: (p: PendingAdboard) => void; state?: ReturnType<typeof useFrom>['state'] }) {
+export function AdboardChoice({ kind, saved, pending, onPending, state }: { kind: 'team' | 'league'; saved: Adboard | null; pending: PendingAdboard; onPending: (p: PendingAdboard) => void; state?: ReturnType<typeof useFrom>['state'] }) {
   const { t } = useI18n()
   const nameOf = useAdboardName()
-  const list = useAdboards()
-  const boards = list.data?.items ?? []
   const [picking, setPicking] = useState(false)
   const pick = usePickerList({ kind: 'adboards', fetcher: api.pickAdboards, open: picking })
-  const currentId = pending === 'none' ? null : typeof pending === 'number' ? pending : saved
-  const current = boards.find((b) => b.id === currentId)
+  const currentId = pending === 'none' ? null : typeof pending === 'number' ? pending : (saved?.id ?? null)
+  const current = currentId === null ? undefined : currentId === saved?.id ? saved : pickedRow<Adboard>('adboards', currentId)
   const fill = kind === 'league'
-  const choose = (id: number | null) => onPending(id === saved ? null : id === null ? 'none' : id)
+  const choose = (id: number | null) => onPending(id === (saved?.id ?? null) ? null : id === null ? 'none' : id)
   const item = (b: AdboardRow) => ({
     key: b.id,
     disabled: b.id === currentId,

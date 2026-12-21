@@ -3,7 +3,6 @@ hide, delete), and the board of a team or a league (f14mod.adboards). Registered
 interface's catch-all route)."""
 import base64
 import binascii
-import datetime
 from typing import Optional
 
 from fastapi.responses import Response
@@ -13,19 +12,16 @@ from f14mod import adboards, images, rx3
 from f14mod.project import ADBOARD_PICTURE, GAME_ADBOARD_MAX
 
 from . import paging, queries
-from .main import ApiError, app, db, game, lang, project, team_detail
+from .main import ApiError, _league_detail, app, db, game, lang, project, team_detail
 
 NAME_MAX = 60
-
-
-def _iso(t):
-    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ') if t else None
 
 
 def _game_boards() -> list[int]:
     if game.state != 'ready':
         raise ApiError(409, 'game_not_ready')
-    return [b for b in adboards.game_boards(game.files()) if b <= GAME_ADBOARD_MAX]
+    with db() as con:
+        return [b for b in queries.game_items(con, 'adboard') if b <= GAME_ADBOARD_MAX]
 
 
 def _is_game_board(bid: int) -> bool:
@@ -36,51 +32,39 @@ def _exists(bid: int) -> bool:
     return project().is_created('adboard', bid) or _is_game_board(bid)
 
 
-def _names(con, kind: str, ids) -> dict[int, dict]:
-    if kind == 'team':
-        sql = f"SELECT t.id, {queries._team_name('full')} AS name, t.is_new FROM v_teams t WHERE t.id = :id"  # noqa: SLF001
-    else:
-        sql = f'SELECT l.id, {queries._league_name()} AS name, l.is_new FROM v_leagues l WHERE l.id = :id'  # noqa: SLF001
-    out = {}
-    for oid in ids:
-        row = con.execute(sql, {'id': oid, 'lang': lang()}).fetchone()
-        if row:
-            out[oid] = {'id': row['id'], 'name': row['name'], 'is_new': bool(row['is_new'])}
+def details(bids: list[int], con) -> list[dict]:
+    """The boards whole (their screen's and their list line's), in the same few queries whatever their number."""
+    kept = queries.kept(con, 'adboard', bids, ADBOARD_PICTURE)
+    users = queries.board_users(con, lang(), bids)
+    # where the game itself shows its boards (its table; the default board: also everything it lacks)
+    shown = {b: adboards.competitions_of(b) for b in bids if not kept[b]['is_new']}
+    named = queries.league_names(con, lang(), sorted({c for found in shown.values() for c in found}))
+    out = []
+    for bid in bids:
+        own = kept[bid]
+        created, picture = own['is_new'], own['picture']
+        name = own['fields'].get('name') or '' if created else ''
+        item = {'id': bid, 'is_new': created, 'name': name, 'hidden': own['hidden'],
+                # the picture's version: when the user's picture was saved, 0 = the game's own picture, None = none yet
+                'picture': picture if picture is not None else (None if created else 0),
+                'edited': not created and picture is not None,
+                'teams': users[bid]['team'], 'leagues': users[bid]['league'],
+                'size': list(adboards.SIZE), 'bands': adboards.BANDS,
+                'created_at': own['created_at'], 'updated_at': own['updated_at'],
+                # the edit screen's form, as the other screens (one text field: the name of a board the user created)
+                'fields': [], 'values': {'name': ''}, 'saved': {'name': name} if name else {}}
+        if not created:
+            item['competitions'] = [named.get(c) or {'id': c, 'name': None, 'is_new': False} for c in shown[bid]]
+            item['default'] = bid == adboards.DEFAULT_BOARD
+        out.append(item)
     return out
 
 
-def _detail(bid: int, con=None) -> dict:
-    p = project()
-    created = p.is_created('adboard', bid)
-    if not created and not _is_game_board(bid):
+def _detail(bid: int) -> dict:
+    if not _exists(bid):
         raise ApiError(404, 'not_found')
-    own = p.picture('adboard', bid, ADBOARD_PICTURE)
-    users = p.adboard_users(bid)
-
-    def build(c):
-        teams, leagues = _names(c, 'team', users['team']), _names(c, 'league', users['league'])
-        out = {'id': bid, 'is_new': created, 'name': p.fields('adboard', bid).get('name') or '' if created else '',
-               'hidden': created and bid in p.hidden('adboard'),
-               # the picture's version: when the user's picture was saved, 0 = the game's own picture, None = none yet
-               'picture': own[1] if own else (None if created else 0),
-               'edited': not created and own is not None,
-               'teams': [teams[t] for t in users['team'] if t in teams],
-               'leagues': [leagues[lg] for lg in users['league'] if lg in leagues]}
-        if not created:  # where the game itself shows it (its table; the default board: also everything it lacks)
-            competitions = adboards.competitions_of(bid)
-            named = _names(c, 'league', competitions)
-            out['competitions'] = [named.get(cid) or {'id': cid, 'name': None, 'is_new': False} for cid in competitions]
-            out['default'] = bid == adboards.DEFAULT_BOARD
-        return out
-    if con is None:
-        with db() as c:
-            out = build(c)
-    else:
-        out = build(con)
-    created_at, updated_at = p.dates('adboard', bid)
-    # the edit screen's form, as the other screens (one text field: the name of a board the user created)
-    return {**out, 'created_at': _iso(created_at), 'updated_at': _iso(updated_at),
-            'fields': [], 'values': {'name': ''}, 'saved': {'name': out['name']} if out['name'] else {}}
+    with db() as con:
+        return details([bid], con)[0]
 
 
 def _picture_png(data: str) -> bytes:
@@ -101,54 +85,17 @@ def _game_picture(bid: int) -> bytes:
     return images.png(rx3.to_image(data, found[0]))
 
 
-@app.get('/api/adboards')
-def list_adboards():
-    """The user's boards, then the game's (original or edited)."""
-    ids = project().created('adboard') + _game_boards()
-    with db() as con:
-        items = [_detail(bid, con) for bid in ids]
-    return {'items': items, 'size': list(adboards.SIZE), 'bands': adboards.BANDS, 'default_board': adboards.DEFAULT_BOARD}
-
-
-ADBOARD_ORIGINS = ('project', 'original', 'edited')
-
-
 @app.get('/api/picker/adboards')
 def pick_adboards(q: str = '', origin: Optional[str] = None, sort: Optional[str] = None, dir: Optional[str] = None,
                   page: int = 1, size: int = paging.DEFAULT_PAGE_SIZE):
     """The boards, a page at a time (the Boards screen and the picker dialogs): the user's, then the game's edited
     ones, then the untouched, by name or ID; `origin` = project (created), original (the game's) or edited. Each line
     is the board's whole (its teams and leagues) and `uses`: where the game itself shows one of its boards."""
-    p = project()
-    created = p.created('adboard')
-    users = p.all_adboard_users()
-    dates = p.all_dates('adboard')
-    wanted = paging.words(q)
-    rows = []
-    for bid in created + _game_boards():
-        new = bid in created
-        name = (p.fields('adboard', bid).get('name') or '') if new else ''
-        if not paging.found(wanted, name, bid):
-            continue
-        edited = not new and p.picture('adboard', bid, ADBOARD_PICTURE) is not None
-        if origin in ADBOARD_ORIGINS and not (new if origin == 'project' else edited if origin == 'edited' else not new):
-            continue
-        used = users.get(bid, {})
-        created_at, updated_at = dates.get(bid, (None, None))
-        rows.append({'id': bid, 'is_new': new, 'edited': edited, 'name': name, 'teams': len(used.get('team', [])),
-                     'leagues': len(used.get('league', [])), 'created_at': _iso(created_at),
-                     'updated_at': _iso(updated_at)})
-
-    def whole(page_rows: list[dict]) -> list[dict]:
-        with db() as con:
-            return [{**_detail(r['id'], con), 'uses': None if r['is_new'] else
-                     len(adboards.competitions_of(r['id'])) + (r['id'] == adboards.DEFAULT_BOARD)}
-                    for r in page_rows]
-    # a game board has no name: the screen names it by its number
-    sorts = {'name': lambda r: r['name'] or r['id'], 'teams': lambda r: r['teams'],
-             'leagues': lambda r: r['leagues'], 'created_at': lambda r: r['created_at'],
-             'updated_at': lambda r: r['updated_at']}
-    return paging.sorted_page(rows, sorts, sort, dir, page, size, expand=whole)
+    with db() as con:
+        out = queries.adboards(con, q, origin, sort, dir, page, size)
+        out['items'] = [{**b, 'uses': None if b['is_new'] else len(b['competitions']) + b['default']}
+                        for b in details([r['id'] for r in out['items']], con)]
+    return out
 
 
 class AdboardBody(BaseModel):
@@ -286,5 +233,5 @@ def set_league_adboard(lid: int, body: AdboardLinkBody):
     _check_board(body.adboard)
     project().set_adboard_link('league', lid, body.adboard)
     with db() as con:
-        return queries.league(con, lang(), lid)
+        return _league_detail(con, lang(), lid)
 

@@ -3,7 +3,15 @@
 Each position has a weighted mean of the attributes (the weights add up to 100), rounded, capped at 99, plus a bonus
 for the international reputation. Checked against the clean game: 16319 of 16328 players come out exactly (the
 others are one point off).
+
+The game ignores the overall its database holds and works it out again, so the project keeps only the attributes as the
+player's data; the overall they give is stored next to them (table `player_overalls`) by every save and import, for the
+lists to read and sort by.
 """
+import json
+import sqlite3
+
+from . import fields, fifa14
 
 # the attributes of each kind of position (database columns) and their weights
 _ROLES = {
@@ -32,6 +40,8 @@ _ROLES = {
     # RS/ST/LS
     'r11': {'finishing': 20, 'positioning': 12, 'headingaccuracy': 10, 'shotpower': 10, 'reactions': 10, 'dribbling': 8, 'ballcontrol': 8, 'volleys': 5, 'longshots': 5, 'acceleration': 5, 'sprintspeed': 4, 'strength': 3},
 }
+# every column of the player row that takes part
+COLUMNS = ('preferredposition1', 'internationalrep', *sorted({col for role in _ROLES.values() for col in role}))
 # main position id -> kind of position
 ROLE_OF_POSITION = {0: 'r0', 1: 'r1', 2: 'r2', 3: 'r3', 4: 'r4', 5: 'r4', 6: 'r4', 7: 'r3', 8: 'r2', 9: 'r5', 10: 'r5', 11: 'r5', 12: 'r6', 13: 'r7', 14: 'r7', 15: 'r7', 16: 'r6', 17: 'r8', 18: 'r8', 19: 'r8', 20: 'r9', 21: 'r9', 22: 'r9', 23: 'r10', 24: 'r11', 25: 'r11', 26: 'r11', 27: 'r10'}
 
@@ -55,3 +65,48 @@ def compute_overall(row: dict) -> int | None:
     total = sum((row.get(col) or 0) * weight for col, weight in _ROLES[role].items())
     base = min((total + 50) // 100, 99)
     return base + _bonus(row.get('internationalrep') or 1, base)
+
+
+def store(con: sqlite3.Connection, catalog_path: str, ids=None) -> None:
+    """Writes the overall of the project's players (con: the project, inside the caller's transaction): the ones with
+    saved values and the created ones; any other has the game's and no row. catalog_path: the originals cache, with the
+    rows the saved values go over; ids: only these players (None = all)."""
+    asked = '' if ids is None else 'AND id IN (SELECT value FROM json_each(:ids))'
+    params = {} if ids is None else {'ids': json.dumps(sorted(ids))}
+    saved = {r[0]: {} for r in con.execute(f"SELECT DISTINCT id FROM fields WHERE kind = 'player' {asked}", params)}
+    columns = ', '.join(f"'{c}'" for c in COLUMNS)
+    for pid, field, value in con.execute(
+            f"SELECT id, field, value FROM fields WHERE kind = 'player' AND field IN ({columns}) {asked}", params):
+        value = json.loads(value)
+        if isinstance(value, (int, float)):
+            saved[pid][field] = value
+    created = {r[0]: (r[1], bool(r[2])) for r in con.execute(
+        'SELECT c.id, s.template, s.player_id IS NOT NULL AND s.template IS NULL FROM created c '
+        f"LEFT JOIN player_sources s ON s.player_id = c.id WHERE c.kind = 'player' {asked}", params)}
+    # the row each one starts from: its own, a created one's source or (made from scratch) the model with blank values
+    source = {pid: pid for pid in saved} | {
+        pid: fifa14.MODEL_PLAYER if blank else template for pid, (template, blank) in created.items()}
+    game = sqlite3.connect(f'file:{catalog_path}?mode=ro', uri=True)
+    try:
+        rows = {r[0]: (r[1], r[2]) for r in game.execute(
+            'SELECT id, overall, raw FROM players WHERE id IN (SELECT value FROM json_each(?))',
+            (json.dumps(sorted({v for v in source.values() if v is not None})),))}
+    finally:
+        game.close()
+    out = []
+    for pid, origin in source.items():
+        overall, raw = rows.get(origin, (None, None))
+        blank = created.get(pid, (None, False))[1]
+        if blank:
+            overall = None
+        if pid in saved:
+            row = json.loads(raw or '{}')
+            if blank:
+                row.update(fields.player_blank_columns())
+            overall = compute_overall({**row, **saved[pid]}) or overall
+        out.append((pid, overall))
+    if ids is None:
+        con.execute('DELETE FROM player_overalls')
+    else:
+        con.executemany('DELETE FROM player_overalls WHERE player_id = ?', [(pid,) for pid in ids])
+    con.executemany('INSERT INTO player_overalls VALUES (?, ?)', out)

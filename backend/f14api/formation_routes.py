@@ -23,16 +23,12 @@ def _ready():
 
 def _teams(con, fid: int) -> list[dict]:
     """The teams whose saved formation is this one."""
-    sql = (f"SELECT t.id, {queries._team_name('full')} AS name, t.is_new, t.has_crest, "  # noqa: SLF001
-           "(SELECT updated_at FROM p.pictures WHERE kind = 'team' AND id = t.id AND slot = 'crest') AS own_crest "
-           "FROM v_teams t WHERE t.id = :id")
-    out = []
-    for tid in project().formation_users(fid):
-        row = con.execute(sql, {'id': tid, 'lang': lang()}).fetchone()
-        if row:
-            out.append({'id': row['id'], 'name': row['name'], 'is_new': bool(row['is_new']),
-                        'has_crest': bool(row['has_crest']), 'own_crest': row['own_crest']})
-    return out
+    rows = con.execute(
+        f"SELECT t.id, {queries._team_name('full')} AS name, t.is_new, t.has_crest, "  # noqa: SLF001
+        "(SELECT updated_at FROM p.pictures WHERE kind = 'team' AND id = t.id AND slot = 'crest') AS own_crest "
+        "FROM v_teams t WHERE t.id IN (SELECT id FROM p.fields WHERE kind = 'team' AND field = 'formation' "
+        "AND json_extract(value, '$') = :fid) ORDER BY t.id", {'fid': fid, 'lang': lang()})
+    return [{**dict(r), 'is_new': bool(r['is_new']), 'has_crest': bool(r['has_crest'])} for r in rows]
 
 
 def _detail(con, fid: int) -> dict:
@@ -62,14 +58,9 @@ def _detail(con, fid: int) -> dict:
 def list_formations():
     """The user's formations, then the game's 33."""
     _ready()
-    p = project()
     with db() as con:
         own = queries.project_formations(con)
-        hidden = p.hidden('formation')
-        for f in own:
-            f['hidden'] = f['id'] in hidden
-        game_items = [{**f, 'is_new': False, 'hidden': False,
-                       'teams': len(p.formation_users(f['id']))} for f in queries.formations(con, lang())]
+        game_items = [{**f, 'is_new': False, 'hidden': False} for f in queries.formations(con, lang())]
     return {'items': own + sorted(game_items, key=lambda f: f['id']), 'max': fifa14.MAX_FORMATIONS}
 
 

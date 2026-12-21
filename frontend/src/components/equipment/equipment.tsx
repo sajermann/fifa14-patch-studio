@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CaseSensitive,
@@ -13,7 +12,6 @@ import {
   Volleyball,
 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { api } from "@/api/client";
 import type { Equipment, EquipmentKind, PatchLimit } from "@/api/types";
 import { ZoomDialog } from "@/components/common/pictures";
 import { Button } from "@/components/ui/button";
@@ -25,7 +23,6 @@ import {
 } from "@/components/ui/tooltip";
 import { useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { useToken } from "@/state/queries";
 
 /** What changes between boots, gloves, balls, generic eyes and generic hair on the screens (the Street Studio's three
  * pages: BootsPage, GlovesPage, BallsPage and their edit pages; the eyes and the hair are new in this Studio: the same
@@ -142,15 +139,6 @@ export function useEquipmentName() {
     (item.is_new
       ? t("common.unnamed")
       : item.game_name || `Original ${item.code}`);
-}
-
-export function useEquipmentList(kind: EquipmentKind) {
-  const token = useToken();
-  return useQuery({
-    queryKey: ["equipment", kind, token],
-    queryFn: () => api.equipmentList(kind),
-    enabled: !!token,
-  });
 }
 
 /** The warnings of an item (files missing, a new glove the game's editor does not list, a hair without its hair seen

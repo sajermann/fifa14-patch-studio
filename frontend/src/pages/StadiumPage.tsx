@@ -20,7 +20,7 @@ import { EntryDates } from '@/components/common/dates'
 import { OriginalBadge, Section } from '@/components/common/detail'
 import { EntityIssues } from '@/components/common/form'
 import { HideButton, OutOfPatchBadge, usePendingHide } from '@/components/common/HideButton'
-import { EditActions, FieldsEditor, NamesGrid, RefPickerDialog, useEntityForm } from '@/components/common/edit'
+import { EditActions, FieldsEditor, NamesGrid, RefPickerDialog, refName, useEntityForm } from '@/components/common/edit'
 import { Crest, StadiumImage } from '@/components/common/pictures'
 import { Stadium3D, StadiumDatabase, StadiumDetails } from '@/components/common/stadium'
 import { StadiumDressingEdit, StadiumFolderButton, StadiumPictureEdit, StadiumSceneNotice, type PendingPicture, type PendingPictures, type PendingScene } from '@/components/stadium/StadiumEdit'
@@ -28,7 +28,7 @@ import { LoadingBlock } from '@/components/layout/LoadingBlock'
 import { useI18n } from '@/i18n'
 import { BackButton, useBack, useFrom, useTabParam } from '@/lib/back'
 import { toast } from '@/lib/notify'
-import { useOptions, useStatus, useToken } from '@/state/queries'
+import { useStatus, useToken } from '@/state/queries'
 import { ExportButton } from '@/components/common/ShareExport'
 
 const TABS = ['overview', 'data', 'raw'] as const
@@ -53,7 +53,6 @@ export function StadiumPage() {
   const tabs = useTabParam(TABS[0])
   const back = useBack({ to: '/stadiums', label: { key: 'nav.stadiums' } })
   const from = useFrom(data?.name ?? { key: 'nav.stadiums' })
-  const teamNames = new Map((useOptions().data?.teams ?? []).map((r) => [r.id, r.name]))
   const [picking, setPicking] = useState(false)
   // teams moved to this stadium but not saved yet: Save moves them with the rest of the form
   const [moving, setMoving] = useState<number[]>([])
@@ -263,7 +262,7 @@ export function StadiumPage() {
                         <TableCell>
                           <div className="flex items-center gap-2">
                             <Crest id={tid} size={64} className="size-7 shrink-0" />
-                            <span className="font-medium">{teamNames.get(tid) ?? `#${tid}`}</span>
+                            <span className="font-medium">{refName('team', tid)}</span>
                             <span className="text-xs text-amber-600 dark:text-amber-400">{t('stadium.teamPending')}</span>
                           </div>
                         </TableCell>

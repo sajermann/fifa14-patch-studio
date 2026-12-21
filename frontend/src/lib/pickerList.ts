@@ -4,6 +4,20 @@ import type { PickPage } from '@/api/types'
 import type { PickerPage } from '@/components/common/PickerDialog'
 import { useList } from '@/state/queries'
 
+/** The rows the picker dialogs brought in this session, by list and key: what a page shows of an item picked there and
+ * not saved yet (the page only keeps its id; once saved, the page's own data has it). */
+const seen = new Map<string, object>()
+
+const keyOf = (r: object) => ('code' in r ? r.code : 'trophy' in r && !('id' in r) ? r.trophy : (r as { id: unknown }).id) as number
+
+/** Keeps rows a page got some other way and is about to use before saving (a whole league's teams). */
+export function rememberRows(list: string, rows: object[]) {
+  for (const r of rows) seen.set(`${list}:${keyOf(r)}`, r)
+}
+
+/** The row of an item picked in a dialog of `list` (its `kind`; equipment: `equipment-<kind>`). */
+export const pickedRow = <T extends object>(list: string, key: number | null | undefined) => (key == null ? undefined : (seen.get(`${list}:${key}`) as T | undefined))
+
 const isNew = (r: object) => 'is_new' in r && !!r.is_new
 
 /** Items per page of the picker dialogs (fixed: no "per page" choice). */
@@ -18,16 +32,24 @@ export function usePickerList<T extends object>({
   fetcher,
   params = {},
   open,
+  remember = kind,
 }: {
   /** the first part of the query key (the list's: saving an item there refreshes the picker too) */
   kind: string
   fetcher: (p: ListParams) => Promise<PickPage<T>>
   params?: ListParams
   open: boolean
+  /** the list its rows are remembered under (pickedRow), when it is not the kind */
+  remember?: string
 }) {
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
-  const { data, isFetching } = useList(kind, { ...params, q: q.trim() || undefined, page, size: PICKER_PAGE_SIZE }, fetcher, { enabled: open, scope: 'picker' })
+  const rows = async (p: ListParams) => {
+    const found = await fetcher(p)
+    rememberRows(remember, found.items)
+    return found
+  }
+  const { data, isFetching } = useList(kind, { ...params, q: q.trim() || undefined, page, size: PICKER_PAGE_SIZE }, rows, { enabled: open, scope: 'picker' })
   const items = data?.items ?? []
   const paged: PickerPage = { page: data?.page ?? page, pages: data?.pages ?? 1, total: data?.total ?? 0, size: data?.size ?? PICKER_PAGE_SIZE, onPage: setPage }
   return {

@@ -34,9 +34,9 @@ def test_board_crud_and_links(client):
     assert Image.open(io.BytesIO(small.content)).size == (64, 128)
 
     r = client.put(f'/api/teams/{fakegame.TEAM}/adboard', json={'adboard': bid})
-    assert r.status_code == 200 and r.json()['adboard_id'] == bid and r.json()['edited']
+    assert r.status_code == 200 and r.json()['adboard']['id'] == bid and r.json()['edited']
     r = client.put(f'/api/leagues/{fakegame.LEAGUE}/adboard', json={'adboard': bid})
-    assert r.status_code == 200 and r.json()['adboard_id'] == bid
+    assert r.status_code == 200 and r.json()['adboard']['id'] == bid
     assert client.put(f'/api/leagues/{fakegame.LEAGUE}/adboard', json={'adboard': 999}).status_code == 400
     board = client.get(f'/api/adboards/{bid}').json()
     assert [t['id'] for t in board['teams']] == [fakegame.TEAM] and [lg['id'] for lg in board['leagues']] == [fakegame.LEAGUE]
@@ -44,15 +44,15 @@ def test_board_crud_and_links(client):
     r = client.put(f'/api/adboards/{bid}', json={'name': 'A01 new', 'remove_picture': True})
     assert r.json()['name'] == 'A01 new' and r.json()['picture'] is None
     assert client.put(f'/api/adboards/{bid}/hidden', json={'hidden': True}).json()['hidden']
-    items = client.get('/api/adboards').json()['items']
+    items = client.get('/api/picker/adboards?size=100').json()['items']
     assert [(b['id'], b['is_new']) for b in items] == [(bid, True), (GAME_BOARD, False)]  # the user's, then the game's
 
     r = client.post('/api/bulk-delete', json={'kind': 'adboard', 'ids': [bid]})
     assert r.json()['deleted'] == [bid]
     assert client.get(f'/api/adboards/{bid}').status_code == 404
     team = client.get(f'/api/teams/{fakegame.TEAM}').json()
-    assert team['adboard_id'] is None and not team['edited']  # the board was all the project had of it
-    assert client.get(f'/api/leagues/{fakegame.LEAGUE}').json()['adboard_id'] is None
+    assert team['adboard'] is None and not team['edited']  # the board was all the project had of it
+    assert client.get(f'/api/leagues/{fakegame.LEAGUE}').json()['adboard'] is None
 
 
 def test_game_board_edit_restore_copy_and_link(client):
@@ -69,7 +69,7 @@ def test_game_board_edit_restore_copy_and_link(client):
     assert copy['is_new'] and _color(client, copy['id']) == (0, 150, 0)
 
     r = client.put(f'/api/leagues/{fakegame.LEAGUE}/adboard', json={'adboard': GAME_BOARD})  # a game board, edited
-    assert r.json()['adboard_id'] == GAME_BOARD
+    assert r.json()['adboard']['id'] == GAME_BOARD
 
     r = client.post('/api/bulk-delete', json={'kind': 'adboard', 'ids': [GAME_BOARD, copy['id']]})
     assert r.json()['reset'] == [GAME_BOARD] and r.json()['deleted'] == [copy['id']]

@@ -1,9 +1,8 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, ListPlus, Plus, Trash2, UserMinus } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '@/api/client'
-import type { TournamentOptions, TournamentRules, TournamentTeams as TeamsRule } from '@/api/types'
+import type { TeamRow, TournamentOptions, TournamentRules, TournamentTeams as TeamsRule } from '@/api/types'
 import { FillScroll, OverallBadge, Section } from '@/components/common/detail'
 import { PickerDialog } from '@/components/common/PickerDialog'
 import { Crest, LeagueImage } from '@/components/common/pictures'
@@ -14,12 +13,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useI18n } from '@/i18n'
 import { useFrom } from '@/lib/back'
 import { toast } from '@/lib/notify'
-import { usePickerList } from '@/lib/pickerList'
+import { pickedRow, rememberRows, usePickerList } from '@/lib/pickerList'
 import { AddTeamDialog } from '@/pages/LeaguePage'
-import { useStatus, useToken } from '@/state/queries'
-
-/** Teams asked at once (the longest page of the API). */
-const PAGE = 100
 
 const moved = (list: number[], at: number, by: number) => {
   const out = [...list]
@@ -85,10 +80,8 @@ function AddLeagueDialog({ open, onOpenChange, title, country, withTeams, chosen
 }
 
 /** Where the teams come from: every league of the country, some leagues, or teams one by one. */
-export function TournamentTeams({ rules, options, onChange }: { rules: TournamentRules; options: TournamentOptions | undefined; onChange: (v: TeamsRule) => void }) {
+export function TournamentTeams({ rules, options, saved, onChange }: { saved: TeamRow[]; rules: TournamentRules; options: TournamentOptions | undefined; onChange: (v: TeamsRule) => void }) {
   const { t } = useI18n()
-  const token = useToken()
-  const lang = useStatus().data?.names_language
   const from = useFrom({ key: 'nav.tournaments' })
   const [adding, setAdding] = useState<'league' | 'team' | 'wholeLeague' | null>(null)
   const teams: TeamsRule = rules.teams ?? { mode: 'auto' }
@@ -97,20 +90,12 @@ export function TournamentTeams({ rules, options, onChange }: { rules: Tournamen
   const national = all.filter((l) => rules.country !== undefined && l.countries.includes(rules.country))
   const leagueIds = teams.mode === 'auto' ? national.map((l) => l.id) : (teams.leagues ?? [])
   const teamIds = teams.teams ?? []
-  const rows = useQuery({
-    queryKey: ['teams', token, lang, 'tournament', teamIds.join(',')],
-    queryFn: async () => {
-      const pages = []
-      for (let i = 0; i < teamIds.length; i += PAGE) pages.push(await api.teams({ ids: teamIds.slice(i, i + PAGE).join(','), size: PAGE, sort: 'name' }))
-      return pages.flatMap((p) => p.items)
-    },
-    enabled: !!token && teams.mode === 'teams' && teamIds.length > 0,
-    placeholderData: keepPreviousData,
-  })
-  const byId = new Map((rows.data ?? []).map((r) => [r.id, r]))
+  // the saved teams come with the tournament; the ones added since, from the dialog they were picked in
+  const byId = new Map(saved.map((r) => [r.id, r]))
   const addLeagueTeams = async (id: number) => {
     try {
       const league = await api.league(id)
+      rememberRows('teams', league.teams)
       set({ teams: [...new Set([...teamIds, ...league.team_ids.filter((x) => !league.hidden_team_ids.includes(x))])] })
       setAdding(null)
     } catch (e) {
@@ -166,7 +151,7 @@ export function TournamentTeams({ rules, options, onChange }: { rules: Tournamen
                   <TableHead className="w-32" />
                 </TableRow>
               </TableHeader>
-              <TableBody className={rows.isFetching ? 'opacity-70' : undefined}>
+              <TableBody>
                 {teamIds.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
@@ -174,20 +159,22 @@ export function TournamentTeams({ rules, options, onChange }: { rules: Tournamen
                     </TableCell>
                   </TableRow>
                 )}
-                {teamIds.map((id, i) => (
+                {teamIds.map((id, i) => {
+                  const team = byId.get(id) ?? pickedRow<TeamRow>('teams', id)
+                  return (
                   <TableRow key={id}>
                     <TableCell className="text-center text-muted-foreground tabular-nums">{i + 1}</TableCell>
                     <TableCell>
-                      <Crest id={id} size={64} available={byId.get(id)?.has_crest} className="size-8" />
+                      <Crest id={id} size={64} available={team?.has_crest} className="size-8" />
                     </TableCell>
                     <TableCell>
                       <Link to={`/teams/${id}`} state={from.state} className="font-medium underline-offset-4 hover:underline">
-                        {byId.get(id)?.name ?? `#${id}`}
+                        {team?.name ?? `#${id}`}
                       </Link>
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{byId.get(id)?.league ?? '—'}</TableCell>
+                    <TableCell className="text-muted-foreground">{team?.league ?? '—'}</TableCell>
                     <TableCell className="text-center">
-                      <OverallBadge value={byId.get(id)?.overall ?? null} />
+                      <OverallBadge value={team?.overall ?? null} />
                     </TableCell>
                     <TableCell>
                       <Arrows at={i} count={teamIds.length} onMove={(by) => set({ teams: moved(teamIds, i, by) })} />
@@ -198,7 +185,8 @@ export function TournamentTeams({ rules, options, onChange }: { rules: Tournamen
                       </Button>
                     </TableCell>
                   </TableRow>
-                ))}
+                  )
+                })}
               </TableBody>
             </Table>
           </FillScroll>

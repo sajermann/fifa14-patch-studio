@@ -237,9 +237,10 @@ export function PlayerPage() {
         </TabsContent>
         <TabsContent value="accessories" className="space-y-4">
           <div className="grid items-start gap-4 lg:grid-cols-2">
-            <EquipmentChoice kind="boot" owner={data.name} values={data.values} fields={fields} setField={entity.setField} />
+            <EquipmentChoice kind="boot" worn={data.boots} owner={data.name} values={data.values} fields={fields} setField={entity.setField} />
             <EquipmentChoice
               kind="glove"
+              worn={data.gloves}
               owner={data.name}
               values={data.values}
               fields={fields}

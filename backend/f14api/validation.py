@@ -302,19 +302,18 @@ def _formations(con, out, hidden, created, saved, states):
 
 def _names(con, out, lang):
     """The shown name of each entity with a problem (the list links to it)."""
-    sql = {'team': f'SELECT {queries._team_name("full")} FROM v_teams t WHERE t.id = :id',  # noqa: SLF001
-           'league': f'SELECT {queries._league_name()} FROM v_leagues l WHERE l.id = :id',  # noqa: SLF001
-           'player': f'SELECT {queries._player_name()} FROM v_players pl WHERE pl.id = :id',  # noqa: SLF001
-           'stadium': f'SELECT {queries._stadium_name()} FROM v_stadiums s WHERE s.id = :id'}  # noqa: SLF001
-    cache = {}
+    ids_in = '(SELECT value FROM json_each(:ids))'
+    sql = {'team': f'SELECT t.id, {queries._team_name("full")} FROM v_teams t WHERE t.id IN {ids_in}',  # noqa: SLF001
+           'league': f'SELECT l.id, {queries._league_name()} FROM v_leagues l WHERE l.id IN {ids_in}',  # noqa: SLF001
+           'player': f'SELECT pl.id, {queries._player_name()} FROM v_players pl WHERE pl.id IN {ids_in}',  # noqa: SLF001
+           'stadium': f'SELECT s.id, {queries._stadium_name()} FROM v_stadiums s WHERE s.id IN {ids_in}'}  # noqa: SLF001
+    named: dict[str, dict[int, str]] = {}
+    for kind in {i['kind'] for i in out} & {*sql, 'adboard', *EQUIPMENT_NEEDS}:  # one query per kind, not per problem
+        ids = json.dumps(sorted({i['id'] for i in out if i['kind'] == kind}))
+        named[kind] = dict(con.execute(sql[kind], {'lang': lang, 'ids': ids}).fetchall()) if kind in sql else \
+            dict(con.execute(  # their name is a field of the project
+                "SELECT id, json_extract(value, '$') FROM p.fields WHERE kind = ? AND field = 'name' "
+                'AND id IN (SELECT value FROM json_each(?))', (kind, ids)).fetchall())
     for i in out:
-        if i['kind'] in ('adboard', *EQUIPMENT_NEEDS):  # their name is a field of the project
-            row = con.execute("SELECT json_extract(value, '$') FROM p.fields WHERE kind = ? AND id = ? AND "
-                              "field = 'name'", (i['kind'], i['id'])).fetchone()
-            i['name'] = row[0] if row else None
-        if i['kind'] in sql:
-            key = (i['kind'], i['id'])
-            if key not in cache:
-                row = con.execute(sql[i['kind']], {'lang': lang, 'id': i['id']}).fetchone()
-                cache[key] = row[0] if row else None
-            i['name'] = cache[key]
+        if i['kind'] in named:
+            i['name'] = named[i['kind']].get(i['id'])

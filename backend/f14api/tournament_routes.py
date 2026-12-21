@@ -3,13 +3,12 @@ own (only hidden), the choices for all of them and what a tournament is today (f
 main (imported before the interface's catch-all route)."""
 import base64
 import binascii
-import datetime
 from typing import Literal, Optional
 
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from f14mod import catalog, fifa14, images, tournaments
+from f14mod import fifa14, images, tournaments
 from f14mod.compdata import MAX_COMPETITIONS
 from f14mod.tournament_files import DEFAULT_TROPHY, TROPHY, TROPHY_PICTURES
 from f14mod.tournaments import KIND, MAX_YEAR, MIN_YEAR
@@ -91,66 +90,66 @@ EMPTY = {name: None for name in Rules.model_fields}
 
 # ---- what the screens get ---------------------------------------------------------------------------------------------
 
-def _iso(t):
-    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ') if t else None
-
-
 def _country_names(con) -> dict[int, str]:
     sql = f'SELECT n.id, {queries._country_name()} FROM v_nations n'  # noqa: SLF001
     return {r[0]: r[1] for r in con.execute(sql, {'lang': lang()})}
 
 
-def _item(p, oid: int, countries: dict, world: tuple, year: int) -> dict:
-    """A tournament of the user, as the list shows it."""
-    spec, names = p.fields(KIND, oid), p.names(KIND, oid)
+def _item(own: dict, names: dict, countries: dict, world: tuple, year: int) -> dict:
+    """A tournament of the user, as the list shows it (`own` = what the project keeps of it, queries.kept)."""
+    oid, spec = own['id'], own['fields']
     today = tournament_data.preview(oid, spec, year, *world)
     days = [d for phase in today['phases'] or [] for d in phase['dates']]
-    created_at, updated_at = p.dates(KIND, oid)
-    own = p.picture_dates(KIND, oid, (TROPHY,))
     return {'id': oid, 'is_new': True, 'name': tournament_data.shown_name(names, lang()), 'format': spec.get('format'),
             'country_id': spec.get('country'), 'country': countries.get(spec.get('country')),
             'teams': today['teams'], 'leagues': [x['id'] for x in today['leagues']], 'first': days[0] if days else None, 'last': days[-1] if days else None,
-            'error': today['error'], 'hidden': oid in p.hidden(KIND), 'own_trophy': own.get(TROPHY),
+            'error': today['error'], 'hidden': own['hidden'], 'own_trophy': own['picture'],
             'trophy': spec.get('trophy_from') or DEFAULT_TROPHY,
-            'created_at': _iso(created_at), 'updated_at': _iso(updated_at)}
+            'created_at': own['created_at'], 'updated_at': own['updated_at']}
 
 
 def _detail(con, oid: int) -> dict:
+    """The tournament screen, whole: also its teams as their list shows them (`team_rows`), the tournament its trophy
+    of the game is from and what a tournament can be made of (`options`)."""
     p = project()
-    if not p.is_created(KIND, oid):
+    own = queries.kept(con, KIND, [oid], TROPHY)[oid]
+    if not own['is_new']:
         raise ApiError(404, 'not_found')
+    world, countries, names = tournament_data.world(con, p), _country_names(con), p.names(KIND, oid)
     year = tournaments.config(p)['year']
-    saved = p.fields(KIND, oid)
-    return {**_item(p, oid, _country_names(con), tournament_data.world(con, p), year), 'year': year, 'edited': False,
-            'fields': [], 'values': EMPTY, 'saved': saved, 'names': {}, 'original_names': {},
-            'saved_names': p.names(KIND, oid), 'name_keys': NAME_KEYS[KIND], 'languages': queries.languages(con)}
+    item = _item(own, names, countries, world, year)
+    picked = (own['fields'].get('teams') or {}).get('teams') or []
+    return {**item, 'year': year, 'edited': False,
+            'team_rows': queries.teams(con, lang(), ids=picked, size=queries.EVERY)['items'] if picked else [],
+            'trophy_name': queries.trophy_name(con, lang(), item['trophy']),
+            'options': _options(con, world, countries, year),
+            'fields': [], 'values': EMPTY, 'saved': own['fields'], 'names': {}, 'original_names': {},
+            'saved_names': names, 'name_keys': NAME_KEYS[KIND], 'languages': queries.languages(con)}
+
+
+def _listing(size: Optional[int] = queries.EVERY, **asked) -> dict:
+    """A page of the tournaments (queries.tournaments), with the choices for all of them, how many the patch will have
+    and `countries`: the countries of every tournament, for the filter."""
+    with db() as con:
+        p = project()
+        world, countries = tournament_data.world(con, p), _country_names(con)
+        options = tournaments.config(p)
+        ids, names = p.created(KIND), p.all_names(KIND)
+        kept = queries.kept(con, KIND, ids, TROPHY)
+        own = [_item(kept[oid], names.get(oid, {}), countries, world, options['year']) for oid in ids]
+        out, stay = tournament_data.taken_out(game.files(), p, set(world[0]))
+        found = queries.tournaments(con, lang(), own, out, size=size, **asked)
+        found['countries'] = queries.tournament_countries(con, lang(), own)
+    ready = sum(1 for x in own if not x['hidden'] and not x['error'])
+    return {**found, 'settings': options, 'min_year': MIN_YEAR, 'max_year': MAX_YEAR, 'competitions': stay + ready,
+            'max_competitions': MAX_COMPETITIONS}
 
 
 @app.get('/api/tournaments')
 def list_tournaments():
     """The user's tournaments, then the game's, with the choices for all of them and how many the patch will have."""
-    with db() as con:
-        p = project()
-        world, countries = tournament_data.world(con, p), _country_names(con)
-        options = tournaments.config(p)
-        own = [_item(p, oid, countries, world, options['year']) for oid in p.created(KIND)]
-        game_items, kept = tournament_data.originals(game.files(), game.token, lang(), p, set(world[0]))
-    for item in game_items:
-        item.update(is_new=False, country=countries.get(item['country_id']), teams=None, leagues=[], first=None, last=None, error=None,
-                    own_trophy=None)
-    ready = sum(1 for x in own if not x['hidden'] and not x['error'])
-    return {'items': own + game_items, 'settings': options, 'min_year': MIN_YEAR, 'max_year': MAX_YEAR,
-            'competitions': kept + ready, 'max_competitions': MAX_COMPETITIONS}
-
-
-INTERNATIONAL = 'international'
-TOURNAMENT_ORIGINS = ('project', 'original')
-TOURNAMENT_STATUSES = ('visible', 'hidden', 'problem')
-
-
-def _in_patch(r: dict) -> bool:
-    """An original that stays, or one of the user's that can be made."""
-    return not r['hidden'] and not r['error'] if r['is_new'] else not r.get('out')
+    whole = _listing()
+    return {k: whole[k] for k in ('items', 'settings', 'min_year', 'max_year', 'competitions', 'max_competitions')}
 
 
 @app.get('/api/picker/tournaments')
@@ -161,39 +160,29 @@ def pick_tournaments(q: str = '', country: Optional[str] = None, format: Optiona
     country; `country` = a country's id or `international`; `origin` = project or original; `status` = visible (in
     the patch), hidden (out of it) or problem (one of the user's that cannot be made). Also what the screen's header
     and settings show (as /api/tournaments) and `countries`: the countries of every tournament, for the filter."""
-    whole = list_tournaments()
-    wanted = paging.words(q)
-    rows = [r for r in whole['items']
-            if paging.found(wanted, r['name'], r['id'], r['country'])
-            and (not country or (r['country_id'] is None if country == INTERNATIONAL else str(r['country_id']) == country))
-            and (not format or r['format'] == format)
-            and (origin not in TOURNAMENT_ORIGINS or r['is_new'] == (origin == 'project'))
-            and (status not in TOURNAMENT_STATUSES
-                 or (bool(r['error']) and not r['hidden'] if status == 'problem' else _in_patch(r) == (status == 'visible')))]
-    sorts = {'name': lambda r: r['name'], 'country': lambda r: r['country'], 'format': lambda r: r['format'],
-             'teams': lambda r: r['teams'], 'first': lambda r: r['first'], 'last': lambda r: r['last'],
-             'id': lambda r: r['id'], 'created_at': lambda r: r['created_at'], 'updated_at': lambda r: r['updated_at']}
-    out = paging.sorted_page(rows, sorts, sort, dir, page, size, own=lambda r: r['is_new'])
-    countries = {r['country_id']: r['country'] or f"#{r['country_id']}" for r in whole['items'] if r['country_id'] is not None}
-    return {**out, **{k: v for k, v in whole.items() if k != 'items'},
-            'countries': [{'id': k, 'name': v} for k, v in sorted(countries.items(), key=lambda kv: catalog.fold(kv[1]))]}
+    return _listing(size, q=q, country=country, form=format, origin=origin, status=status, sort=sort, direction=dir,
+                    page=page)
 
 
-@app.get('/api/tournaments/options')
-def tournament_options():
+def _options(con, world: tuple, countries: dict, year: int) -> dict:
     """What a tournament can be made of: the countries the game will list and their leagues, with the teams of today."""
-    with db() as con:
-        p = project()
-        leagues, _ = tournament_data.world(con, p)
-        countries = _country_names(con)
-        names = {r[0]: r[1] for r in con.execute(
-            f'SELECT l.id, {queries._league_name()} FROM v_leagues l', {'lang': lang()})}  # noqa: SLF001
+    leagues = world[0]
+    names = {r[0]: r[1] for r in con.execute(
+        f'SELECT l.id, {queries._league_name()} FROM v_leagues l', {'lang': lang()})}  # noqa: SLF001
     return {'countries': sorted(({'id': i, 'name': countries.get(i) or f'#{i}'} for i in tournament_data.listed(leagues)),
                                 key=lambda c: c['name'].casefold()),
             'leagues': [{'id': x.id, 'name': names.get(x.id) or f'#{x.id}', 'level': x.level,
                          'countries': sorted(x.countries), 'teams': len(x.teams)}
                         for x in sorted(leagues.values(), key=lambda x: (x.level or 0, x.id))],
-            'year': tournaments.config(p)['year'], 'default_trophy': DEFAULT_TROPHY}
+            'year': year, 'default_trophy': DEFAULT_TROPHY}
+
+
+@app.get('/api/tournaments/options')
+def tournament_options():
+    """_options for the New tournament dialog (the tournament's own screen has them in its detail)."""
+    with db() as con:
+        p = project()
+        return _options(con, tournament_data.world(con, p), _country_names(con), tournaments.config(p)['year'])
 
 
 @app.get('/api/picker/trophies')
@@ -201,17 +190,7 @@ def pick_trophies(q: str = '', page: int = 1, size: int = paging.DEFAULT_PAGE_SI
     """The game's trophies picker, a page at a time, by name or ID: one line per trophy (some tournaments of the game
     share theirs), the first tournament that has it naming it. Each line: {trophy, name, country}."""
     with db() as con:
-        p = project()
-        world, countries = tournament_data.world(con, p), _country_names(con)
-        game_items, _ = tournament_data.originals(game.files(), game.token, lang(), p, set(world[0]))
-    wanted = paging.words(q)
-    seen: dict[int, dict] = {}
-    for item in game_items:
-        if item['trophy'] not in seen:
-            seen[item['trophy']] = {'trophy': item['trophy'], 'name': item['name'],
-                                    'country': countries.get(item['country_id'])}
-    items = [r for r in seen.values() if paging.found(wanted, r['name'], r['trophy'])]
-    return paging.page_of(items, page, size)
+        return queries.trophies(con, lang(), q, page, size)
 
 
 @app.get('/api/picker/tournament-leagues')
@@ -346,9 +325,9 @@ def save_tournament(oid: int, body: TournamentBody):
 def hide_tournament(oid: int, body: HiddenBody):
     """Hide: one of the user stays out of the patch, one of the game leaves the game's list."""
     if not project().is_created(KIND, oid):
-        items, _ = tournament_data.originals(game.files(), game.token, lang(), project(), set()) \
-            if game.state == 'ready' else ([], 0)
-        if oid not in {x['id'] for x in items}:
+        with db() as con:
+            known = queries.is_game_tournament(con, oid)
+        if not known:
             raise ApiError(404, 'not_found')
     project().set_hidden(KIND, oid, body.hidden)
     return {'id': oid, 'hidden': body.hidden}

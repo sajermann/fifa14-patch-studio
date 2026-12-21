@@ -3,7 +3,7 @@ import { Copy, Loader2, Trash2, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '@/api/client'
-import { AdboardThumb, GameBoardWarning, useAdboardName, useAdboards } from '@/components/adboard/AdboardChoice'
+import { AdboardThumb, GameBoardWarning, useAdboardName } from '@/components/adboard/AdboardChoice'
 import { EntryDates } from '@/components/common/dates'
 import { OriginalBadge, Section } from '@/components/common/detail'
 import { EditActions, useEntityForm } from '@/components/common/edit'
@@ -60,9 +60,8 @@ export function AdboardPage() {
   const nameOf = useAdboardName()
   const queryKey = ['adboard', token, id]
   const { data, isLoading, error } = useQuery({ queryKey, queryFn: () => api.adboard(id), enabled: !!token })
-  const info = useAdboards().data
-  const size = info?.size ?? [512, 1024]
-  const bands = info?.bands ?? 16
+  const size = data?.size ?? [512, 1024]
+  const bands = data?.bands ?? 16
   const back = useBack({ to: '/adboards', label: { key: 'nav.adboards' } })
   const from = useFrom(data ? nameOf(data) : { key: 'nav.adboards' })
   const hide = usePendingHide(data?.hidden)

@@ -1,12 +1,11 @@
 import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import { CreateDialog } from '@/components/common/create'
-import { RefPickerDialog } from '@/components/common/edit'
+import { RefPickerDialog, refName } from '@/components/common/edit'
 import { CountryFlag } from '@/components/common/pictures'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
-import { useOptions } from '@/state/queries'
 
 export interface NewCountry {
   name: string
@@ -19,7 +18,6 @@ export function NewCountryDialog({ open, onOpenChange, pending, onCreate }: { op
   const [mode, setMode] = useState<'scratch' | 'copy'>('scratch')
   const [copyOf, setCopyOf] = useState<number | null>(null)
   const [picking, setPicking] = useState(false)
-  const nations = useOptions().data?.nations ?? []
   const choice = (value: 'scratch' | 'copy', label: string, hint: string) => (
     <button
       type="button"
@@ -55,7 +53,7 @@ export function NewCountryDialog({ open, onOpenChange, pending, onCreate }: { op
               <span className="flex min-w-0 items-center gap-2">
                 {copyOf !== null && <CountryFlag id={copyOf} size={64} className="h-3.5 w-5" />}
                 <span className={cn('truncate', copyOf === null && 'text-muted-foreground')}>
-                  {copyOf !== null ? (nations.find((n) => n.id === copyOf)?.name ?? `#${copyOf}`) : t('country.choose')}
+                  {copyOf !== null ? refName('nation', copyOf) : t('country.choose')}
                 </span>
               </span>
               <ChevronDown className="opacity-50" />

@@ -140,7 +140,7 @@ export function LeaguesPage() {
               <TableCell className="text-center tabular-nums">{l.level ?? '—'}</TableCell>
               <TableCell className="text-center tabular-nums">{l.team_count}</TableCell>
               <TableCell>
-                <LeagueAdboard id={l.adboard_id} state={from.state} />
+                <LeagueAdboard board={l.adboard} state={from.state} />
               </TableCell>
               <TableCell className="text-center text-muted-foreground tabular-nums">{l.id}</TableCell>
               <DateCells entry={l} />

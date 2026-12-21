@@ -66,7 +66,7 @@ const KIND_LABELS: Record<FontKind, MessageKey> = {
 };
 
 /** A row's key in the list: both kinds have their own ids (0 to 9999), so a name font's goes above them (the backend's
- * own_ids too: equipment_routes.NAMES_FROM). */
+ * own_ids too: queries.NAMES_FROM). */
 const NAMES_FROM = 10000;
 const keyOf = (e: Equipment) =>
   e.code + (e.kind === "namefont" ? NAMES_FROM : 0);

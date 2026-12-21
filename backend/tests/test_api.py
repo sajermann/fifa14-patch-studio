@@ -508,7 +508,7 @@ def test_team_hidden_in_one_league(client):
     tid, a = fakegame.TEAM, fakegame.LEAGUE
     r = client.put(f'/api/teams/{tid}/leagues', json={'league_ids': [a], 'hidden_league_ids': [a]})
     assert r.status_code == 200, r.text
-    assert [(lg['id'], lg['hidden']) for lg in r.json()['leagues']] == [(a, True)]
+    assert [(lg['id'], lg['hidden_here']) for lg in r.json()['leagues']] == [(a, True)]
     league = client.get(f'/api/leagues/{a}').json()
     assert tid in league['team_ids'] and league['hidden_team_ids'] == [tid]  # still listed, out of the patch
     # the league screen can show it again

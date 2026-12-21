@@ -12,13 +12,16 @@ import sqlite3
 import time
 import unicodedata
 
-from . import fifa14, formation, installer, kitfonts, t3db, teamkits
+from . import (adboards, compdata, equipment, fifa14, fontitems, formation, installer, kitfonts, t3db, teamkits,
+               tournament_files)
 from .gamefs import DATABASE, GameFiles
 
-SCHEMA_VERSION = 9  # 2: country names and flags; 3: formations and the kit files of each team; 4: kit print, fonts;
+SCHEMA_VERSION = 11  # 2: country names and flags; 3: formations and the kit files of each team; 4: kit print, fonts;
 #                    5: the country's confederation; 6: the country's row and its sound row (audionation);
 #                    7: stadiums (rows, names, files) and the teams' stadium links; 8: each formation's row;
-#                    9: the full names the game shows for some generic formations (names kind 'formation')
+#                    9: the full names the game shows for some generic formations (names kind 'formation');
+#                    11: the game's own equipment, boards and tournaments (codes, and names under the same kind) and
+#                    what each number file shows
 LOCALE = 'data/loc/locale.big'
 
 SCHEMA = """
@@ -44,7 +47,10 @@ CREATE TABLE kit_print (team_id INTEGER, kind INTEGER, print TEXT, PRIMARY KEY (
 CREATE TABLE stadiums (id INTEGER PRIMARY KEY, name TEXT, raw TEXT);
 CREATE TABLE team_stadiums (team_id INTEGER, stadium_id INTEGER, custom_name TEXT, PRIMARY KEY (team_id, stadium_id));
 CREATE TABLE stadium_files (stadium_id INTEGER, kind TEXT, variant INTEGER, path TEXT PRIMARY KEY);
-CREATE TABLE kit_fonts (kind TEXT, font INTEGER, color INTEGER, name TEXT, ink TEXT, PRIMARY KEY (kind, font, color));
+CREATE TABLE kit_fonts (kind TEXT, font INTEGER, color INTEGER, name TEXT, ink TEXT, shown TEXT, missing TEXT,
+                        PRIMARY KEY (kind, font, color));
+CREATE TABLE game_items (kind TEXT, id INTEGER, PRIMARY KEY (kind, id));
+CREATE TABLE game_tournaments (id INTEGER PRIMARY KEY, ord INTEGER, country_id INTEGER, format TEXT, trophy INTEGER);
 CREATE INDEX names_lookup ON names (kind, key, lang, id);
 CREATE INDEX team_players_player ON team_players (player_id);
 CREATE INDEX league_teams_team ON league_teams (team_id);
@@ -59,6 +65,14 @@ STADIUM_KEYS = fifa14.STADIUM_NAME_STRINGS  # full
 # the name the game shows for a generic formation whose formationfullnameid is not -1 ("4-3-3 Attack"); the others
 # show their formationname
 FORMATION_FULL_NAME = 'Formation_FullName_'
+# the kinds of equipment (their files tell which ones the game has: equipment.game_codes)
+EQUIPMENT = ('boot', 'glove', 'ball', 'eyes', 'hair', 'beard', *fontitems.KINDS)
+# the texts that name the equipment (a glove's have more than one spelling)
+EQUIPMENT_PREFIXES = {
+    kind: tuple(p.split('{')[0] for p in (name, *(equipment.GLOVE_NAME_SPELLINGS if kind == 'glove' else ())))
+    for kind, name in equipment.NAME_STRING.items()}
+NUMBER_FILES = 'data/sceneassets/kitnumbers/'
+TOURNAMENT_TITLES = ('TrophyName_', 'MatchType')  # the texts that name a tournament: its trophy's, or its own
 
 
 def fold(text) -> str:
@@ -76,6 +90,8 @@ def open_game(game_dir: str) -> GameFiles:
 def fingerprint(files: GameFiles) -> str:
     h = hashlib.sha1(f'v{SCHEMA_VERSION}'.encode())
     h.update(files.read(DATABASE) or b'')
+    # told by their files, not by the database
+    h.update(json.dumps([_game_items(files), files.stamp(NUMBER_FILES), compdata.read(files)]).encode())
     locale = files._loose.get(LOCALE)  # noqa: SLF001 - the language archive itself, not an entry
     if locale and os.path.isfile(locale):
         st = os.stat(locale)
@@ -83,14 +99,49 @@ def fingerprint(files: GameFiles) -> str:
     return h.hexdigest()[:16]
 
 
-def _language_strings(files: GameFiles, lang: str, prefixes: tuple) -> dict[str, str]:
-    out: dict[str, str] = {}
+def _game_items(files: GameFiles) -> list[tuple[str, int]]:
+    """(kind, code) of the game's own equipment and advertising boards."""
+    return [*((kind, code) for kind in EQUIPMENT for code in equipment.game_codes(files, kind)),
+            *(('adboard', board) for board in adboards.game_boards(files))]
+
+
+def _game_tournaments(files: GameFiles) -> list[tuple[tuple, str]]:
+    """(the row of game_tournaments, the text that names it when its trophy has no name) of the game's club
+    tournaments, in the game's order."""
+    rows, out = compdata.read(files), []
+    for comp, parent in compdata.competitions(compdata.load(rows)) if rows else ():
+        oid = tournament_files.original_id(comp)
+        if oid is None or not compdata.for_clubs(comp):
+            continue
+        country, trophy = parent.setting('nation_id'), str(comp.setting('asset_id') or oid)
+        out.append(((oid, len(out), int(country) if country and country != '-1' else None,
+                     str(comp.setting('comp_type') or 'CUP').lower(), int(trophy) if trophy.isdigit() else oid),
+                    comp.name))
+    return out
+
+
+def _language_files(files: GameFiles, lang: str, prefixes: tuple) -> list[dict[str, str]]:
+    """The texts of each database of a language (the update's after the game's)."""
+    out = []
     for name in (lang, f'{lang}_upd'):
         raw = files.read(f'data/loc/{name}.db')
         if raw is None:
             continue
-        out.update(t3db.read_strings(raw, lambda sid: sid.startswith(prefixes)))
+        out.append(t3db.read_strings(raw, lambda sid: sid.startswith(prefixes)))
     return out
+
+
+def _equipment_names(parts: list[dict[str, str]]) -> list[tuple[str, int, str]]:
+    """(kind, code, name) of the names the game has for its equipment (`parts`: _language_files), the last text of
+    each code winning."""
+    out: dict[tuple[str, int], str] = {}
+    for kind, prefixes in EQUIPMENT_PREFIXES.items():
+        for strings in parts:
+            for sid, text in strings.items():
+                number = sid.rsplit('_', 1)[-1]
+                if sid.startswith(prefixes) and number.isdigit() and text:
+                    out[kind, int(number)] = text
+    return [(*key, text) for key, text in out.items()]
 
 
 def _split_names(strings: dict[str, str], table: dict[str, str]) -> dict[int, dict[str, str]]:
@@ -124,15 +175,18 @@ def build(game_dir: str, path: str, progress=None) -> str:
     langs = src.languages()
     con.executemany('INSERT INTO languages VALUES (?)', [(c,) for c in langs])
 
+    game_tournaments = _game_tournaments(files)
     search_team: dict[int, set[str]] = {}
     search_league: dict[int, set[str]] = {}
     search_country: dict[int, set[str]] = {}
     prefixes = (tuple(TEAM_KEYS.values()) + tuple(LEAGUE_KEYS.values()) + tuple(COUNTRY_KEYS.values())
-                + tuple(STADIUM_KEYS.values()) + (FORMATION_FULL_NAME,))
+                + tuple(STADIUM_KEYS.values()) + (FORMATION_FULL_NAME,) + TOURNAMENT_TITLES
+                + tuple(p for found in EQUIPMENT_PREFIXES.values() for p in found))
     formation_texts: dict[str, dict[int, str]] = {}  # language -> {formationfullnameid: text}
     for i, lang in enumerate(langs):
         step(f'language {lang}', 0.1 + 0.5 * i / max(1, len(langs)))
-        strings = _language_strings(files, lang, prefixes)
+        parts = _language_files(files, lang, prefixes)
+        strings = {sid: text for part in parts for sid, text in part.items()}
         formation_texts[lang] = {int(sid[len(FORMATION_FULL_NAME):]): text.strip() for sid, text in strings.items()
                                  if sid.startswith(FORMATION_FULL_NAME) and sid[len(FORMATION_FULL_NAME):].isdigit()
                                  and text.strip()}
@@ -143,6 +197,11 @@ def build(game_dir: str, path: str, progress=None) -> str:
                 for k, text in names.items():
                     rows.append((kind, oid, k, lang, text))
                     search.setdefault(oid, set()).add(fold(text))
+        rows += [(kind, code, 'full', lang, text) for kind, code, text in _equipment_names(parts)]
+        for (oid, *_), title in game_tournaments:
+            for key, sid in (('full', f'TrophyName_{oid}'), ('title', title)):
+                if sid.startswith(TOURNAMENT_TITLES) and strings.get(sid):
+                    rows.append(('tournament', oid, key, lang, strings[sid]))
         con.executemany('INSERT OR REPLACE INTO names VALUES (?,?,?,?,?)', rows)
 
     step('teams', 0.65)
@@ -227,13 +286,22 @@ def build(game_dir: str, path: str, progress=None) -> str:
     for font_path in files.list('data/sceneassets/jerseyfonts/'):
         m = re.search(r'font_(\d+)\.ttf$', font_path)
         if m:
-            fonts.append(('name', int(m.group(1)), 0, kitfonts.family_name(files.read(font_path) or b''), None))
-    for font_path in files.list('data/sceneassets/kitnumbers/'):
+            fonts.append(('name', int(m.group(1)), 0, kitfonts.family_name(files.read(font_path) or b''), None, None,
+                          None))
+    number_fonts = fontitems.game_fonts(files, fontitems.NUMBER)
+    shown, missing = fontitems.game_inks(files, number_fonts), fontitems.game_missing(files, number_fonts)
+    for font_path in files.list(NUMBER_FILES):
         m = re.search(r'kitnumbers_(\d+)_(\d+)\.rx3$', font_path)
         if m:
             ink = kitfonts.ink_color(files.read(font_path) or b'') if m.group(1) == '1' else None
-            fonts.append(('number', int(m.group(1)), int(m.group(2)), None, json.dumps(ink) if ink else None))
-    con.executemany('INSERT OR IGNORE INTO kit_fonts VALUES (?,?,?,?,?)', fonts)
+            file = int(m.group(1)), int(m.group(2))
+            fonts.append(('number', *file, None, *(json.dumps(v) if v else None
+                                                   for v in (ink, shown.get(file), missing.get(file)))))
+    con.executemany('INSERT OR IGNORE INTO kit_fonts VALUES (?,?,?,?,?,?,?)', fonts)
+    con.executemany("INSERT OR IGNORE INTO names VALUES ('namefont', ?, 'full', 'eng_us', ?)",
+                    [(f[1], f[3]) for f in fonts if f[0] == 'name' and f[3]])
+    con.executemany('INSERT OR IGNORE INTO game_items VALUES (?,?)', _game_items(files))
+    con.executemany('INSERT OR IGNORE INTO game_tournaments VALUES (?,?,?,?,?)', [row for row, _ in game_tournaments])
     con.executemany('INSERT INTO meta VALUES (?,?)', [
         ('fingerprint', key), ('schema', str(SCHEMA_VERSION)), ('built_at', str(int(time.time()))),
         ('game_dir', files.root), ('database_from', src.database_source or '')])

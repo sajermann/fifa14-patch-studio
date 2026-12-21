@@ -89,16 +89,12 @@ export function useWeekday() {
   }
 }
 
-export function useTournaments() {
+/** What a tournament can be made of, for the New tournament dialog (asked only when it opens; a tournament's own page
+ * gets it with its detail). */
+export function useTournamentOptions(open: boolean) {
   const token = useToken()
   const lang = useStatus().data?.names_language
-  return useQuery({ queryKey: ['tournaments', token, lang], queryFn: api.tournaments, enabled: !!token })
-}
-
-export function useTournamentOptions() {
-  const token = useToken()
-  const lang = useStatus().data?.names_language
-  return useQuery({ queryKey: ['tournaments', 'options', token, lang], queryFn: api.tournamentOptions, enabled: !!token })
+  return useQuery({ queryKey: ['tournaments', 'options', token, lang], queryFn: api.tournamentOptions, enabled: !!token && open })
 }
 
 /** What the rules on the screen give today, asked a moment after they stop changing. */

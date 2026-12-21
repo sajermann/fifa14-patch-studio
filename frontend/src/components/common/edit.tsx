@@ -25,7 +25,7 @@ import { hasMessage, useI18n, type MessageKey } from '@/i18n'
 import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { api, type ListParams } from '@/api/client'
-import { usePickerList } from '@/lib/pickerList'
+import { pickedRow, usePickerList } from '@/lib/pickerList'
 import { useOptions, useStatus } from '@/state/queries'
 
 export const ALL = '*'
@@ -493,6 +493,10 @@ const PICK_SOURCES: Record<PickKind, { kind: 'countries' | 'leagues' | 'teams'; 
   team: { kind: 'teams', fetcher: api.teams },
 }
 
+/** The name of a country, league or team an id points at: the saved ones' come with the page's data (`names`), one
+ * just picked is still in the dialog's rows. */
+export const refName = (kind: PickKind, id: number, names?: Record<number, string>) => names?.[id] ?? pickedRow<PickRow>(PICK_SOURCES[kind].kind, id)?.name ?? `#${id}`
+
 /** The picker dialog over a whole list (countries, leagues or teams): search by name or ID, a page at a time from the
  * backend, the user's created items first. An excluded item (already chosen) stays in its place, without its button. */
 export function RefPickerDialog({
@@ -560,19 +564,20 @@ function RefPickerInput({
   optional,
   onChange,
   className,
+  names,
 }: {
   kind: PickKind
   label: string
   value: number | null
   optional: boolean
+  /** the names of the saved ones (EditForm.refs) */
+  names?: Record<number, string>
   onChange: (id: number | null) => void
   className?: string
 }) {
   const { t } = useI18n()
-  const options = useOptions().data
   const [open, setOpen] = useState(false)
-  const all: Ref[] = (kind === 'nation' ? options?.nations : options?.teams) ?? []
-  const name = value === null ? null : (all.find((r) => r.id === value)?.name ?? `#${value}`)
+  const name = value === null ? null : refName(kind, value, names)
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <Button type="button" variant="outline" className={cn('min-w-0 flex-1 justify-between font-normal', className)} onClick={() => setOpen(true)}>
@@ -605,11 +610,10 @@ function RefPickerInput({
 
 /** A list of countries: chips with a remove button and an Add button that opens the picker dialog. `firstLabel` marks
  * the first one (a league's own country; the others are where it also shows). */
-function NationsInput({ value, onChange, title, firstLabel, className }: { value: number[]; onChange: (v: number[]) => void; title: string; firstLabel?: string; className?: string }) {
+function NationsInput({ value, onChange, title, firstLabel, className, names }: { names?: Record<number, string>; value: number[]; onChange: (v: number[]) => void; title: string; firstLabel?: string; className?: string }) {
   const { t } = useI18n()
-  const nations = useOptions().data?.nations ?? []
   const [open, setOpen] = useState(false)
-  const name = (id: number) => nations.find((n) => n.id === id)?.name ?? `#${id}`
+  const name = (id: number) => refName('nation', id, names)
   return (
     <div className={cn('flex flex-wrap items-center gap-1.5 rounded-md border p-1.5', className)}>
       {value.map((id, i) => (
@@ -636,7 +640,7 @@ function NationsInput({ value, onChange, title, firstLabel, className }: { value
 export const LEAGUE_COUNTRIES = { own: 'countryid', extra: 'extra_countries', hidden: 'hidden_in_countries' } as const
 
 /** One input for one field; the shown value is the edited one, else the game's. */
-function FieldInput({ spec, value, original, onChange, roster, bar }: { spec: FieldSpec; value: FieldValue | undefined; original: FieldValue | undefined; onChange: (v: FieldValue) => void; roster?: RosterRow[]; bar?: boolean }) {
+function FieldInput({ spec, value, original, onChange, roster, bar, refs }: { refs?: EditForm['refs']; spec: FieldSpec; value: FieldValue | undefined; original: FieldValue | undefined; onChange: (v: FieldValue) => void; roster?: RosterRow[]; bar?: boolean }) {
   const { t } = useI18n()
   const { label, option } = useFieldLabel()
   const options = useOptions().data
@@ -688,10 +692,11 @@ function FieldInput({ spec, value, original, onChange, roster, bar }: { spec: Fi
           optional={spec.optional}
           onChange={(id) => onChange(id ?? none)}
           className={ring}
+          names={refs?.[spec.kind]}
         />
       )
     case 'nations':
-      return <NationsInput value={Array.isArray(current) ? (current as number[]) : []} onChange={onChange} title={label(spec.name)} className={ring} />
+      return <NationsInput names={refs?.nation} value={Array.isArray(current) ? (current as number[]) : []} onChange={onChange} title={label(spec.name)} className={ring} />
     case 'roster':
       return select((roster ?? []).map((p) => ({ id: p.id, name: p.jersey !== null ? `${p.jersey} · ${p.name}` : p.name })))
     default:
@@ -772,7 +777,7 @@ export function FieldsEditor({
                       <p className="truncate text-sm">{label(name)}</p>
                       {hint(name) && <p className="text-xs text-muted-foreground">{hint(name)}</p>}
                     </div>
-                    <FieldInput spec={spec} value={fields[spec.name]} original={form.values[spec.name]} onChange={(v) => setField(spec.name, v)} roster={roster} bar={bars} />
+                    <FieldInput refs={form.refs} spec={spec} value={fields[spec.name]} original={form.values[spec.name]} onChange={(v) => setField(spec.name, v)} roster={roster} bar={bars} />
                   </div>
                   </Fragment>
                 )

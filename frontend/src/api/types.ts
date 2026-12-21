@@ -253,7 +253,7 @@ export interface LeagueRow extends Dated {
   is_new: boolean
   team_count: number
   /** The advertising board of the league, null = the game's boards. */
-  adboard_id: number | null
+  adboard: AdboardLink | null
   edited: boolean
   /** Left out of the patch (kept in the project). */
   hidden: boolean
@@ -480,6 +480,8 @@ export interface EditForm {
   values: Record<string, FieldValue>
   saved: Record<string, FieldValue>
   edited: boolean
+  /** The names of the countries and teams the fields point at, by id. */
+  refs?: { nation: Record<number, string>; team: Record<number, string> }
 }
 
 export interface RosterRow {
@@ -683,8 +685,8 @@ export interface TeamDetail extends TeamRow, EditForm {
   saved_names: NameTable
   roster: RosterRow[]
   roster_changed: boolean
-  /** the leagues the team is in; hidden: out of the patch in that league only */
-  leagues: (Ref & { hidden: boolean })[]
+  /** the leagues the team is in; hidden_here: out of the patch in that league only */
+  leagues: (LeagueRow & { hidden_here: boolean })[]
   /** A created team: the game team it starts from. */
   template: number | null
   /** The crest and kits come from the game (the team's own, or the team a created one copies). */
@@ -693,7 +695,9 @@ export interface TeamDetail extends TeamRow, EditForm {
   kits: TeamKit[]
   max_squad: number
   /** The advertising board of the team (its home games), null = the game's boards. */
-  adboard_id: number | null
+  adboard: Adboard | null
+  /** The balls it plays with: the one saved and the game's. */
+  balls: WornEquipment[]
   raw: Raw
 }
 
@@ -730,8 +734,14 @@ export interface LeagueDetail extends EditForm, Dated {
   game_team_ids: number[]
   teams_changed: boolean
   /** The advertising board of the league, null = the game's boards. */
-  adboard_id: number | null
+  adboard: Adboard | null
   teams: TeamRow[]
+  /** The game's teams of the league the user took out of it. */
+  game_teams: TeamRow[]
+  /** The countries it shows in. */
+  countries: CountryRow[]
+  /** The user's league tournament made of this league, null = none. */
+  tournament_id: number | null
   raw: Raw
 }
 
@@ -754,6 +764,9 @@ export interface PlayerTeam {
 }
 
 export interface PlayerDetail extends EditForm, Dated {
+  /** The boots and goalkeeper gloves he wears: the ones saved and the game's. */
+  boots: WornEquipment[]
+  gloves: WornEquipment[]
   id: number
   name: string
   names: Partial<Record<'first' | 'last' | 'common' | 'jersey_name', string>>
@@ -910,15 +923,13 @@ export interface Adboard extends EditForm, Dated {
   competitions?: { id: number; name: string | null }[]
   /** A game board: the one of every competition the game's table lacks (friendlies, cups, new leagues). */
   default?: boolean
-}
-
-export interface AdboardList {
-  items: Adboard[]
   /** The board picture's size in the game and its number of bands. */
   size: [number, number]
   bands: number
-  default_board: number
 }
+
+/** A board as the list of the leagues shows it. */
+export type AdboardLink = Pick<Adboard, 'id' | 'is_new' | 'name' | 'picture' | 'hidden'>
 
 export interface AdboardBody {
   name: string
@@ -1010,13 +1021,8 @@ export interface PatchLimit {
   color_off?: number
 }
 
-export interface EquipmentList {
-  items: Equipment[]
-  /** Free codes left for new items. */
-  free: number
-  /** A limited kind: how its items fit in the patch; null = not limited. */
-  limit: PatchLimit | null
-}
+/** What a player or a team wears, as its card on their screen shows it. */
+export type WornEquipment = Pick<Equipment, 'code' | 'is_new' | 'name' | 'game_name' | 'credits' | 'hidden' | 'picture' | 'version' | 'listed'>
 
 export interface EquipmentBody {
   name: string
@@ -1448,6 +1454,12 @@ export interface TournamentOptions {
 
 export interface TournamentDetail extends TournamentRow, EditForm {
   year: number
+  /** The teams chosen one by one, as their list shows them. */
+  team_rows: TeamRow[]
+  /** The tournament of the game its trophy (`trophy`) is from. */
+  trophy_name: string | null
+  /** What a tournament can be made of. */
+  options: TournamentOptions
   names: NameTable
   original_names: NameTable
   saved_names: NameTable

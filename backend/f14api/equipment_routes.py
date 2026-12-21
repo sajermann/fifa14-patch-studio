@@ -6,7 +6,6 @@ player or the team); the fonts of the numbers and names are worn by the teams' k
 Registered by main (imported before the interface's catch-all route)."""
 import base64
 import binascii
-import datetime
 import io
 import os
 import threading
@@ -16,11 +15,11 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from f14mod import (appearance_thumbs, builder, equipment, fontitems, genericparts, gltf, images, patchlimits, rx3,
-                    rx3mesh, t3db)
+                    rx3mesh)
 from f14mod.project import EQUIPMENT_KINDS, EQUIPMENT_NEEDS, EQUIPMENT_PICTURE, equipment_missing
 
 from . import kit_prints, limits, paging, queries
-from .main import ApiError, app, db, game, lang, number_inks, number_missing, own_ink, own_missing, project
+from .main import ApiError, app, db, game, lang, number_files, own_ink, own_missing, project
 
 NAME_MAX = 60
 TEXT_MAX = 200
@@ -29,10 +28,6 @@ BEARD = 'beard'
 BEARD_COLOR = 1  # the beard color (facialhaircolorcode) its picture is drawn in: a dark one
 _thumbs: dict[tuple, bytes] = {}  # (kind, code, version) -> PNG (drawn pictures take ~0.5 s)
 _thumbs_lock = threading.Lock()
-
-
-def _iso(t):
-    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ') if t else None
 
 
 def _kind(kind: str) -> str:
@@ -48,7 +43,8 @@ def _game_codes(kind: str) -> list[int]:
     if cache is None or cache[0] is not game.files():
         cache = game._equipment_codes = (game.files(), {})  # noqa: SLF001
     if kind not in cache[1]:
-        cache[1][kind] = equipment.game_codes(game.files(), kind)
+        with db() as con:
+            cache[1][kind] = queries.game_items(con, kind)
     return cache[1][kind]
 
 
@@ -58,31 +54,10 @@ _names_cache: dict[tuple, dict[int, str]] = {}
 def _game_names(kind: str) -> dict[int, str]:
     """{code: the game's own name} in the shown language (else English): the boots' and gloves' names of the game's
     edit player screen, the balls' of the match settings."""
-    if kind == fontitems.NAME:  # the fonts' own names (the originals cache has them: read once per game)
-        key = (id(game.files()), kind)
-        if key not in _names_cache:
-            with db() as con:
-                _names_cache[key] = {f['id']: f['name'] for f in queries.kit_fonts(con)['name'] if f['name']}
-        return _names_cache[key]
-    if kind not in equipment.NAME_STRING:  # the generic eyes and hair have no name in the game
-        return {}
-    files, code_lang = game.files(), lang()
-    key = (id(files), kind, code_lang)
+    key = (id(game.files()), kind, lang())
     if key not in _names_cache:
-        prefixes = [equipment.NAME_STRING[kind].split('{')[0]]
-        if kind == 'glove':
-            prefixes += [p.split('{')[0] for p in equipment.GLOVE_NAME_SPELLINGS]
-        out: dict[int, str] = {}
-        for language in dict.fromkeys(('eng_us', code_lang)):  # the shown language wins
-            for name in (language, f'{language}_upd'):
-                raw = files.read(f'data/loc/{name}.db')
-                if raw is None:
-                    continue
-                for sid, text in t3db.read_strings(raw, lambda s: s.startswith(tuple(prefixes))).items():
-                    number = sid.rsplit('_', 1)[-1]
-                    if number.isdigit() and text:
-                        out[int(number)] = text
-        _names_cache[key] = out
+        with db() as con:
+            _names_cache[key] = queries.equipment_names(con, lang(), kind)
     return _names_cache[key]
 
 
@@ -105,73 +80,94 @@ def _wearers(con, kind: str, codes: Optional[list[int]] = None) -> dict[int, lis
     return out
 
 
-def _detail(kind: str, code: int, wearers: Optional[list[dict]] = None,
-            fit: Optional[patchlimits.Fit] = None, names: Optional[dict[int, dict[str, str]]] = None,
-            uses: Optional[dict] = None) -> dict:
-    """names: {code: {file name: digest}} of the kind's items, when the caller has them (a list); uses: {what is
-    worn: how many} (a number font: the kits of each color)."""
-    p = project()
-    created = p.is_created(kind, code)
-    if not created and code not in _game_codes(kind):
-        raise ApiError(404, 'not_found')
-    saved = p.fields(kind, code)
-    files = p.equipment_names(kind).get(code, {}) if names is None else names.get(code, {})
-    own_picture = p.picture(kind, code, EQUIPMENT_PICTURE)
-    if wearers is None:
-        with db() as con:
-            wearers = _wearers(con, kind, [code]).get(code, [])
-    created_at, updated_at = p.dates(kind, code)
+def details(con, kind: str, codes: list[int]) -> list[dict]:
+    """These items of a kind whole (their screen's, their list line's and the card of the player or team that wears
+    one), in the same few queries whatever their number; who wears them and how they fit the patch come from _worn."""
+    wearers, fit, uses = _worn(con, kind)
+    kept = queries.kept(con, kind, codes, EQUIPMENT_PICTURE)
+    paths = project().equipment_paths(kind) if kind == fontitems.NUMBER else {}
     needs = EQUIPMENT_NEEDS[kind]
-    return {
-        'kind': kind, 'code': code, 'is_new': created,
-        'name': saved.get('name') or '', 'game_name': None if created else _game_names(kind).get(code),
-        'credits': saved.get('credits') or '', 'credits_url': saved.get('credits_url'),
-        'hidden': created and code in p.hidden(kind),
-        'edited': not created and bool(saved or files or own_picture),
-        # a beard: hundreds of files (one skin per combination), only counted (`skins`)
-        'files': [] if kind == BEARD else sorted(files), 'needs': list(needs),
-        'complete': (not created) or not equipment_missing(kind, files),
-        'skins': len(files) if kind == BEARD else None,
-        # a hair without its hair seen from afar (sent, or the game's of its code): the player is bald from afar
-        'lod_missing': kind == 'hair' and 'lod' not in files and (created or not game.files().exists(
-            equipment.lod_path(code))),
-        # the user's picture (its version), else a picture drawn from the files
-        'picture': own_picture[1] if own_picture else None,
-        'version': updated_at or 0,
-        # a glove the game's edit player screen does not list (a new code: its name does not show there)
-        'listed': kind != 'glove' or code in _game_codes('glove'),
-        'wearers': wearers, 'wearer_count': len(wearers),
-        # a limited kind (f14mod.patchlimits): 'in' = goes in the patch (under `patch_code`), 'over' = left out by
-        # the patch's limit (the build asks what to do; `substitute` = the game's closest item its wearers would get, a
-        # `nearest` limit: the hair); None = not limited, hidden or without its files
-        'patch': _patch_state(fit, code) if created else None,
-        'patch_code': fit.codes.get(code) if fit and created else None,
-        'substitute': fit.substitute_of(code) if fit and fit.nearest and created and code in fit.over else None,
-        # a number font: its color codes, the color the digits of each file show, whose the file is and how many kits
-        'colors': _colors(code, files, uses or {}) if kind == fontitems.NUMBER else None,
-        'created_at': _iso(created_at), 'updated_at': _iso(updated_at),
-        # the edit screen's form, as the other screens (texts: the name, the credits and their page)
-        'id': code, 'fields': [], 'values': {'name': '', 'credits': '', 'credits_url': ''},
-        'saved': {k: saved[k] for k in ('name', 'credits', 'credits_url') if saved.get(k)},
-    }
+    out = []
+    for code in codes:
+        own = kept[code]
+        created, saved, files, worn_by = own['is_new'], own['fields'], own['files'], wearers.get(code, [])
+        out.append({
+            'kind': kind, 'code': code, 'is_new': created,
+            'name': saved.get('name') or '', 'game_name': None if created else _game_names(kind).get(code),
+            'credits': saved.get('credits') or '', 'credits_url': saved.get('credits_url'),
+            'hidden': own['hidden'],
+            'edited': not created and bool(saved or files or own['picture'] is not None),
+            # a beard: hundreds of files (one skin per combination), only counted (`skins`)
+            'files': [] if kind == BEARD else sorted(files), 'needs': list(needs),
+            'complete': (not created) or not equipment_missing(kind, files),
+            'skins': len(files) if kind == BEARD else None,
+            # a hair without its hair seen from afar (sent, or the game's of its code): the player is bald from afar
+            'lod_missing': kind == 'hair' and 'lod' not in files and (created or not game.files().exists(
+                equipment.lod_path(code))),
+            # the user's picture (its version), else a picture drawn from the files
+            'picture': own['picture'],
+            'version': own['changed'] or 0,
+            # a glove the game's edit player screen does not list (a new code: its name does not show there)
+            'listed': kind != 'glove' or code in _game_codes('glove'),
+            'wearers': worn_by, 'wearer_count': len(worn_by),
+            # a limited kind (f14mod.patchlimits): 'in' = goes in the patch (under `patch_code`), 'over' = left out by
+            # the patch's limit (the build asks what to do; `substitute` = the game's closest item its wearers would
+            # get, a `nearest` limit: the hair); None = not limited, hidden or without its files
+            'patch': _patch_state(fit, code) if created else None,
+            'patch_code': fit.codes.get(code) if fit and created else None,
+            'substitute': fit.substitute_of(code) if fit and fit.nearest and created and code in fit.over else None,
+            # a number font: its color codes, the color the digits of each file show, whose the file is and how many
+            # kits
+            'colors': _colors(code, files, uses or {}, paths) if kind == fontitems.NUMBER else None,
+            'created_at': own['created_at'], 'updated_at': own['updated_at'],
+            # the edit screen's form, as the other screens (texts: the name, the credits and their page)
+            'id': code, 'fields': [], 'values': {'name': '', 'credits': '', 'credits_url': ''},
+            'saved': {k: saved[k] for k in ('name', 'credits', 'credits_url') if saved.get(k)},
+        })
+    return out
+
+
+def worn(con, kind: str, owner: dict) -> list[dict]:
+    """The items a player (boot, glove) or a team (ball) wears, as the card on their screen shows them (`owner` = their
+    detail): the one saved, and the game's (what "use the default" goes back to). None worn = not there."""
+    field = equipment.FIELDS[kind][1]
+    codes = list(dict.fromkeys(c for c in (owner['saved'].get(field), owner['values'].get(field)) if c))
+    out = []
+    for code, own in queries.kept(con, kind, codes, EQUIPMENT_PICTURE).items() if codes else ():
+        if not own['is_new'] and code not in _game_codes(kind):
+            continue
+        saved = own['fields']
+        out.append({'code': code, 'is_new': own['is_new'], 'name': saved.get('name') or '',
+                    'game_name': None if own['is_new'] else _game_names(kind).get(code),
+                    'credits': saved.get('credits') or '', 'hidden': own['hidden'], 'picture': own['picture'],
+                    'version': own['changed'] or 0, 'listed': kind != 'glove' or code in _game_codes('glove')})
+    return out
+
+
+def _detail(kind: str, code: int) -> dict:
+    if not _exists(kind, code):
+        raise ApiError(404, 'not_found')
+    with db() as con:
+        return details(con, kind, [code])[0]
 
 
 def _game_fonts() -> dict[int, list[int]]:
-    """{font: [color codes]} of the game's number fonts (listed once per game)."""
+    """{font: [color codes]} of the game's number fonts (read once per game)."""
     cache = getattr(game, '_number_fonts', None)
     if cache is None or cache[0] is not game.files():
-        cache = game._number_fonts = (game.files(), fontitems.game_fonts(game.files(), fontitems.NUMBER))  # noqa: SLF001
+        with db() as con:
+            cache = game._number_fonts = (game.files(), queries.kit_fonts(con)['number'])  # noqa: SLF001
     return cache[1]
 
 
-def _colors(font: int, own: dict[str, str], uses: dict) -> list[dict]:
-    game_colors, lost = number_inks().get(font, {}), number_missing().get(font, {})
+def _colors(font: int, own: dict[str, str], uses: dict, paths: dict[tuple[int, str], str]) -> list[dict]:
+    game_colors, lost = (found.get(font, {}) for found in number_files())
     listed = _game_fonts().get(font, [])
     out = []
     for color in sorted({*listed, *(int(n) for n in own)}):
         mine = own.get(str(color))
-        out.append({'color': color, 'rgb': own_ink(font, str(color), mine) if mine else game_colors.get(color),
-                    'missing': own_missing(font, str(color), mine) if mine else lost.get(color, []),
+        out.append({'color': color, 'rgb': own_ink(font, str(color), mine, paths) if mine else game_colors.get(color),
+                    'missing': own_missing(font, str(color), mine, paths) if mine else lost.get(color, []),
                     'own': mine is not None, 'in_game': color in listed, 'kits': uses.get((font, color), 0)})
     return out
 
@@ -211,7 +207,6 @@ def _worn(con, kind: str) -> tuple[dict[int, list[dict]], Optional[patchlimits.F
 
 
 FONTS = 'fonts'  # the Fonts screen: the number and the name fonts in one list
-NAMES_FROM = 10000  # a name font's key in that list (both kinds have their own codes, 0 to 9999)
 
 
 @app.get('/api/picker/equipment/{kind}')
@@ -220,7 +215,7 @@ def pick_equipment(kind: str, q: str = '', visible: bool = False, origin: Option
                    dir: Optional[str] = None, page: int = 1, size: int = paging.DEFAULT_PAGE_SIZE):
     """The items of a kind, a page at a time (its screen and the picker dialogs): the user's, then the game's edited
     ones, then the untouched, by name, credits or code. `kind` = fonts: both kinds of font (`type` = one of them; the
-    lines' keys in `own_ids`: a name font's code + NAMES_FROM). `visible` = without the user's hidden items (what a
+    lines' keys in `own_ids`: a name font's code + queries.NAMES_FROM). `visible` = without the user's hidden items (what a
     player or team can wear); `origin` = project, original or edited; `status` = in (the patch) or hidden. Each line is
     the item's whole (who wears it, how it fits the patch); also the kind's `limit` and `free` codes (one kind)."""
     every = list(fontitems.KINDS) if kind == FONTS else [kind]
@@ -230,78 +225,24 @@ def pick_equipment(kind: str, q: str = '', visible: bool = False, origin: Option
     p = project()
     with db() as con:  # who wears each item and how each kind fits the patch (the lines, the sort, the screen's count)
         worn = {k: _worn(con, k) for k in every}
-    fits = {k: (fit, counted) for k, (_, fit, counted) in worn.items()}
-    wanted = paging.words(q)
-    rows = []
-    for k in kinds:
-        created = p.created(k)
-        hidden = set(p.hidden(k))
-        names = p.equipment_names(k)
-        game_names = _game_names(k)
-        dates = p.all_dates(k)
-        for code in created + _game_codes(k):
-            new = code in created
-            is_hidden = new and code in hidden
-            if (visible or status == 'in') and is_hidden or status == 'hidden' and not is_hidden:
-                continue
-            saved = p.fields(k, code)
-            game_name = None if new else game_names.get(code)
-            if not paging.found(wanted, saved.get('name'), game_name, saved.get('credits') or ('' if new else 'EA'),
-                                code):
-                continue
-            edited = not new and bool(saved or names.get(code) or p.picture(k, code, EQUIPMENT_PICTURE))
-            if origin == 'project' and not new or origin == 'original' and new or origin == 'edited' and not edited:
-                continue
-            created_at, updated_at = dates.get(code, (None, None))
-            rows.append({'kind': k, 'code': code, 'is_new': new, 'edited': edited,
-                         # what the screen shows: its name, else the game's, else "Original <code>"
-                         'name': (saved.get('name') or '').strip() or (None if new else game_name or f'Original {code}'),
-                         'credits': saved.get('credits') or (None if new else 'EA'),
-                         'created_at': _iso(created_at), 'updated_at': _iso(updated_at)})
-    def whole(page_rows: list[dict]) -> list[dict]:
-        out = []
+    uses = {k: {code: len(by) for code, by in found[0].items()} for k, found in worn.items()}
+    with db() as con:
+        out = queries.equipment(con, lang(), kinds, q, visible, origin, status, uses, sort, dir, page, size)
+        order = {(r['kind'], r['code']): i for i, r in enumerate(out['items'])}
+        items = []
         for k in kinds:
-            mine = [r['code'] for r in page_rows if r['kind'] == k]
-            if not mine:
-                continue
-            wearers, fit, counted = worn[k]
-            names = p.equipment_names(k)
-            out += [_detail(k, c, wearers.get(c, []), fit, names, counted) for c in mine]
-        order = {(r['kind'], r['code']): i for i, r in enumerate(page_rows)}
-        return sorted(out, key=lambda e: order[(e['kind'], e['code'])])
-    sorts = {'name': lambda r: r['name'], 'type': lambda r: r['kind'] == fontitems.NAME, 'credits': lambda r: r['credits'],
-             'wearers': lambda r: len(worn[r['kind']][0].get(r['code'], ())), 'id': lambda r: r['code'],
-             'created_at': lambda r: r['created_at'], 'updated_at': lambda r: r['updated_at']}
-    out = paging.sorted_page(rows, sorts, sort, dir, page, size, expand=whole,
-                             key_of=lambda r: r['code'] + (NAMES_FROM if r['kind'] == fontitems.NAME else 0))
-    out['limits'] = {k: f.as_dict(c) if f else None for k, (f, c) in fits.items()}
+            codes = [code for of, code in order if of == k]
+            items += details(con, k, codes) if codes else []
+    out['items'] = sorted(items, key=lambda e: order[e['kind'], e['code']])
+    out['limits'] = {k: f.as_dict(c) if f else None for k, (_, f, c) in worn.items()}
     if kind != FONTS:
         out.update(limit=out['limits'][kind], free=len(equipment.free_codes(game.files(), kind, p.created(kind))))
     return out
 
 
-@app.get('/api/equipment/{kind}')
-def list_equipment(kind: str):
-    """The user's items, then the game's (original or edited). A limited kind (f14mod.patchlimits) also says how its
-    items fit in the patch (`limit`)."""
-    _kind(kind)
-    p = project()
-    ids = p.created(kind) + _game_codes(kind)
-    with db() as con:
-        wearers = _wearers(con, kind)
-        fit, counted = _fit(con, kind, wearers)
-    names = p.equipment_names(kind)
-    items = [_detail(kind, c, wearers.get(c, []), fit, names, counted) for c in ids]
-    free = equipment.free_codes(game.files(), kind, p.created(kind))
-    return {'items': items, 'free': len(free), 'limit': fit.as_dict(counted) if fit else None}
-
-
 @app.get('/api/equipment/{kind}/{code}')
 def equipment_detail(kind: str, code: int):
-    _kind(kind)
-    with db() as con:
-        fit, counted = _fit(con, kind)
-    return _detail(kind, code, fit=fit, uses=counted)
+    return _detail(_kind(kind), code)
 
 
 class EquipmentBody(BaseModel):
@@ -500,7 +441,7 @@ def _drawn(kind: str, code: int) -> bytes:
     """The item's picture drawn from its files (the project's, else the game's)."""
     if kind in fontitems.KINDS:
         if kind == fontitems.NUMBER:
-            colors = [c['color'] for c in _colors(code, project().equipment_names(kind).get(code, {}), {})]
+            colors = [c['color'] for c in _colors(code, project().equipment_names(kind).get(code, {}), {}, project().equipment_paths(kind))]
             name = str(colors[0]) if colors else '0'
         else:
             name = fontitems.NAME_FILE

@@ -1,6 +1,11 @@
-"""The lists built in Python (f14api.paging), for their screens and the picker dialogs: one page at a time, searched,
-filtered and ordered by the backend."""
+"""The lists of the screens and the picker dialogs that show the game's own items with the user's: one page at a time,
+searched, filtered and ordered by the backend."""
+import fakegame
 import pytest
+
+from f14api import main
+from f14mod import adboards, equipment
+from f14mod.project import EQUIPMENT_KINDS
 
 PAGE_KEYS = {'items', 'total', 'page', 'size', 'pages'}
 
@@ -81,6 +86,62 @@ def test_equipment_list_filters_and_fonts_together(client):
     by_code = client.get('/api/picker/equipment/boot', params={'origin': 'original', 'sort': 'id', 'dir': 'asc'}).json()
     codes = [e['code'] for e in by_code['items']]
     assert codes == sorted(codes)
+
+
+def test_boots_are_one_list_of_the_database(client):
+    """The game's boots (the originals cache) and the user's, filtered and sorted by one query."""
+    url = '/api/picker/equipment/boot'
+
+    def codes(**params):
+        return [e['code'] for e in client.get(url, params={'size': 100, **params}).json()['items']]
+    for code in codes(origin='project'):  # another test's
+        client.delete(f'/api/equipment/boot/{code}')
+    game = codes(origin='original')
+    assert game == equipment.game_codes(main.game.files(), 'boot') and len(game) >= 1
+    kept = client.get('/api/status').json()['project']
+    ten, two = (client.post('/api/equipment/boot', json={'name': n, 'credits': c}).json()['code']
+                for n, c in (('Zed 10', 'Maker'), ('zéd 2', '')))
+    assert codes(sort='name', origin='project') == [two, ten]  # numbers as people read them
+    assert codes(sort='name', dir='desc', origin='project') == [ten, two]
+    assert codes(sort='credits', dir='desc', origin='project') == [ten, two]  # nothing written: last
+    assert codes(q='zed') == [ten, two] and codes(q='maker 10') == [ten] and codes(q='zed %') == []
+    assert codes(q='ea', origin='original') == game
+    changed = game[-1]
+    client.put(f'/api/equipment/boot/{changed}', json={'name': 'Zed Original'})
+    assert codes(origin='edited') == [changed] and codes(q='zed original') == [changed]
+    assert codes()[:3] == [ten, two, changed]  # the user's, the edited ones, then the untouched
+    page = client.get(url, params={'size': 25}).json()
+    assert set(page['own_ids']) == {ten, two, changed} and page['total'] == len(game) + 2 and page['sort'] == ''
+    client.put(f'/api/players/{fakegame.KEEPER}', json={'fields': {'shoetypecode': two}})
+    assert codes(sort='wearers', origin='project') == [two, ten]
+    client.delete(f'/api/players/{fakegame.KEEPER}/edits')
+    client.put(f'/api/equipment/boot/{two}/hidden', json={'hidden': True})
+    assert codes(status='hidden') == [two] and two not in codes(status='in') and two not in codes(visible=True)
+    for code in (ten, two):
+        client.delete(f'/api/equipment/boot/{code}')
+    client.put(f'/api/equipment/boot/{changed}', json={})  # the game's again
+    assert codes() == game and client.get('/api/status').json()['project'] == kept
+
+
+def test_the_originals_cache_lists_what_the_game_has(client):
+    files = main.game.files()
+    for kind in EQUIPMENT_KINDS:
+        page = client.get(f'/api/picker/equipment/{kind}', params={'origin': 'original', 'size': 100}).json()
+        codes = equipment.game_codes(files, kind)
+        assert [e['code'] for e in page['items']] == codes[:100] and page['total'] == len(codes), kind
+        assert all(e['kind'] == kind and not e['is_new'] for e in page['items'])
+    boards = client.get('/api/picker/adboards', params={'origin': 'original', 'size': 100}).json()
+    assert [b['id'] for b in boards['items']] == adboards.game_boards(files)
+
+
+def test_tournaments_sort_by_date(client):
+    """The game's have no dates: they come after the user's, in the game's order."""
+    asked = {'size': 100}
+    plain = [t['id'] for t in client.get('/api/picker/tournaments', params=asked).json()['items'] if not t['is_new']]
+    for sort in ('created_at', 'updated_at', 'first', 'teams'):
+        r = client.get('/api/picker/tournaments', params={**asked, 'sort': sort})
+        assert r.status_code == 200, r.text
+        assert [t['id'] for t in r.json()['items'] if not t['is_new']] == plain
 
 
 def test_formations_list_filters_and_sorts(client):

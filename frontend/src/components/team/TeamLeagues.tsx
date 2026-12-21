@@ -1,8 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
 import { Plus, UserMinus } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { usePickerList } from '@/lib/pickerList'
+import { pickedRow, usePickerList } from '@/lib/pickerList'
 import { api } from '@/api/client'
 import type { LeagueRow } from '@/api/types'
 import { FillScroll, OriginalBadge, Section } from '@/components/common/detail'
@@ -16,7 +15,6 @@ import { EntityIssues } from '@/components/common/form'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useI18n } from '@/i18n'
 import type { useFrom } from '@/lib/back'
-import { useStatus, useToken } from '@/state/queries'
 
 /** Dialog: every league the team is not in yet, with a search; the team stays in its other leagues. */
 function AddLeagueDialog({ open, onOpenChange, chosen, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; chosen: number[]; onPick: (id: number) => void }) {
@@ -56,11 +54,14 @@ function AddLeagueDialog({ open, onOpenChange, chosen, onPick }: { open: boolean
 /** The leagues the team plays in, edited from the team's screen: a shortcut to the team list of each league (the league
  * screen keeps showing and editing the same lists). The change counts when the page is saved. */
 export function TeamLeagues({
+  saved,
   ids,
   hidden,
   setLeagues,
   linkState,
 }: {
+  /** the team's saved leagues, whole */
+  saved: LeagueRow[]
   ids: number[]
   /** the leagues where the team is out of the patch */
   hidden: number[]
@@ -68,16 +69,8 @@ export function TeamLeagues({
   linkState: ReturnType<typeof useFrom>['state']
 }) {
   const { t } = useI18n()
-  const token = useToken()
-  const lang = useStatus().data?.names_language ?? 'eng_us'
   const [adding, setAdding] = useState(false)
-  const rows = useQuery({
-    queryKey: ['leagues', token, lang, 'ids', ids.join(',')],
-    queryFn: () => api.leagues({ ids: ids.join(','), size: 100, sort: 'name' }),
-    enabled: !!token && ids.length > 0,
-    placeholderData: (previous) => previous,
-  })
-  const byId = new Map<number, LeagueRow>((rows.data?.items ?? []).map((l) => [l.id, l]))
+  const byId = new Map(saved.map((l) => [l.id, l]))
   return (
     <Section
       title={t('col.leagues')}
@@ -104,7 +97,7 @@ export function TeamLeagues({
               <TableHead className="w-16" />
             </TableRow>
           </TableHeader>
-          <TableBody className={rows.isFetching ? 'opacity-70' : undefined}>
+          <TableBody>
             {ids.length === 0 && (
               <TableRow>
                 <TableCell colSpan={10} className="py-8 text-center text-muted-foreground">
@@ -113,7 +106,7 @@ export function TeamLeagues({
               </TableRow>
             )}
             {ids.map((lid) => {
-              const l = byId.get(lid)
+              const l = byId.get(lid) ?? pickedRow<LeagueRow>('leagues', lid)
               return (
                 <TableRow key={lid}>
                   <TableCell>
@@ -146,7 +139,7 @@ export function TeamLeagues({
                   <TableCell className="text-center tabular-nums">{l?.level ?? '—'}</TableCell>
                   <TableCell className="text-center tabular-nums">{l?.team_count ?? '—'}</TableCell>
                   <TableCell>
-                    <LeagueAdboard id={l?.adboard_id ?? null} state={linkState} />
+                    <LeagueAdboard board={l?.adboard ?? null} state={linkState} />
                   </TableCell>
                   <TableCell className="text-center tabular-nums">{lid}</TableCell>
                   <TableCell className="text-center">

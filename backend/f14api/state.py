@@ -125,7 +125,46 @@ class Jobs:
         return dict(self.current) if self.current else None
 
 
+_opened: dict[str, tuple[tuple, Project]] = {}  # path: (the file it was opened on, the project)
+
+
+def _file_mark(path: str) -> tuple | None:
+    """What tells a database file from another one put in its place: its identity and SQLite's schema cookie (the header
+    bytes 40-43, changed by every CREATE/ALTER/DROP). None without the file."""
+    try:
+        with open(path, 'rb') as f:
+            header = f.read(44)
+            st = os.fstat(f.fileno())
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, header[40:44]) if len(header) == 44 else None
+
+
+game = GameState()
+_opening = threading.Lock()
+
+
+def _with_game(found: Project) -> Project:
+    """The project over the game that is open (its players' overalls come from the game's rows)."""
+    path = game.catalog_path
+    if game.state == 'ready' and path and found.catalog_path != path:
+        with _opening:
+            if found.catalog_path != path:
+                found.use_game(path)
+    return found
+
+
 def project() -> Project:
+    """The user's project. Opening one checks and converts its tables, so that is done once per file, not on every use
+    (it keeps no connection open nor any data)."""
     folder = settings.load().project_folder()
     os.makedirs(folder, exist_ok=True)
-    return Project(os.path.join(folder, 'project.sqlite'))
+    path = os.path.join(folder, 'project.sqlite')
+    mark, kept = _file_mark(path), _opened.get(path)
+    if mark is not None and kept is not None and kept[0] == mark:
+        return _with_game(kept[1])
+    found = Project(path)
+    mark = _file_mark(path)
+    if mark is not None:
+        _opened[path] = (mark, found)
+    return _with_game(found)

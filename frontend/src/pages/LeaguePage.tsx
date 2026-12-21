@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Medal, Plus, RotateCcw, Trash2, UserMinus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { usePickerList } from '@/lib/pickerList'
+import { pickedRow, usePickerList } from '@/lib/pickerList'
 import { AdboardChoice, type PendingAdboard } from '@/components/adboard/AdboardChoice'
 import { EntityIssues } from '@/components/common/form'
 import {
@@ -21,9 +21,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { api } from '@/api/client'
+import type { CountryRow, TeamRow } from '@/api/types'
 import { EntryDates } from '@/components/common/dates'
 import { FillScroll, OriginalBadge, OverallBadge, RawTable, Section } from '@/components/common/detail'
-import { ALL, EditActions, FieldsEditor, LEAGUE_COUNTRIES, NamesGrid, RefPickerDialog, useEntityForm } from '@/components/common/edit'
+import { ALL, EditActions, FieldsEditor, LEAGUE_COUNTRIES, NamesGrid, RefPickerDialog, refName, useEntityForm } from '@/components/common/edit'
 import { GameHiddenBadge, HiddenByProjectBadge, HideButton, OutOfPatchBadge, usePendingHide } from '@/components/common/HideButton'
 import { PickerDialog } from '@/components/common/PickerDialog'
 import { BackButton, useBack, useFrom, useTabParam } from '@/lib/back'
@@ -31,8 +32,7 @@ import { cn } from '@/lib/utils'
 import { CountryFlag, Crest, LeagueImage, readPicture, ZoomDialog } from '@/components/common/pictures'
 import { LoadingBlock } from '@/components/layout/LoadingBlock'
 import { useI18n } from '@/i18n'
-import { useOptions, useStatus, useToken } from '@/state/queries'
-import { useTournaments } from '@/components/tournament/rules'
+import { useStatus, useToken } from '@/state/queries'
 import { useConfederationName } from './CountriesPage'
 import { ExportButton } from '@/components/common/ShareExport'
 import { LeaguePictures, type LeagueSlot, type PendingPicture, type PendingPictures } from '@/components/league/LeaguePictures'
@@ -95,11 +95,8 @@ export function LeaguePage() {
   const tabs = useTabParam(TABS[0])
   const back = useBack({ to: '/leagues', label: { key: 'nav.leagues' } })
   const from = useFrom(data?.name ?? { key: 'nav.leagues' })
-  // the user's league tournament with this league's teams, when there is one
-  const tournament = useTournaments().data?.items.find((r) => r.is_new && r.format === 'league' && r.leagues.length === 1 && r.leagues[0] === id)
   const [picking, setPicking] = useState(false)
   const [pickingCountry, setPickingCountry] = useState(false)
-  const nations = useOptions().data?.nations ?? []
   const [deleting, setDeleting] = useState(false)
   // the pictures chosen (or removed) but not saved yet: Save sends them with the rest of the form
   const [pendingPictures, setPendingPictures] = useState<PendingPictures>({})
@@ -165,13 +162,7 @@ export function LeaguePage() {
   const teamIds = pendingTeams?.ids ?? data?.team_ids ?? []
   const hiddenTeamIds = pendingTeams?.hidden ?? data?.hidden_team_ids ?? []
   const shownIds = teamIds.slice(0, SHOWN_TEAMS)
-  const teamRows = useQuery({
-    queryKey: ['teams', token, lang, 'ids', shownIds.join(',')],
-    queryFn: () => api.teams({ ids: shownIds.join(','), size: SHOWN_TEAMS, sort: 'name' }),
-    enabled: !!token && shownIds.length > 0,
-    placeholderData: (previous) => previous,
-  })
-  const rowsById = new Map((teamRows.data?.items ?? []).map((r) => [r.id, r]))
+  const rowsById = new Map([...(data?.teams ?? []), ...(data?.game_teams ?? [])].map((r) => [r.id, r]))
   const setTeams = (ids: number[], hidden: number[] = hiddenTeamIds) => {
     const kept = hidden.filter((x) => ids.includes(x))
     setPendingTeams(data && sameList(ids, data.team_ids) && sameSet(kept, data.hidden_team_ids) ? null : { ids, hidden: kept })
@@ -193,13 +184,7 @@ export function LeaguePage() {
   /** The league shown or left out of the patch in this country only (it stays in the country in the app). */
   const setShownIn = (cid: number, shown: boolean) =>
     entity.setField(LEAGUE_COUNTRIES.hidden, shown ? hiddenCountryIds.filter((x) => x !== cid) : [...hiddenCountryIds, cid])
-  const countryRows = useQuery({
-    queryKey: ['countries', token, lang, 'ids', countryIds.join(',')],
-    queryFn: () => api.countries({ ids: countryIds.join(','), size: 100 }),
-    enabled: !!token && countryIds.length > 0,
-    placeholderData: (previous) => previous,
-  })
-  const countriesById = new Map((countryRows.data?.items ?? []).map((r) => [r.id, r]))
+  const countriesById = new Map((data?.countries ?? []).map((r) => [r.id, r]))
   /** A picture chosen for one slot: shown as it goes to the game (the backend's preview), saved with Save. */
   const pickPicture = async (slot: LeagueSlot, file: File) => {
     const picture = await readPicture(file)
@@ -234,7 +219,7 @@ export function LeaguePage() {
       />
     )
   const gameTeams = !data.is_new && !sameSet(teamIds, data.game_team_ids)
-  const adboardCount = pendingAdboard !== 'none' && (pendingAdboard ?? data.adboard_id) !== null ? 1 : 0
+  const adboardCount = pendingAdboard !== 'none' && (pendingAdboard ?? data.adboard) !== null ? 1 : 0
   const fillAdboard = tabs.value === 'adboard'
   return (
     <div className={fillAdboard ? 'flex h-full min-h-[32rem] flex-col gap-4' : 'space-y-4'}>
@@ -262,9 +247,9 @@ export function LeaguePage() {
             <EditActions edited={data.edited && !data.is_new} entity={entity} />
             <ExportButton kind="league" id={id} dirty={entity.dirty} />
             {!data.game_hidden && (
-              <Button variant="outline" size="sm" title={t(tournament ? 'tournament.ofLeagueHint' : 'tournament.createOfLeagueHint')} asChild>
-                <Link to={tournament ? `/tournaments/${tournament.id}` : `/tournaments?league=${id}`} state={from.state}>
-                  <Medal /> {t(tournament ? 'tournament.ofLeague' : 'tournament.createOfLeague')}
+              <Button variant="outline" size="sm" title={t(data.tournament_id !== null ? 'tournament.ofLeagueHint' : 'tournament.createOfLeagueHint')} asChild>
+                <Link to={data.tournament_id !== null ? `/tournaments/${data.tournament_id}` : `/tournaments?league=${id}`} state={from.state}>
+                  <Medal /> {t(data.tournament_id !== null ? 'tournament.ofLeague' : 'tournament.createOfLeague')}
                 </Link>
               </Button>
             )}
@@ -317,7 +302,7 @@ export function LeaguePage() {
                   <span>
                     {ownId !== null ? (
                       <Link to={`/countries/${ownId}`} state={from.state} className="font-medium underline-offset-4 hover:underline focus-visible:underline">
-                        {countriesById.get(ownId)?.name ?? nations.find((n) => n.id === ownId)?.name ?? (data.country_id === ownId ? data.country : null) ?? `#${ownId}`}
+                        {countriesById.get(ownId)?.name ?? refName('nation', ownId, data.refs?.nation)}
                       </Link>
                     ) : '—'}
                   </span>
@@ -375,7 +360,7 @@ export function LeaguePage() {
                     <TableHead className="w-32" />
                   </TableRow>
                 </TableHeader>
-                <TableBody className={countryRows.isFetching ? 'opacity-70' : undefined}>
+                <TableBody>
                   {countryIds.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
@@ -384,8 +369,8 @@ export function LeaguePage() {
                     </TableRow>
                   )}
                   {countryIds.map((cid, i) => {
-                    const c = countriesById.get(cid)
-                    const name = c?.name ?? nations.find((n) => n.id === cid)?.name ?? `#${cid}`
+                    const c = countriesById.get(cid) ?? pickedRow<CountryRow>('countries', cid)
+                    const name = c?.name ?? `#${cid}`
                     const countryOut = !!c?.hidden || !!c?.game_hidden // out of the patch (or the game) everywhere
                     const hiddenHere = hiddenCountryIds.includes(cid)
                     return (
@@ -466,7 +451,7 @@ export function LeaguePage() {
                     <TableHead className="w-16" />
                   </TableRow>
                 </TableHeader>
-                <TableBody className={teamRows.isFetching ? 'opacity-70' : undefined}>
+                <TableBody>
                   {teamIds.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
@@ -475,7 +460,7 @@ export function LeaguePage() {
                     </TableRow>
                   )}
                   {shownIds.map((tid) => {
-                    const tm = rowsById.get(tid)
+                    const tm = rowsById.get(tid) ?? pickedRow<TeamRow>('teams', tid)
                     return (
                       <TableRow key={tid}>
                         <TableCell>
@@ -518,7 +503,7 @@ export function LeaguePage() {
           </Section>
         </TabsContent>
         <TabsContent value="adboard" className="flex min-h-0 flex-col">
-          <AdboardChoice kind="league" saved={data.adboard_id} pending={pendingAdboard} onPending={setPendingAdboard} state={from.state} />
+          <AdboardChoice kind="league" saved={data.adboard} pending={pendingAdboard} onPending={setPendingAdboard} state={from.state} />
         </TabsContent>
         <TabsContent value="raw">
           <Section title={t('tab.raw')}>

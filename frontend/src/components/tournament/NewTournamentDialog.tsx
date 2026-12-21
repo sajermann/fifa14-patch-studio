@@ -22,7 +22,7 @@ const usualSource = (options: TournamentOptions | undefined, format: TournamentF
  * `league` = opened from a league: a league tournament with its teams. */
 export function NewTournamentDialog({ open, onOpenChange, pending, league, onCreate }: { open: boolean; onOpenChange: (o: boolean) => void; pending: boolean; league?: number | null; onCreate: (t: { name: string; rules: TournamentRules }) => void }) {
   const { t } = useI18n()
-  const options = useTournamentOptions().data
+  const options = useTournamentOptions(open).data
   const [format, setFormat] = useState<TournamentFormat>('league')
   const [country, setCountry] = useState('')
   const [source, setSource] = useState(ALL_LEAGUES)

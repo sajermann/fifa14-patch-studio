@@ -19,7 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api, ApiError } from '@/api/client'
-import type { EquipmentKind, Job, ProjectIssue } from '@/api/types'
+import type { Job, ProjectIssue } from '@/api/types'
 import { hasMessage, useI18n, type MessageKey } from '@/i18n'
 import { BuildActionsDialog, buildBlockers } from '@/components/layout/BuildActions'
 import { BuildProgressDialog } from '@/components/layout/BuildProgress'
@@ -107,7 +107,7 @@ export function useBuildPatch() {
    * uses: backend f14api.limits), for a refusal the issues did not have yet. */
   const limitIssue = async (kind: string): Promise<ProjectIssue | null> => {
     try {
-      const limit = (await api.equipmentList(kind as EquipmentKind)).limit
+      const limit = (await api.pickEquipment({ kind, size: 25 })).limit
       if (!limit || !limit.over.length) return null
       const { kind: _, ...params } = limit
       return {

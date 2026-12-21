@@ -1528,6 +1528,8 @@ def apply(project: Project, bundle: Bundle, ids: dict[str, dict], chosen: set[st
                         _join_team(con, rosters[t['team']], t, new)
         check()
         report('save')
+        if done.get('player'):
+            project.store_overalls(con, done['player'])
         con.commit()
         project.absorb_formation_shapes()  # a formation a team brought becomes one of the project's
     except BaseException:

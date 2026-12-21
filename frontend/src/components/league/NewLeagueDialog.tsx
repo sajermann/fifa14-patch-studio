@@ -1,13 +1,12 @@
 import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import { CreateDialog } from '@/components/common/create'
-import { RefPickerDialog } from '@/components/common/edit'
+import { RefPickerDialog, refName } from '@/components/common/edit'
 import { LeagueImage } from '@/components/common/pictures'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
-import { useOptions } from '@/state/queries'
 
 export interface NewLeague {
   name: string
@@ -23,7 +22,6 @@ export function NewLeagueDialog({ open, onOpenChange, pending, onCreate }: { ope
   const [copyOf, setCopyOf] = useState<number | null>(null)
   const [copyTeams, setCopyTeams] = useState(false)
   const [picking, setPicking] = useState(false)
-  const leagues = useOptions().data?.leagues ?? []
   const choice = (value: 'scratch' | 'copy', label: string, hint: string) => (
     <button
       type="button"
@@ -59,7 +57,7 @@ export function NewLeagueDialog({ open, onOpenChange, pending, onCreate }: { ope
               <span className="flex min-w-0 items-center gap-2">
                 {copyOf !== null && <LeagueImage id={copyOf} size={64} className="size-5 object-contain" />}
                 <span className={cn('truncate', copyOf === null && 'text-muted-foreground')}>
-                  {copyOf !== null ? (leagues.find((l) => l.id === copyOf)?.name ?? `#${copyOf}`) : t('league.choose')}
+                  {copyOf !== null ? refName('league', copyOf) : t('league.choose')}
                 </span>
               </span>
               <ChevronDown className="opacity-50" />

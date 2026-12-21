@@ -144,7 +144,7 @@ export function TeamPage() {
   if (isLoading || !team) return <LoadingBlock />
   const squad = pendingSquad ?? savedSquad(team)
   const savedLeagues = team.leagues.map((l) => l.id)
-  const savedHidden = team.leagues.filter((l) => l.hidden).map((l) => l.id)
+  const savedHidden = team.leagues.filter((l) => l.hidden_here).map((l) => l.id)
   const leagueIds = pendingLeagues?.ids ?? savedLeagues
   const hiddenLeagues = pendingLeagues?.hidden ?? savedHidden
   const setLeagues = (ids: number[], hidden: number[]) => setPendingLeagues(sameIds(ids, savedLeagues) && sameSet(hidden, savedHidden) ? null : { ids, hidden })
@@ -307,7 +307,7 @@ export function TeamPage() {
           />
         </TabsContent>
         <TabsContent value="leagues">
-          <TeamLeagues ids={leagueIds} hidden={hiddenLeagues} setLeagues={setLeagues} linkState={from.state} />
+          <TeamLeagues saved={team.leagues} ids={leagueIds} hidden={hiddenLeagues} setLeagues={setLeagues} linkState={from.state} />
         </TabsContent>
         <TabsContent value="roster" className="min-h-0 overflow-auto">
           <TeamSquad
@@ -335,8 +335,8 @@ export function TeamPage() {
         {/* what else the team takes into its matches: its advertising board, its ball and its crowd's chants */}
         <TabsContent value="other">
           <div className="grid items-start gap-4 lg:grid-cols-2">
-            <AdboardChoice kind="team" saved={team.adboard_id} pending={pendingAdboard} onPending={setPendingAdboard} state={from.state} />
-            <EquipmentChoice kind="ball" owner={team.name} values={team.values} fields={entity.form.fields} setField={entity.setField} />
+            <AdboardChoice kind="team" saved={team.adboard} pending={pendingAdboard} onPending={setPendingAdboard} state={from.state} />
+            <EquipmentChoice kind="ball" worn={team.balls} owner={team.name} values={team.values} fields={entity.form.fields} setField={entity.setField} />
             <TeamChants
               team={team}
               pending={pendingChants}

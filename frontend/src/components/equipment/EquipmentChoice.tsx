@@ -2,7 +2,7 @@ import { AlertTriangle, Info, Repeat } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/api/client";
-import type { Equipment, EquipmentKind, FieldValue } from "@/api/types";
+import type { Equipment, EquipmentKind, FieldValue, WornEquipment } from "@/api/types";
 import { Section } from "@/components/common/detail";
 import {
   PickerDialog,
@@ -11,7 +11,6 @@ import {
 import {
   equipmentPath,
   EquipmentThumb,
-  useEquipmentList,
   useEquipmentName,
 } from "@/components/equipment/equipment";
 import { ListedNote } from "@/components/equipment/EquipmentEditPage";
@@ -19,7 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useI18n, type MessageKey } from "@/i18n";
 import { useFrom } from "@/lib/back";
-import { usePickerList } from "@/lib/pickerList";
+import { pickedRow, usePickerList } from "@/lib/pickerList";
 
 /** The kinds a player or team picks here (the generic eyes and hair are picked on the player's Look tab, the kit fonts
  * on the team's kits). */
@@ -44,6 +43,7 @@ const GOALKEEPER = 0; // preferredposition1 of a goalkeeper
  * game's items (the Street Studio's PlayerBoots / PlayerGloves card): saved with the player or the team (Save). */
 export function EquipmentChoice({
   kind,
+  worn,
   owner,
   values,
   fields,
@@ -51,6 +51,8 @@ export function EquipmentChoice({
   preferredPosition,
 }: {
   kind: WornKind;
+  /** What the player or team wears, saved and in the game (their detail brings it). */
+  worn: WornEquipment[];
   owner: string;
   values: Record<string, FieldValue>;
   fields: Record<string, FieldValue>;
@@ -62,8 +64,6 @@ export function EquipmentChoice({
   const tx = (key: string, vars?: Record<string, string | number>) =>
     t(`${TEXTS[kind]}.${key}` as MessageKey, vars);
   const nameOf = useEquipmentName();
-  const list = useEquipmentList(kind);
-  const items = list.data?.items ?? [];
   const from = useFrom(owner);
   const [picking, setPicking] = useState(false);
   // what a player or team can wear: without the user's hidden items
@@ -72,12 +72,16 @@ export function EquipmentChoice({
     fetcher: api.pickEquipment,
     params: { kind, visible: "true" },
     open: picking,
+    remember: `equipment-${kind}`,
   });
   const field = FIELD[kind];
   const picked = typeof fields[field] === "number";
   const code = (picked ? fields[field] : values[field]) as
     number | null | undefined;
-  const item = items.find((e) => e.code === code);
+  // the one it wears, else one just picked (saved with the page)
+  const item =
+    worn.find((e) => e.code === code) ??
+    pickedRow<Equipment>(`equipment-${kind}`, code);
   const name = item ? nameOf(item) : code ? `Original ${code}` : tx("none");
 
   const entry = (e: Equipment) => ({

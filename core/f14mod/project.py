@@ -122,6 +122,9 @@ Schema 24 (18/12/2026) adds `origin_groups`: for an entity that came in by an im
 (f14mod.share.UPDATE_GROUPS) as it came in, and a row with `grp` '' that says they were kept; the next import from the
 same source tells the parts the user changed since (f14mod.share.update_groups). Older files open as they are (the
 table starts empty: every part that differs counts as changed by the user).
+Schema 25 (21/12/2026) adds `player_overalls`: the overall the attributes of each edited or created player give
+(f14mod.overall), written with every save and import. It goes over the game's rows, so `meta` 'overalls_of' says which
+game it was worked out from; use_game fills it for older files and works it out again for another game.
 """
 import hashlib
 import json
@@ -129,10 +132,10 @@ import os
 import sqlite3
 import time
 
-from . import fifa14, formation as formations
+from . import fifa14, formation as formations, overall
 from .filestore import CHANTS, EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, GENERIC, PICTURES, STADIUMS, FileStore, StoredFile
 
-SCHEMA_VERSION = 24  # 22: tournaments (tournament_names); 23: team_chants; 24: origin_groups
+SCHEMA_VERSION = 25  # 22: tournaments (tournament_names); 23: team_chants; 24: origin_groups; 25: player_overalls
 FILES_SUFFIX = '_files'  # project.sqlite keeps its files in project_files/ (f14mod.filestore)
 DEFAULT_LANG = '*'
 KINDS = ('team', 'league', 'player', 'country', 'stadium', 'adboard', 'boot', 'glove', 'ball', 'formation', 'eyes',
@@ -177,6 +180,7 @@ CREATE TABLE IF NOT EXISTS team_rosters (team_id INTEGER, player_id INTEGER, ord
                                          slot INTEGER, PRIMARY KEY (team_id, player_id));
 CREATE TABLE IF NOT EXISTS team_kits (team_id INTEGER, kind INTEGER, config TEXT, PRIMARY KEY (team_id, kind));
 CREATE TABLE IF NOT EXISTS player_sources (player_id INTEGER PRIMARY KEY, template INTEGER);
+CREATE TABLE IF NOT EXISTS player_overalls (player_id INTEGER PRIMARY KEY, overall INTEGER);
 CREATE TABLE IF NOT EXISTS player_files (player_id INTEGER, name TEXT, file TEXT, size INTEGER, digest TEXT,
                                          PRIMARY KEY (player_id, name));
 CREATE TABLE IF NOT EXISTS dates (kind TEXT, id INTEGER, created_at INTEGER, updated_at INTEGER,
@@ -397,6 +401,7 @@ def equipment_missing(kind: str, files) -> list[str]:
 class Project:
     def __init__(self, path: str):
         self.path = path
+        self.catalog_path: str | None = None  # the game's originals cache (use_game)
         # the files live next to the database, in a folder of its own (two projects in one folder never share it)
         self.files = FileStore(os.path.splitext(os.path.abspath(path))[0] + FILES_SUFFIX)
         con = self.connect()
@@ -450,6 +455,32 @@ class Project:
         con = sqlite3.connect(self.path)
         con.row_factory = sqlite3.Row
         return con
+
+    # ---- overalls of the players (f14mod.overall) ----------------------------------------------------------------
+
+    def use_game(self, catalog_path: str) -> None:
+        """The game the project is over: every save works the players' overalls out from its rows. The ones worked out
+        from another game (or an older file's, none) are written again."""
+        name = os.path.splitext(os.path.basename(catalog_path))[0]
+        con = self.connect()
+        try:
+            row = con.execute("SELECT value FROM meta WHERE key = 'overalls_of'").fetchone()
+            if not row or row[0] != name:
+                con.execute('BEGIN IMMEDIATE')
+                overall.store(con, catalog_path)
+                con.execute("INSERT OR REPLACE INTO meta VALUES ('overalls_of', ?)", (name,))
+                con.commit()
+        finally:
+            con.close()
+        self.catalog_path = catalog_path
+
+    def store_overalls(self, con: sqlite3.Connection, ids) -> None:
+        """The overalls of players just written, in the same transaction; without a game open, the next use_game works
+        all of them out."""
+        if self.catalog_path:
+            overall.store(con, self.catalog_path, ids)
+        else:
+            con.execute("DELETE FROM meta WHERE key = 'overalls_of'")
 
     # ---- any entity -------------------------------------------------------------------------------------------
 
@@ -516,6 +547,8 @@ class Project:
                 con.execute('INSERT OR REPLACE INTO edited VALUES (?, ?, ?)', (kind, oid, int(time.time())))
             else:
                 con.execute('DELETE FROM edited WHERE kind = ? AND id = ?', (kind, oid))
+            if kind == 'player':
+                self.store_overalls(con, [oid])
             con.commit()
         finally:
             con.close()
@@ -863,6 +896,7 @@ class Project:
                     con.execute(f'DELETE FROM {table} WHERE team_id = ?', (oid,))
             if kind == 'player':  # out of every squad the user set too
                 con.execute('DELETE FROM player_sources WHERE player_id = ?', (oid,))
+                con.execute('DELETE FROM player_overalls WHERE player_id = ?', (oid,))
                 con.execute('DELETE FROM team_rosters WHERE player_id = ?', (oid,))
             if kind == 'stadium':  # its teams play in the game's stadium again
                 con.execute('DELETE FROM stadium_sources WHERE stadium_id = ?', (oid,))
@@ -952,7 +986,10 @@ class Project:
                                                 (STADIUM_SCENE_NAME,))}
         finally:
             con.close()
-        return {sid for sid in scratch if sid not in scenes or self.missing_stadium_fields(sid)}
+        from .fields import STADIUM_REQUIRED
+        saved = self.all_fields('stadium') if scratch else {}
+        return {sid for sid in scratch if sid not in scenes or any(
+            saved.get(sid, {}).get(f) is None for f in STADIUM_REQUIRED)}
 
     def incomplete_teams(self) -> set[int]:
         """Created teams made from scratch (blank, no template) still missing something every team of the game has:
@@ -964,35 +1001,49 @@ class Project:
                 "WHERE c.kind = 'team' AND s.template IS NULL AND s.copy = 0")]
         finally:
             con.close()
-        if not scratch:
-            return set()
-        out_of_patch = self.incomplete_players()  # once for all the teams, not once per team
-        return {tid for tid in scratch if self.missing_team_parts(tid, out_of_patch)}
+        return {tid for tid, missing in self._missing_parts(scratch).items() if missing}
 
-    def missing_team_parts(self, team_id: int, out_of_patch: set[int] | None = None) -> dict:
+    def missing_team_parts(self, team_id: int) -> dict:
         """What a team made from scratch still needs: {'fields': fields.TEAM_REQUIRED not saved, 'stadium': no stadium
-        chosen, 'players': players in its squad (fewer than a lineup)}; empty = complete. out_of_patch: the
-        incomplete_players() already known (checking many teams)."""
+        chosen, 'players': players in its squad (fewer than a lineup)}; empty = complete."""
+        return self._missing_parts([team_id])[team_id]
+
+    def _missing_parts(self, team_ids: list[int]) -> dict[int, dict]:
+        """missing_team_parts of many teams, in the same few queries whatever their number."""
         from .fields import TEAM_REQUIRED
-        saved = self.fields('team', team_id)
-        out = {}
-        missing = [f for f in TEAM_REQUIRED if saved.get(f) is None]
-        if missing:
-            out['fields'] = missing
-        if self.team_stadium(team_id) is None:
-            out['stadium'] = True
+        if not team_ids:
+            return {}
+        out_of_patch = self.incomplete_players()
+        ids = json.dumps(team_ids)
+        saved: dict[int, set[str]] = {}
+        squads: dict[int, int] = {}
         con = self.connect()
         try:
-            players = con.execute(
-                "SELECT r.player_id FROM team_rosters r WHERE r.team_id = ? AND COALESCE(r.hidden, 0) = 0 AND NOT EXISTS "
-                "(SELECT 1 FROM hidden h WHERE h.kind = 'player' AND h.id = r.player_id)", (team_id,)).fetchall()
+            for tid, field, value in con.execute(
+                    "SELECT id, field, value FROM fields WHERE kind = 'team' AND id IN (SELECT value FROM json_each(?)) "
+                    'AND field IN (SELECT value FROM json_each(?))', (ids, json.dumps(list(TEAM_REQUIRED)))):
+                if value is not None and json.loads(value) is not None:
+                    saved.setdefault(tid, set()).add(field)
+            with_stadium = {r[0] for r in con.execute(
+                'SELECT team_id FROM team_stadiums WHERE stadium_id IS NOT NULL')}
+            for tid, pid in con.execute(
+                    "SELECT r.team_id, r.player_id FROM team_rosters r LEFT JOIN hidden h ON h.kind = 'player' "
+                    'AND h.id = r.player_id WHERE r.team_id IN (SELECT value FROM json_each(?)) '
+                    'AND COALESCE(r.hidden, 0) = 0 AND h.id IS NULL', (ids,)):
+                if pid not in out_of_patch:
+                    squads[tid] = squads.get(tid, 0) + 1
         finally:
             con.close()
-        if out_of_patch is None:
-            out_of_patch = self.incomplete_players()
-        players = len([r for r in players if r[0] not in out_of_patch])
-        if players < 11:
-            out['players'] = players
+        out: dict[int, dict] = {}
+        for tid in team_ids:
+            out[tid] = {}
+            missing = [f for f in TEAM_REQUIRED if f not in saved.get(tid, ())]
+            if missing:
+                out[tid]['fields'] = missing
+            if tid not in with_stadium:
+                out[tid]['stadium'] = True
+            if squads.get(tid, 0) < 11:
+                out[tid]['players'] = squads.get(tid, 0)
         return out
 
     def incomplete_equipment(self, kind: str) -> set[int]:
@@ -1461,6 +1512,7 @@ class Project:
         con = self.connect()
         try:
             con.execute('INSERT OR REPLACE INTO player_sources VALUES (?, ?)', (player_id, template))
+            self.store_overalls(con, [player_id])
             con.commit()
         finally:
             con.close()
@@ -1772,6 +1824,15 @@ class Project:
         con.execute('INSERT OR REPLACE INTO equipment_files (kind, id, name, file, size, digest) '
                     'VALUES (?, ?, ?, ?, ?, ?)', (kind, font, name, rel, size, dig))
         self.files.release(con, [f for f in old if f != rel])
+
+    def equipment_paths(self, kind: str) -> dict[tuple[int, str], str]:
+        """{(id, file name): its file} of every item of the kind (what file_bytes reads), in one query."""
+        con = self.connect()
+        try:
+            return {(r[0], r[1]): r[2] for r in con.execute(
+                'SELECT id, name, file FROM equipment_files WHERE kind = ?', (kind,))}
+        finally:
+            con.close()
 
     def equipment_names(self, kind: str) -> dict[int, dict[str, str]]:
         """{id: {file name: digest}} of every item of the kind with files (nothing is read from disk)."""

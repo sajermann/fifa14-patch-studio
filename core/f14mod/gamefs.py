@@ -107,6 +107,19 @@ class GameFiles:
                 return None
         return chunk.decode(data)
 
+    def stamp(self, prefix: str) -> list[tuple]:
+        """What tells the files under `prefix` from other versions of them, without reading them: where each is, its
+        size and (a loose one) its time."""
+        out = []
+        for path in self.list(prefix):
+            if path in self._loose:
+                st = os.stat(self._loose[path])
+                out.append((path, st.st_size, int(st.st_mtime)))
+            else:
+                archive = next(a for a in self.archives if path in a.entries)
+                out.append((path, archive.name, *archive.entries[path]))
+        return out
+
     def list(self, prefix: str) -> list[str]:
         """Every game path that starts with `prefix` (loose and archived, no duplicates)."""
         prefix = normalize(prefix)

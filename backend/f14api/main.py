@@ -20,13 +20,12 @@ from f14mod import (buildcache, builder, chants, crowd, fields, fifa14, flags, f
 
 from f14mod.project import EQUIPMENT_KINDS  # noqa: E402
 
-from . import chant_preview, diagnostics, dialogs, paging, patch_info, queries, validation  # noqa: E402
+from . import chant_preview, diagnostics, dialogs, paging, patch_info, queries, tournament_data, validation  # noqa: E402
 from . import limits as patch_limits  # noqa: E402
-from .state import GameState, Jobs, project  # noqa: E402
+from .state import Jobs, game, project  # noqa: E402
 
 log = logging.getLogger('f14api')
 
-game = GameState()
 jobs = Jobs()
 build_progress: dict = {'running': False}  # last/current build, read by GET /api/patch/progress
 build_cancel = threading.Event()  # set by POST /api/patch/build/cancel: the build stops at its next check
@@ -330,28 +329,16 @@ def filter_options():
 @app.get('/api/leagues/{lid}')
 def league_detail(lid: int):
     with db() as con:
-        out = queries.league(con, lang(), lid)
+        out = _league_detail(con, lang(), lid)
     if out is None:
         raise ApiError(404, 'not_found')
-    # the league pictures the game has a file for (the Images tab: the others are made from the user's pictures)
-    files = game.files() if game.state == 'ready' else None
-    out['game_pictures'] = [slot for slot, pattern in fifa14.LEAGUE_PICTURE_SLOTS.items()
-                            if files is not None and files.exists(pattern.format(lid))]
     return out
 
 
 @app.get('/api/teams/{tid}')
 def team_detail(tid: int):
     with db() as con:
-        out = queries.team(con, lang(), tid)
-        if out is not None:  # the stadium tab (read-only)
-            files = game.files()
-            out['stadiums'] = [s for s in (queries.stadium(con, lang(), sid, files, project()) for sid in out['stadium_ids']) if s]
-    if out is None:
-        raise ApiError(404, 'not_found')
-    out['crowd'] = _crowd_info(tid, out)
-    out['chants'] = _chants_info(tid)
-    return out
+        return _team(con, tid)
 
 
 class EntityBody(BaseModel):
@@ -421,15 +408,42 @@ def _stadium_detail(con, lang_code: str, sid: int) -> dict | None:
 
 
 def _team_detail(con, language: str, tid: int) -> dict | None:
-    """queries.team with the team's crowd (every screen answer of a team carries it)."""
+    """The team screen: queries.team with its stadium, crowd, chants, advertising board and ball (every answer of a team
+    carries them: the screen asks nothing else to draw itself)."""
+    from . import equipment_routes  # noqa: PLC0415 - it registers its routes on this module's app
     out = queries.team(con, language, tid)
     if out is not None:
+        files = game.files()
+        out['stadiums'] = [s for s in (queries.stadium(con, language, sid, files, project())
+                                       for sid in out['stadium_ids']) if s]
         out['crowd'] = _crowd_info(tid, out)
         out['chants'] = _chants_info(tid)
+        out['adboard'] = _whole_board(con, out['adboard'])
+        out['balls'] = equipment_routes.worn(con, 'ball', out)
     return out
 
 
-DETAILS = {'team': _team_detail, 'league': queries.league, 'player': queries.player, 'country': queries.country,
+def _whole_board(con, board: dict | None) -> dict | None:
+    """The board a team or league is linked to, as its own screen gets it (where the game shows it too)."""
+    from . import adboard_routes  # noqa: PLC0415 - it registers its routes on this module's app
+    return adboard_routes.details([board['id']], con)[0] if board else None
+
+
+def _league_detail(con, language: str, lid: int) -> dict | None:
+    """The league screen: queries.league with its advertising board, the pictures the game has a file for and the
+    user's tournament made of it (every answer of a league carries them)."""
+    out = queries.league(con, language, lid)
+    if out is not None:
+        # the league pictures the game has a file for (the Images tab: the others are made from the user's pictures)
+        files = game.files() if game.state == 'ready' else None
+        out['game_pictures'] = [slot for slot, pattern in fifa14.LEAGUE_PICTURE_SLOTS.items()
+                                if files is not None and files.exists(pattern.format(lid))]
+        out['adboard'] = _whole_board(con, out['adboard'])
+        out['tournament_id'] = tournament_data.of_league(con, project(), lid)
+    return out
+
+
+DETAILS = {'team': _team_detail, 'league': _league_detail, 'player': queries.player, 'country': queries.country,
            'stadium': _stadium_detail}
 
 
@@ -742,7 +756,7 @@ def create_league(body: CreateBody):
     for slot, png in (logo or {}).items():
         project().set_picture('league', lid, slot, png)
     with db() as con:
-        return queries.league(con, lang(), lid)
+        return _league_detail(con, lang(), lid)
 
 
 def _first_text(by_lang: dict) -> str:
@@ -780,7 +794,7 @@ def save_league_teams(lid: int, body: TeamsBody):
             raise ApiError(409, 'limit_league_links', str(fifa14.MAX_LEAGUE_LINKS))
     project().set_members(lid, team_ids, {t for t in body.hidden_team_ids if t in team_ids})
     with db() as con:
-        return queries.league(con, lang(), lid)
+        return _league_detail(con, lang(), lid)
 
 
 @app.delete('/api/leagues/{lid}/teams')
@@ -788,7 +802,7 @@ def reset_league_teams(lid: int):
     """The game's teams again (a created league: no teams)."""
     project().set_members(lid, [] if project().is_created('league', lid) else None)
     with db() as con:
-        out = queries.league(con, lang(), lid)
+        out = _league_detail(con, lang(), lid)
     if out is None:
         raise ApiError(404, 'not_found')
     return out
@@ -1058,7 +1072,7 @@ def upload_league_picture(lid: int, slot: str, body: PictureBody):
         raise ApiError(400, 'bad_picture', str(e))
     project().set_picture('league', lid, slot, png)
     with db() as con:
-        return queries.league(con, lang(), lid)
+        return _league_detail(con, lang(), lid)
 
 
 @app.delete('/api/leagues/{lid}/pictures/{slot}')
@@ -1067,7 +1081,7 @@ def remove_league_picture(lid: int, slot: str):
         raise ApiError(400, 'bad_slot', slot)
     project().set_picture('league', lid, slot, None)
     with db() as con:
-        out = queries.league(con, lang(), lid)
+        out = _league_detail(con, lang(), lid)
     if out is None:
         raise ApiError(404, 'not_found')
     return out
@@ -1131,11 +1145,9 @@ class CreateTeamBody(BaseModel):
 
 
 def _team(con, tid: int) -> dict:
-    out = queries.team(con, lang(), tid)
+    out = _team_detail(con, lang(), tid)
     if out is None:
         raise ApiError(404, 'not_found')
-    out['crowd'] = _crowd_info(tid, out)
-    out['chants'] = _chants_info(tid)
     return out
 
 
@@ -1471,15 +1483,16 @@ def _kit_fonts(con) -> dict:
     numbers = p.all_fields(fontitems.NUMBER)
     out['number_names'] = {i: v['name'] for i, v in numbers.items() if v.get('name')}
     out['number_new'] = p.created(fontitems.NUMBER)
-    out['inks'] = {font: dict(colors) for font, colors in number_inks().items()}
-    out['missing'] = {font: dict(colors) for font, colors in number_missing().items()}
+    out['inks'], out['missing'] = ({font: dict(colors) for font, colors in found.items()}
+                                   for found in number_files())
+    paths = p.equipment_paths(fontitems.NUMBER)
     for font, names in p.equipment_names(fontitems.NUMBER).items():
         out['number'][font] = sorted(set(out['number'].get(font, [])) | {int(n) for n in names})
         for name, dig in names.items():
-            found = own_ink(font, name, dig)
+            found = own_ink(font, name, dig, paths)
             if found:
                 out['inks'].setdefault(font, {})[int(name)] = found
-            lost = own_missing(font, name, dig)
+            lost = own_missing(font, name, dig, paths)
             if lost or int(name) in out['missing'].get(font, {}):  # the project's file takes the place of the game's
                 out['missing'].setdefault(font, {})[int(name)] = lost
     return out
@@ -1531,38 +1544,28 @@ def pick_kit_fonts(kind: str = fontitems.NUMBER, q: str = '', font: Optional[int
     return {**paging.page_of(items, page, size), 'stamp': fonts['stamp']}
 
 
-def number_inks() -> dict[int, dict[int, list[int]]]:
-    """{font: {color code: [r, g, b]}} of the game's number files (read once per game)."""
+def number_files() -> tuple[dict, dict]:
+    """queries.number_files, read once per game."""
     files = game.files()
-    cache = getattr(game, '_number_inks', None)
+    cache = getattr(game, '_number_files', None)
     if cache is None or cache[0] is not files:
-        out: dict[int, dict[int, list[int]]] = {}
-        for (font, color), rgb in fontitems.game_inks(files, fontitems.game_fonts(files, fontitems.NUMBER)).items():
-            out.setdefault(font, {})[color] = rgb
-        cache = game._number_inks = (files, out)  # noqa: SLF001
+        with db() as con:
+            cache = game._number_files = (files, queries.number_files(con))  # noqa: SLF001
     return cache[1]
 
 
-def own_ink(font: int, name: str, dig: str) -> Optional[list[int]]:
-    """The color a number file of the project shows (read once per content)."""
-    return fontitems.ink(lambda: project().equipment_file(fontitems.NUMBER, font, name), dig)
+def own_ink(font: int, name: str, dig: str, paths: dict[tuple[int, str], str]) -> Optional[list[int]]:
+    """The color a number file of the project shows (read once per content). paths: Project.equipment_paths."""
+    return fontitems.ink(lambda: _number_file(font, name, paths), dig)
 
 
-def number_missing() -> dict[int, dict[int, list[int]]]:
-    """{font: {color code: the digits the game does not find}} of the game's number files that have some."""
-    files = game.files()
-    cache = getattr(game, '_number_missing', None)
-    if cache is None or cache[0] is not files:
-        out: dict[int, dict[int, list[int]]] = {}
-        for (font, color), lost in fontitems.game_missing(files, fontitems.game_fonts(files, fontitems.NUMBER)).items():
-            out.setdefault(font, {})[color] = lost
-        cache = game._number_missing = (files, out)  # noqa: SLF001
-    return cache[1]
+def _number_file(font: int, name: str, paths: dict[tuple[int, str], str]) -> Optional[bytes]:
+    return project().file_bytes(paths[font, name]) if (font, name) in paths else None
 
 
-def own_missing(font: int, name: str, dig: str) -> list[int]:
-    """The digits the game does not find in a number file of the project."""
-    return fontitems.missing(lambda: project().equipment_file(fontitems.NUMBER, font, name), dig)
+def own_missing(font: int, name: str, dig: str, paths: dict[tuple[int, str], str]) -> list[int]:
+    """The digits the game does not find in a number file of the project. paths: Project.equipment_paths."""
+    return fontitems.missing(lambda: _number_file(font, name, paths), dig)
 
 
 @app.get('/api/kit-models')

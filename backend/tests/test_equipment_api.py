@@ -19,8 +19,8 @@ def _png(color) -> str:
 
 def test_boot_crud_and_wearers(client):
     assert client.post('/api/equipment/boot', json={'name': ' '}).status_code == 400  # a name is required
-    assert client.get('/api/equipment/shoe').status_code == 404
-    listing = client.get('/api/equipment/boot').json()
+    assert client.get('/api/picker/equipment/shoe?size=100').status_code == 404
+    listing = client.get('/api/picker/equipment/boot?size=100').json()
     assert [(e['code'], e['is_new']) for e in listing['items']] == [(fakegame.GAME_BOOT, False)]
     r = client.post('/api/equipment/boot', json={'name': 'B01', 'credits': 'C01'})
     assert r.status_code == 200, r.text
@@ -97,7 +97,7 @@ def test_blank_and_copied_items(client):
 def test_generic_eyes(client):
     """The screen Eyes: the game's generic eyes and the project's (code 8 is the only one the database has left in a
     clean game: the fake game has only eyes GENERIC_EYES, so the others are free), a texture only."""
-    listing = client.get('/api/equipment/eyes').json()
+    listing = client.get('/api/picker/equipment/eyes?size=100').json()
     assert [(e['code'], e['is_new']) for e in listing['items']] == [(fakegame.GENERIC_EYES, False)]
     # the project keeps any number (only the patch is limited: codes 1-8 but the game's, f14mod.patchlimits)
     assert listing['free'] > 1000 and listing['limit']['capacity'] == 7 and listing['limit']['over'] == []
@@ -131,7 +131,7 @@ def test_generic_eyes(client):
 def test_eyes_over_the_patch_limit(client):
     """More eyes than the patch holds: an error the build dialog can get past (the game's most used eyes for that
     build only); a real face filled with one of them counts as wearing it."""
-    capacity = client.get('/api/equipment/eyes').json()['limit']['capacity']
+    capacity = client.get('/api/picker/equipment/eyes?size=100').json()['limit']['capacity']
     texture = _b64(fakegame.kit_rx3((200, 30, 30)))
     codes = []
     for n in range(capacity + 2):
@@ -141,7 +141,7 @@ def test_eyes_over_the_patch_limit(client):
     from f14api import main  # a face of a pack filled with the project's eyes (as an import leaves it)
     face = {'source': 'pack', 'pack': 'x', 'id': 1, 'fill': {'eyes': codes[-1]}}
     main.project().save('player', fakegame.STAR, None, {'face': face})
-    listing = client.get('/api/equipment/eyes').json()
+    listing = client.get('/api/picker/equipment/eyes?size=100').json()
     assert listing['limit']['capacity'] == capacity and len(listing['limit']['over']) == 2
     assert codes[-1] not in listing['limit']['over']  # the most used goes in
     states = {e['code']: e['patch'] for e in listing['items'] if e['is_new']}
@@ -181,7 +181,7 @@ def test_issues_with_a_generic_code_nobody_has(client):
 def test_generic_hair(client):
     """The screen Hair: the game's generic hair and the project's (model, texture and the optional hair seen from
     afar); its picture is the generic head wearing it; codes 1-127 of the patch, any of the project's."""
-    listing = client.get('/api/equipment/hair').json()
+    listing = client.get('/api/picker/equipment/hair?size=100').json()
     assert [(e['code'], e['is_new']) for e in listing['items']] == [(fakegame.GENERIC_HAIR, False)]
     assert listing['free'] > 1000 and listing['limit']['capacity'] == 126 and listing['limit']['rule'] == 'nearest'
     game_hair = client.get(f'/api/equipment/hair/{fakegame.GENERIC_HAIR}').json()
@@ -218,7 +218,7 @@ def test_generic_hair(client):
 def test_number_fonts(client):
     """The screen Fonts, the numbers: the game's and the project's, a file per color code; worn by the teams' kits."""
     url, kit = '/api/equipment/numberfont', f'/api/teams/{fakegame.TEAM}/kits/0'
-    listing = client.get(url).json()
+    listing = client.get('/api/picker/equipment/' + url.rsplit('/', 1)[-1] + '?size=100').json()
     assert [(e['code'], e['is_new']) for e in listing['items']] == [(1, False)]
     game_font = listing['items'][0]
     assert [(c['color'], c['rgb'], c['own'], c['in_game']) for c in game_font['colors']] == [
@@ -274,7 +274,7 @@ def test_number_fonts(client):
     team = client.get(f'/api/teams/{fakegame.TEAM}').json()
     assert team['kits'][0]['config']['print'] == {'front_number': True}
     client.put(kit, json={'config': None})
-    for item in client.get(url).json()['items']:
+    for item in client.get('/api/picker/equipment/' + url.rsplit('/', 1)[-1] + '?size=100').json()['items']:
         if item['is_new']:
             client.delete(f'{url}/{item["code"]}')
 
@@ -282,7 +282,7 @@ def test_number_fonts(client):
 def test_name_fonts(client):
     """The screen Fonts, the names: one .ttf each."""
     url, kit = '/api/equipment/namefont', f'/api/teams/{fakegame.TEAM}/kits/0'
-    assert [(e['code'], e['is_new'], e['colors']) for e in client.get(url).json()['items']] == [(2, False, None)]
+    assert [(e['code'], e['is_new'], e['colors']) for e in client.get('/api/picker/equipment/' + url.rsplit('/', 1)[-1] + '?size=100').json()['items']] == [(2, False, None)]
     code = client.post(url, json={'name': 'F01'}).json()['code']
     r = client.post(f'{url}/{code}/files', json={'font': _b64(b'garbage')})
     assert r.status_code == 400 and r.json()['detail']['code'] == 'namefont_invalid'
@@ -307,7 +307,7 @@ def test_gear_has_no_limit_in_the_project(client):
     for kind, owner, oid, column in (('boot', 'player', fakegame.KEEPER, 'shoetypecode'),
                                      ('glove', 'player', fakegame.KEEPER, 'gkglovetypecode'),
                                      ('ball', 'team', fakegame.TEAM, 'balltype')):
-        listing = client.get(f'/api/equipment/{kind}').json()
+        listing = client.get(f'/api/picker/equipment/{kind}?size=100').json()
         capacity = listing['limit']['capacity']
         assert listing['free'] > 1000 and listing['limit']['over'] == []
         p, files = main.project(), {'mesh': b'm', 'texture': b't'}
@@ -324,9 +324,9 @@ def test_gear_has_no_limit_in_the_project(client):
         url = f"/api/{owner}s/{oid}"
         r = client.put(url, json={'fields': {column: last}})
         assert r.status_code == 200, r.text
-        listing = client.get(f'/api/equipment/{kind}').json()
+        listing = client.get(f'/api/picker/equipment/{kind}?size=100').json()
         assert listing['limit']['over'] == [codes[-1]]
-        assert next(e for e in listing['items'] if e['code'] == last)['patch'] == 'in'
+        assert client.get(f'/api/equipment/{kind}/{last}').json()['patch'] == 'in'
         issue = next(i for i in client.get('/api/issues').json()['issues'] if i['code'] == 'patch_limit_over')
         assert issue['field'] == kind and issue['params']['action'] == f'{kind}:substitute'
         assert client.post('/api/patch/build', json={'actions': []}).json()['detail']['code'] == 'patch_limit_over'
@@ -339,7 +339,7 @@ def test_generic_beards(client):
     """The screen Beards: the game's beards and the ones packages brought (only imports add them: hundreds of skins
     each); its picture is the generic head with it; the player's Look offers the project's beards too."""
     from f14api import main
-    listing = client.get('/api/equipment/beard').json()
+    listing = client.get('/api/picker/equipment/beard?size=100').json()
     assert [(e['code'], e['is_new']) for e in listing['items']] == [(5, False)]  # the fake game's beard 5
     assert listing['limit']['capacity'] == 14  # codes 1-15 of the patch, the game's 5 taken
     assert client.post('/api/equipment/beard', json={'name': 'B'}).json()['detail']['code'] == 'beard_import_only'

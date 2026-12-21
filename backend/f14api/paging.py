@@ -1,5 +1,5 @@
-"""One page of a list built in Python (the lists that are not one SQL query: boards, equipment, fonts, formations,
-the tournaments, their trophies and leagues), for their screens and their picker dialogs: the search, the filters, the order
+"""One page of a list built in Python (the lists that are not one SQL query: formations, the fonts a kit can show, the
+leagues a tournament can take), for their screens and their picker dialogs: the search, the filters, the order
 and the page are made here, so the page asks one page at a time, as with the lists of queries._page."""
 import re
 from typing import Callable, Optional

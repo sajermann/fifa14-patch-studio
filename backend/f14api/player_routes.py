@@ -32,6 +32,8 @@ def _detail(con, pid: int) -> dict:
     out = queries.player(con, lang(), pid)
     if out is None:
         raise ApiError(404, 'not_found')
+    from . import equipment_routes  # noqa: PLC0415 - it registers its routes on main's app
+    out['boots'], out['gloves'] = (equipment_routes.worn(con, kind, out) for kind in ('boot', 'glove'))
     saved_face = out['saved'].get('face')
     if saved_face and saved_face.get('source') == 'pack':
         stored = project().player_files(pid)
@@ -264,7 +266,7 @@ def _save_teams(con, pid: int, wanted: list[PlayerTeamRow]) -> None:
             raise ApiError(400, 'field_out_of_range', 'jersey')
         if w.slot is not None and not 0 <= w.slot <= RESERVE:
             raise ApiError(400, 'field_out_of_range', 'slot')
-        if queries.team(con, lang(), w.team) is None:
+        if not con.execute('SELECT 1 FROM v_teams WHERE id = ?', (w.team,)).fetchone():
             raise ApiError(400, 'unknown_team', str(w.team))
         by_team[w.team] = w
     for tid in current - set(by_team):
@@ -633,15 +635,14 @@ def player_options():
     if cache_key in _options_cache:
         return _options_cache[cache_key]
     with db() as con:
-        codes = {}
-        for spec in fields.PLAYER:
-            if spec.kind != 'code':
-                continue
-            used = {r[0] for r in con.execute(
-                f"SELECT DISTINCT json_extract(raw, '$.{spec.name}') FROM players") if r[0] is not None}
-            if spec.max - spec.min <= 15:
-                used |= set(range(spec.min, spec.max + 1))
-            codes[spec.name] = sorted(used)
+        found = {spec.name: set(range(spec.min, spec.max + 1)) if spec.max - spec.min <= 15 else set()
+                 for spec in fields.PLAYER if spec.kind == 'code'}
+        for (raw,) in con.execute('SELECT raw FROM players'):  # each player's row read once, for every field
+            row = json.loads(raw)
+            for name, used in found.items():
+                if row.get(name) is not None:
+                    used.add(row[name])
+    codes = {name: sorted(used) for name, used in found.items()}
     heads = _file_codes('data/sceneassets/heads/', r'/head_(\d+)_1\.rx3$')
     hairs = _file_codes('data/sceneassets/hair/', r'/hair_(\d+)_1_0\.rx3$')
     for field, (name, shift) in appearance_thumbs.READY.items():  # the colors the game has a Create Player picture of
