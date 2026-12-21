@@ -1,6 +1,7 @@
 import { AlertTriangle, Info, Repeat } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { api } from "@/api/client";
 import type { Equipment, EquipmentKind, FieldValue } from "@/api/types";
 import { Section } from "@/components/common/detail";
 import {
@@ -18,6 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useI18n, type MessageKey } from "@/i18n";
 import { useFrom } from "@/lib/back";
+import { usePickerList } from "@/lib/pickerList";
 
 /** The kinds a player or team picks here (the generic eyes and hair are picked on the player's Look tab, the kit fonts
  * on the team's kits). */
@@ -64,7 +66,13 @@ export function EquipmentChoice({
   const items = list.data?.items ?? [];
   const from = useFrom(owner);
   const [picking, setPicking] = useState(false);
-  const [query, setQuery] = useState("");
+  // what a player or team can wear: without the user's hidden items
+  const pick = usePickerList({
+    kind: "equipment",
+    fetcher: api.pickEquipment,
+    params: { kind, visible: "true" },
+    open: picking,
+  });
   const field = FIELD[kind];
   const picked = typeof fields[field] === "number";
   const code = (picked ? fields[field] : values[field]) as
@@ -72,12 +80,6 @@ export function EquipmentChoice({
   const item = items.find((e) => e.code === code);
   const name = item ? nameOf(item) : code ? `Original ${code}` : tx("none");
 
-  const q = query.trim().toLowerCase();
-  const match = (e: Equipment) =>
-    !q ||
-    nameOf(e).toLowerCase().includes(q) ||
-    e.credits.toLowerCase().includes(q) ||
-    String(e.code).includes(q);
   const entry = (e: Equipment) => ({
     key: e.code,
     icon: <EquipmentThumb kind={kind} item={e} />,
@@ -92,14 +94,8 @@ export function EquipmentChoice({
     disabled: e.is_new && !e.complete,
   });
   const groups: PickerGroup<number>[] = [
-    {
-      label: t(`${kind}s.groupNew` as MessageKey),
-      items: items.filter((e) => e.is_new && !e.hidden && match(e)).map(entry),
-    },
-    {
-      label: t(`${kind}s.groupOriginal` as MessageKey),
-      items: items.filter((e) => !e.is_new && match(e)).map(entry),
-    },
+    { label: t(`${kind}s.groupNew` as MessageKey), items: pick.created.map(entry) },
+    { label: t(`${kind}s.groupOriginal` as MessageKey), items: pick.game.map(entry) },
   ];
   const notKeeper =
     kind === "glove" &&
@@ -162,10 +158,7 @@ export function EquipmentChoice({
             variant="outline"
             size="sm"
             className="shrink-0"
-            onClick={() => {
-              setQuery("");
-              setPicking(true);
-            }}
+            onClick={() => setPicking(true)}
           >
             {t("playerBoots.change")}
           </Button>
@@ -192,16 +185,20 @@ export function EquipmentChoice({
       </div>
       <PickerDialog<number>
         open={picking}
-        onOpenChange={setPicking}
+        onOpenChange={(o) => {
+          setPicking(o);
+          if (!o) pick.reset();
+        }}
         title={tx("pickTitle")}
         description={tx("pickDescription")}
         placeholder={t(
           `${kind === "boot" ? "boots" : kind === "glove" ? "gloves" : "balls"}.search` as MessageKey,
         )}
-        query={query}
-        onQuery={setQuery}
+        query={pick.query}
+        onQuery={pick.onQuery}
         groups={groups}
-        loading={list.isLoading}
+        loading={pick.loading}
+        paged={pick.paged}
         empty={t(
           `${kind === "boot" ? "boots" : kind === "glove" ? "gloves" : "balls"}.noneFiltered` as MessageKey,
         )}
@@ -209,6 +206,7 @@ export function EquipmentChoice({
         onPick={(key) => {
           setField(field, key === values[field] ? null : key);
           setPicking(false);
+          pick.reset();
         }}
       />
     </Section>

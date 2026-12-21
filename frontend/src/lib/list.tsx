@@ -160,24 +160,41 @@ export function SortHead({ field, label, state, className }: { field: string; la
   )
 }
 
-export function Pager({ page, pages, total, size, onPage }: { page: number; pages: number; total: number; size: number; onPage: (page: number, size?: number) => void }) {
+/** `fixedSize`: no "per page" select (the picker dialogs always show the same number of items). */
+export function Pager({
+  page,
+  pages,
+  total,
+  size,
+  onPage,
+  fixedSize,
+}: {
+  page: number
+  pages: number
+  total: number
+  size: number
+  onPage: (page: number, size?: number) => void
+  fixedSize?: boolean
+}) {
   const { t } = useI18n()
   const first = total ? (page - 1) * size + 1 : 0
   return (
     <div className="flex flex-wrap items-center justify-end gap-2 text-sm text-muted-foreground">
       <span className="tabular-nums">{t('list.range', { first, last: Math.min(page * size, total), total })}</span>
-      <Select value={String(size)} onValueChange={(v) => onPage(1, Number(v))}>
-        <SelectTrigger size="sm" className="w-36">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {PAGE_SIZES.map((n) => (
-            <SelectItem key={n} value={String(n)}>
-              {t('list.perPage', { count: n })}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      {!fixedSize && (
+        <Select value={String(size)} onValueChange={(v) => onPage(1, Number(v))}>
+          <SelectTrigger size="sm" className="w-36">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {PAGE_SIZES.map((n) => (
+              <SelectItem key={n} value={String(n)}>
+                {t('list.perPage', { count: n })}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
       <Button variant="ghost" size="icon" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label={t('list.previousPage')}>
         <ChevronLeft />
       </Button>

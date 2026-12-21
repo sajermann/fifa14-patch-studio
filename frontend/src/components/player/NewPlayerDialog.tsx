@@ -32,17 +32,15 @@ export function PlayerPickerDialog({
 }) {
   const { t } = useI18n()
   const token = useToken()
-  const [q, setQ] = useState('')
-  const { created, game, loading } = usePickerList({
+  const list = usePickerList({
     kind: 'players',
-    q,
     fetcher: api.players,
     params: { sort: 'overall', face: withFace ? 'yes' : undefined },
-    open,
-    keep: (p) => !exclude.includes(p.id),
+    open
   })
+  const { created, game } = list
   const toItem = (p: PlayerRow): PickerItem<number> => ({
-    key: p.id,
+    key: p.id, disabled: exclude.includes(p.id),
     icon: withFace ? (
       <img src={`/api/game-face/thumb/${p.id}?v=${token}`} alt="" loading="lazy" className="size-10 object-contain" />
     ) : (
@@ -54,13 +52,17 @@ export function PlayerPickerDialog({
   return (
     <PickerDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(o) => {
+        onOpenChange(o)
+        if (!o) list.reset()
+      }}
       title={title}
       description={description}
       placeholder={t('players.search')}
-      query={q}
-      onQuery={setQ}
-      loading={loading}
+      query={list.query}
+      onQuery={list.onQuery}
+      loading={list.loading}
+      paged={list.paged}
       groups={[
         { label: t('players.newPlayers'), items: created.map(toItem) },
         { label: t('players.originalPlayers'), items: game.map(toItem) },

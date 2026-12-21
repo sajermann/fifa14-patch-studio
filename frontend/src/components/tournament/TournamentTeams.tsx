@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useI18n } from '@/i18n'
 import { useFrom } from '@/lib/back'
 import { toast } from '@/lib/notify'
+import { usePickerList } from '@/lib/pickerList'
 import { AddTeamDialog } from '@/pages/LeaguePage'
 import { useStatus, useToken } from '@/state/queries'
 
@@ -41,33 +42,40 @@ function Arrows({ at, count, onMove }: { at: number; count: number; onMove: (by:
   )
 }
 
-/** A league picked in the dialog, by name, ID or country. */
-function AddLeagueDialog({ open, onOpenChange, title, leagues, options, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; leagues: TournamentOptions['leagues']; options: TournamentOptions | undefined; onPick: (id: number) => unknown }) {
+/** A league picked in the dialog, by name, ID or country, a page at a time from the backend: the tournament's country's
+ * leagues first; `withTeams` = only the ones with teams today; `chosen` = already in (shown without their button). */
+function AddLeagueDialog({ open, onOpenChange, title, country, withTeams, chosen = [], onPick }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; country?: number; withTeams?: boolean; chosen?: number[]; onPick: (id: number) => unknown }) {
   const { t } = useI18n()
-  const [q, setQ] = useState('')
-  const country = (ids: number[]) => ids.map((i) => options?.countries.find((c) => c.id === i)?.name ?? `#${i}`).join(', ')
-  const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-  const wanted = fold(q.trim())
+  const list = usePickerList({
+    kind: 'tournament-options',
+    fetcher: api.pickTournamentLeagues,
+    params: { country, with_teams: withTeams ? 'true' : undefined },
+    open,
+  })
   return (
     <PickerDialog
       open={open}
       onOpenChange={(o) => {
         onOpenChange(o)
-        if (!o) setQ('')
+        if (!o) list.reset()
       }}
       title={title}
       description={t('tournament.addLeagueHint')}
       placeholder={t('tournament.searchLeague')}
-      query={q}
-      onQuery={setQ}
-      loading={!options}
-      everyItem
+      query={list.query}
+      onQuery={list.onQuery}
+      loading={list.loading}
+      paged={list.paged}
       groups={[
         {
           label: t('col.leagues'),
-          items: leagues
-            .filter((l) => !wanted || fold(`${l.name} ${l.id} ${country(l.countries)}`).includes(wanted))
-            .map((l) => ({ key: l.id, icon: <LeagueImage id={l.id} size={64} className="size-7 object-contain" />, title: l.name, subtitle: `${country(l.countries)} · ${t('tournament.teamsCount', { count: l.teams })}` })),
+          items: list.items.map((l) => ({
+            key: l.id,
+            icon: <LeagueImage id={l.id} size={64} className="size-7 object-contain" />,
+            title: l.name,
+            subtitle: `${l.countries.join(', ')} · ${t('tournament.teamsCount', { count: l.teams })}`,
+            disabled: chosen.includes(l.id),
+          })),
         },
       ]}
       empty={t('field.pick.empty')}
@@ -261,17 +269,16 @@ export function TournamentTeams({ rules, options, onChange }: { rules: Tournamen
         open={adding === 'league'}
         onOpenChange={(o) => setAdding(o ? 'league' : null)}
         title={t('tournament.addLeague')}
-        options={options}
-        // the country's own ones first
-        leagues={[...national, ...all.filter((l) => !national.includes(l))].filter((l) => !leagueIds.includes(l.id))}
+        country={rules.country}
+        chosen={leagueIds}
         onPick={(id) => set({ leagues: [...leagueIds, id] })}
       />
       <AddLeagueDialog
         open={adding === 'wholeLeague'}
         onOpenChange={(o) => setAdding(o ? 'wholeLeague' : null)}
         title={t('tournament.addWholeLeague')}
-        options={options}
-        leagues={[...national, ...all.filter((l) => !national.includes(l))].filter((l) => l.teams > 0)}
+        country={rules.country}
+        withTeams
         onPick={addLeagueTeams}
       />
     </div>

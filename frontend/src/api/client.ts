@@ -1,5 +1,5 @@
 import { hasMessage, translate } from '@/i18n'
-import type { ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, FormationList, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InspectProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, CrowdSlot, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue, MenuBody, MenuDetail, MenuEdits, MenuNames, InterfaceDetail, GamePatch, GamePatchesDetail, TournamentBody, TournamentDetail, TournamentList, TournamentOptions, TournamentPreview, TournamentRules, TournamentSettings, AppNotification, NewNotification, NotificationPage, NotificationQuery, NotificationSelection } from './types'
+import type { AdboardRow, EquipmentPage, Formation, KitFontPick, PickPage, TournamentLeaguePick, TrophyPick, ShareInspect, ShareKind, ShareTree, Adboard, AdboardBody, AdboardList, FormationBody, FormationDetail, Equipment, EquipmentBody, EquipmentFiles, EquipmentKind, EquipmentList, BuildProgress, ImportProgress, InspectProgress, InstallProgress, BulkKind, BulkDeleteProgress, CacheClearProgress, CacheInfo, Config, CountryDetail, CountryRow, FaceChoice, FacePackCheck, FacePackFolder, FacePage, FieldValue, GameCheck, GameStatus, Job, LeagueDetail, LeagueRow, Limits, MachineInfo, NameTable, Options, Page, PlayerDetail, PlayerOptions, PlayerRow, SetupRequest, Status, StadiumDetail, StadiumRow, TeamDetail, TeamRow, CrowdSlot, SquadRow, KitConfig, KitFonts, KitPart, KitPrintBody, PreviewLook, ProjectIssue, MenuBody, MenuDetail, MenuEdits, MenuNames, InterfaceDetail, GamePatch, GamePatchesDetail, TournamentBody, TournamentDetail, TournamentList, TournamentOptions, TournamentPage, TournamentPreview, TournamentRules, TournamentSettings, AppNotification, NewNotification, NotificationPage, NotificationQuery, NotificationSelection } from './types'
 
 /** Error of the backend; `message` is in the interface language when the app knows its code. */
 export class ApiError extends Error {
@@ -147,7 +147,6 @@ export const api = {
   saveTournament: (id: number, body: TournamentBody) => request<TournamentDetail>('PUT', `/api/tournaments/${id}`, body),
   deleteTournament: (id: number) => request<{ deleted: number }>('DELETE', `/api/tournaments/${id}`),
   setTournamentHidden: (id: number, hidden: boolean) => request<{ id: number; hidden: boolean }>('PUT', `/api/tournaments/${id}/hidden`, { hidden }),
-  formations: () => get<FormationList>('/api/formations'),
   formation: (id: number) => get<FormationDetail>(`/api/formations/${id}`),
   createFormation: (body: FormationBody) => post<FormationDetail>('/api/formations', body),
   saveFormation: (id: number, body: FormationBody) => request<FormationDetail>('PUT', `/api/formations/${id}`, body),
@@ -211,6 +210,15 @@ export const api = {
     request<CountryDetail>('PUT', `/api/countries/${id}/leagues`, { league_ids: leagueIds, hidden_league_ids: hiddenLeagueIds }),
   setTeamHidden: (id: number, hidden: boolean) => request<TeamDetail>('PUT', `/api/teams/${id}/hidden`, { hidden }),
   setStadiumHidden: (id: number, hidden: boolean) => request<StadiumDetail>('PUT', `/api/stadiums/${id}/hidden`, { hidden }),
+  // the lists built by the backend outside SQL (boards, equipment, formations…: their screens and pickers) and the picker dialogs' own ones, a page at a time
+  pickAdboards: (p: ListParams) => get<Page<AdboardRow>>(`/api/picker/adboards${query(p)}`),
+  /** p.kind: the kind (or 'fonts': both kinds of font), in the parameters so it is in the list's cache key */
+  pickEquipment: ({ kind, ...p }: ListParams) => get<EquipmentPage>(`/api/picker/equipment/${kind}${query(p)}`),
+  pickKitFonts: (p: ListParams) => get<PickPage<KitFontPick>>(`/api/picker/kit-fonts${query(p)}`),
+  pickTournaments: (p: ListParams) => get<TournamentPage>(`/api/picker/tournaments${query(p)}`),
+  pickFormations: (p: ListParams) => get<Page<Formation> & { max: number }>(`/api/picker/formations${query(p)}`),
+  pickTrophies: (p: ListParams) => get<PickPage<TrophyPick>>(`/api/picker/trophies${query(p)}`),
+  pickTournamentLeagues: (p: ListParams) => get<PickPage<TournamentLeaguePick>>(`/api/picker/tournament-leagues${query(p)}`),
   countries: (p: ListParams) => get<Page<CountryRow>>(`/api/countries${query(p)}`),
   country: (id: number) => get<CountryDetail>(`/api/countries/${id}`),
   createCountry: (names: NameTable, fields: Fields = {}, template?: number) => post<CountryDetail>('/api/countries', { names, fields, template }),

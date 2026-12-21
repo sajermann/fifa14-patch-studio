@@ -1,9 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LayoutGrid, Loader2, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '@/api/client'
-import type { Formation } from '@/api/types'
 import { OriginalBadge } from '@/components/common/detail'
 import { HideButton, OutOfPatchBadge } from '@/components/common/HideButton'
 import { NewItemDialog } from '@/components/common/NewItemDialog'
@@ -11,14 +10,11 @@ import { Button } from '@/components/ui/button'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useI18n } from '@/i18n'
 import { useFrom } from '@/lib/back'
-import { ALL, FilterBar, FilterSelect, LIST_PAGE, ListPageHeader, ScrollTable, SearchInput, SortHead, useLocalSort } from '@/lib/list'
+import { FilterBar, FilterSelect, LIST_PAGE, ListPageHeader, Pager, ScrollTable, SearchInput, SortHead, useListState } from '@/lib/list'
 import { toast } from '@/lib/notify'
-import { useOptions, useToken } from '@/state/queries'
+import { useList, useOptions } from '@/state/queries'
 
-export function useFormations() {
-  const token = useToken()
-  return useQuery({ queryKey: ['formations', token], queryFn: api.formations, enabled: !!token })
-}
+const FILTERS = ['q', 'origin'] as const
 
 /** The positions of a formation in the game's short names, goalkeeper left out ("RB RCB LCB LB ..."). */
 export function usePositionsText() {
@@ -34,17 +30,11 @@ export function FormationsPage() {
   const navigate = useNavigate()
   const from = useFrom({ key: 'nav.formations' })
   const text = usePositionsText()
-  const { data, isLoading, isFetching } = useFormations()
-  const [q, setQ] = useState('')
-  const [origin, setOrigin] = useState(ALL)
-  const query = q.trim().toLowerCase()
-  const filtered = (data?.items ?? []).filter(
-    (f) =>
-      (f.name.toLowerCase().includes(query) || String(f.id).includes(query) || text(f.positions).toLowerCase().includes(query)) &&
-      (origin === ALL || (origin === 'project' ? f.is_new : !f.is_new)),
-  )
-  const sorted = useLocalSort(filtered, { name: (f) => f.name, id: (f) => f.id, teams: (f) => f.teams ?? 0 })
-  const rows = sorted.rows
+  const list = useListState(FILTERS)
+  // filtered, sorted and paged by the backend: one request per page
+  const { data, isFetching } = useList('formations', list.request, api.pickFormations)
+  const rows = data?.items ?? []
+  const sortState = { sort: list.sort, dir: list.dir, update: list.update, current: data?.sort ?? '', currentDir: data?.dir ?? '' }
   const [creating, setCreating] = useState(false)
   const create = useMutation({
     mutationFn: (n: { name: string; copyOf: number | null }) => api.createFormation({ name: n.name, copy_of: n.copyOf ?? undefined }),
@@ -76,7 +66,6 @@ export function FormationsPage() {
         }
       />
       <NewItemDialog
-        loading={isLoading}
         copyOnly
         open={creating}
         onOpenChange={setCreating}
@@ -90,22 +79,17 @@ export function FormationsPage() {
         copyHint={t('formations.copyOfHint')}
         chooseLabel={t('formations.choose')}
         placeholder={t('formations.search')}
-        groups={(query) => {
-          const all = (data?.items ?? []).filter((f) => !query || f.name.toLowerCase().includes(query) || String(f.id).includes(query))
-          const item = (f: Formation) => ({ key: f.id, icon: <LayoutGrid className="size-5 text-muted-foreground" />, title: f.name, subtitle: text(f.positions) })
-          return [
-            { label: t('formations.groupNew'), items: all.filter((f) => f.is_new).map(item) },
-            { label: t('formations.groupOriginal'), items: all.filter((f) => !f.is_new).map(item) },
-          ]
-        }}
-        chosen={(id) => data?.items.find((x) => x.id === id)?.name ?? `#${id}`}
+        source={{ kind: 'formations', fetcher: api.pickFormations }}
+        groupLabels={[t('formations.groupNew'), t('formations.groupOriginal')]}
+        toItem={(f) => ({ key: f.id, icon: <LayoutGrid className="size-5 text-muted-foreground" />, title: f.name, subtitle: text(f.positions) })}
+        chosen={(f) => f.name}
         onCreate={(n) => create.mutate(n)}
       />
-      <FilterBar active={!!q || origin !== ALL} onClear={() => (setQ(''), setOrigin(ALL))} loading={isFetching}>
-        <SearchInput value={q} onChange={setQ} placeholder={t('formations.search')} />
+      <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>
+        <SearchInput value={list.values.q} onChange={(v) => list.update({ q: v })} placeholder={t('formations.search')} />
         <FilterSelect
-          value={origin}
-          onChange={setOrigin}
+          value={list.values.origin}
+          onChange={(v) => list.update({ origin: v })}
           allLabel={t('list.originAll')}
           options={[
             { value: 'project', label: t('formations.originProject') },
@@ -116,14 +100,14 @@ export function FormationsPage() {
       <ScrollTable loading={isFetching} empty={!data}>
         <TableHeader>
           <TableRow>
-            <SortHead field="name" label={t('col.name')} state={sorted.state} />
+            <SortHead field="name" label={t('col.name')} state={sortState} />
             <TableHead className="w-full">{t('formations.colPositions')}</TableHead>
-            <SortHead field="teams" label={t('formations.colTeams')} state={sorted.state} className="text-center" />
-            <SortHead field="id" label="ID" state={sorted.state} className="text-center" />
+            <SortHead field="teams" label={t('formations.colTeams')} state={sortState} className="text-center" />
+            <SortHead field="id" label="ID" state={sortState} className="text-center" />
             <TableHead className="w-28" />
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody className={isFetching ? 'opacity-70' : undefined}>
           {rows.map((f) => (
             <TableRow key={f.id} className={f.is_new ? undefined : 'text-muted-foreground'}>
               <TableCell className="whitespace-nowrap">
@@ -149,7 +133,7 @@ export function FormationsPage() {
               </TableCell>
             </TableRow>
           ))}
-          {!isLoading && rows.length === 0 && (
+          {data && rows.length === 0 && (
             <TableRow>
               <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
                 {t('list.empty')}
@@ -158,6 +142,9 @@ export function FormationsPage() {
           )}
         </TableBody>
       </ScrollTable>
+      {data && (
+        <Pager page={data.page} pages={data.pages} total={data.total} size={data.size} onPage={(page, size) => list.update({ page, ...(size ? { size } : {}) }, false)} />
+      )}
     </div>
   )
 }

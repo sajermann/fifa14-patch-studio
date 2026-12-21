@@ -4,11 +4,17 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useI18n } from '@/i18n'
-import { SearchInput } from '@/lib/list'
+import { Pager, SearchInput } from '@/lib/list'
 
-/** Items shown in each group: a few at first, more for a search (the rest only comes by searching). */
-const FIRST = 10
-const FOUND = 50
+/** One page of the list, cut by the backend (search, order and page come from the API): the dialog shows the
+ * groups as they come and the arrows ask the caller for another page (no "per page" choice). */
+export interface PickerPage {
+  page: number
+  pages: number
+  total: number
+  size: number
+  onPage: (page: number) => void
+}
 
 export interface PickerItem<K> {
   key: K
@@ -24,7 +30,8 @@ export interface PickerGroup<K> {
 }
 
 /** The app's "add" dialog (the same as the Street Studio's): a search box and a list (optionally in groups) of items
- * with an image, a title, a line below it and an Add button. The caller filters by `query`; it stays open, so several
+ * with an image, a title, a line below it and an Add button. A list from the database comes a page at a time from
+ * the backend (`paged`, lib/pickerList.ts); the others are filtered by the caller with `query`; it stays open, so several
  * items can be added in a row (onPick may be async: its button spins meanwhile). */
 export function PickerDialog<K extends string | number>({
   open,
@@ -42,7 +49,7 @@ export function PickerDialog<K extends string | number>({
   loading,
   actionLabel,
   onPick,
-  everyItem,
+  paged,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -59,7 +66,7 @@ export function PickerDialog<K extends string | number>({
   loading?: boolean // the items (of this search) are still on the way
   actionLabel?: string // text of the item buttons (default: Add)
   onPick: (key: K) => unknown
-  everyItem?: boolean // no limit per group (groups that are not new / original items)
+  paged?: PickerPage // a page from the backend, with the arrows below the list
 }) {
   const { t } = useI18n()
   const [busy, setBusy] = useState<K>()
@@ -71,11 +78,11 @@ export function PickerDialog<K extends string | number>({
       setBusy(undefined)
     }
   }
-  const limit = everyItem ? undefined : query.trim() ? FOUND : FIRST
-  const shown = groups.filter((g) => g.items.length > 0).map((g) => ({ ...g, items: g.items.slice(0, limit) }))
+  const shown = groups.filter((g) => g.items.length > 0)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent width="md">
+      {/* one size for every picker, whatever it lists, its texts and while it loads: the list takes what is left */}
+      <DialogContent width="lg" className="flex h-[min(41rem,calc(100svh-2rem))] flex-col">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -83,8 +90,12 @@ export function PickerDialog<K extends string | number>({
         {header}
         <SearchInput value={query} onChange={onQuery} placeholder={placeholder} className="w-full" />
         {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
-        {/* fixed height: searching does not shrink the dialog (no flicker); many results scroll */}
-        <div className={cn('h-96 overflow-y-auto pr-3', loading && shown.length > 0 && 'opacity-60')} aria-busy={loading}>
+        {/* the rest of the dialog's height: searching does not shrink it (no flicker); many results scroll */}
+        <div
+          key={paged?.page} // a new page starts at its top
+          className={cn('min-h-0 flex-1 overflow-y-auto pr-3', loading && shown.length > 0 && 'opacity-60')}
+          aria-busy={loading}
+        >
           {loading && shown.length === 0 ? (
             <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
               <LoaderCircle className="size-4 animate-spin" /> {t(query.trim() ? 'common.searching' : 'common.loading')}
@@ -116,6 +127,10 @@ export function PickerDialog<K extends string | number>({
               </div>
             ))
           )}
+        </div>
+        {/* the arrows' row is always there (empty with nothing to page): every picker keeps the same height */}
+        <div className="min-h-8">
+          {paged && paged.total > 0 && <Pager page={paged.page} pages={paged.pages} total={paged.total} size={paged.size} fixedSize onPage={paged.onPage} />}
         </div>
       </DialogContent>
     </Dialog>

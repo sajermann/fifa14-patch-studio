@@ -3,7 +3,7 @@ import { Loader2, Plus } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
-import type { Equipment, EquipmentKind } from "@/api/types";
+import type { EquipmentKind } from "@/api/types";
 import { DateCells, DateHeads } from "@/components/common/dates";
 import { OriginalBadge } from "@/components/common/detail";
 import { NewItemDialog } from "@/components/common/NewItemDialog";
@@ -23,7 +23,6 @@ import {
   KINDS,
   OverLimitBadge,
   PatchLimitCount,
-  useEquipmentList,
   useEquipmentName,
   useEquipmentWarnings,
   useKindText,
@@ -39,17 +38,20 @@ import {
 import { useI18n } from "@/i18n";
 import { useFrom } from "@/lib/back";
 import {
-  ALL,
   FilterBar,
   FilterSelect,
   LIST_PAGE,
   ListPageHeader,
+  Pager,
   ScrollTable,
   SearchInput,
   SortHead,
-  useLocalSort,
+  useListState,
 } from "@/lib/list";
 import { toast } from "@/lib/notify";
+import { useList } from "@/state/queries";
+
+const FILTERS = ["q", "origin", "status"] as const;
 
 /** The boots, gloves or balls (the Street Studio's BootsPage / GlovesPage / BallsPage): the user's, then the game's
  * (original or edited), each with its picture, credits, who wears it and its code. */
@@ -62,43 +64,33 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
   const warningsOf = useEquipmentWarnings();
   const navKey = KINDS[kind].nav;
   const from = useFrom({ key: navKey });
-  const { data, isLoading, isFetching, error } = useEquipmentList(kind);
-  const [q, setQ] = useState("");
-  const [origin, setOrigin] = useState(ALL);
-  const [status, setStatus] = useState(ALL);
-  const query = q.trim().toLowerCase();
-  const filtered = (data?.items ?? []).filter(
-    (e) =>
-      (nameOf(e).toLowerCase().includes(query) ||
-        (e.credits || (e.is_new ? "" : "EA")).toLowerCase().includes(query) ||
-        String(e.code).includes(query)) &&
-      (origin === ALL ||
-        (origin === "project"
-          ? e.is_new
-          : origin === "edited"
-            ? e.edited
-            : !e.is_new)) &&
-      (status === ALL || (status === "hidden" ? e.hidden : !e.hidden)),
+  const list = useListState(FILTERS);
+  // filtered, sorted and paged by the backend: one request per page
+  const { data, isFetching, error } = useList(
+    "equipment",
+    { ...list.request, kind },
+    api.pickEquipment,
   );
-  const sorted = useLocalSort(filtered, {
-    name: (e) => nameOf(e),
-    credits: (e) => e.credits || (e.is_new ? "" : "EA"),
-    wearers: (e) => e.wearer_count,
-    id: (e) => e.code,
-    created_at: (e) => e.created_at,
-    updated_at: (e) => e.updated_at,
-  });
-  const items = sorted.rows;
-  // the user's items can be deleted, the game's edited ones restored, in bulk
-  const pickable = items.filter((e) => e.is_new || e.edited).map((e) => e.code);
-  const selection = useListSelection(pickable, pickable);
+  const items = data?.items ?? [];
+  // the user's items can be deleted, the game's edited ones restored, in bulk (every page)
+  const selection = useListSelection(
+    items.filter((e) => e.is_new || e.edited).map((e) => e.code),
+    data?.own_ids ?? [],
+  );
+  const sortState = {
+    sort: list.sort,
+    dir: list.dir,
+    update: list.update,
+    current: data?.sort ?? "",
+    currentDir: data?.dir ?? "",
+  };
   const [creating, setCreating] = useState(false);
   const create = useMutation({
     mutationFn: (n: { name: string; copyOf: number | null }) =>
       api.createEquipment(kind, { name: n.name, copy_of: n.copyOf ?? undefined }),
     onSuccess: (item) => {
       setCreating(false);
-      void qc.invalidateQueries({ queryKey: ["equipment", kind] });
+      void qc.invalidateQueries({ queryKey: ["equipment"] });
       navigate(equipmentPath(kind, item.code), { state: from.state });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -106,8 +98,7 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
   const hide = useMutation({
     mutationFn: ({ code, hidden }: { code: number; hidden: boolean }) =>
       api.setEquipmentHidden(kind, code, hidden),
-    onSuccess: () =>
-      void qc.invalidateQueries({ queryKey: ["equipment", kind] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["equipment"] }),
     onError: (e: Error) => toast.error(e.message),
   });
   return (
@@ -132,7 +123,6 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
         }
       />
       <NewItemDialog
-        loading={isLoading}
         open={creating}
         onOpenChange={setCreating}
         title={k("new")}
@@ -145,40 +135,30 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
         copyHint={t("equipment.copyOfHint")}
         chooseLabel={k("choose")}
         placeholder={k("search")}
-        groups={(query) => {
-          const all = (data?.items ?? []).filter(
-            (e) => !query || nameOf(e).toLowerCase().includes(query) || String(e.code).includes(query),
-          );
-          const item = (e: Equipment) => ({
-            key: e.code,
-            icon: <EquipmentThumb kind={kind} item={e} />,
-            title: nameOf(e),
-            subtitle: t("equipment.code", { code: e.code }),
-          });
-          return [
-            { label: k("groupNew"), items: all.filter((e) => e.is_new).map(item) },
-            { label: k("groupOriginal"), items: all.filter((e) => !e.is_new).map(item) },
-          ];
-        }}
-        chosen={(code) => {
-          const e = data?.items.find((x) => x.code === code);
-          return (
-            <>
-              <EquipmentThumb kind={kind} item={e} code={code} className="h-5 w-8" /> {e ? nameOf(e) : `#${code}`}
-            </>
-          );
-        }}
+        source={{ kind: "equipment", fetcher: api.pickEquipment, params: { kind } }}
+        groupLabels={[k("groupNew"), k("groupOriginal")]}
+        toItem={(e) => ({
+          key: e.code,
+          icon: <EquipmentThumb kind={kind} item={e} />,
+          title: nameOf(e),
+          subtitle: t("equipment.code", { code: e.code }),
+        })}
+        chosen={(e) => (
+          <>
+            <EquipmentThumb kind={kind} item={e} className="h-5 w-8" /> {nameOf(e)}
+          </>
+        )}
         onCreate={(n) => create.mutate(n)}
       />
-      <FilterBar
-        active={!!q || origin !== ALL || status !== ALL}
-        onClear={() => (setQ(""), setOrigin(ALL), setStatus(ALL))}
-        loading={isFetching}
-      >
-        <SearchInput value={q} onChange={setQ} placeholder={k("search")} />
+      <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>
+        <SearchInput
+          value={list.values.q}
+          onChange={(v) => list.update({ q: v })}
+          placeholder={k("search")}
+        />
         <FilterSelect
-          value={origin}
-          onChange={setOrigin}
+          value={list.values.origin}
+          onChange={(v) => list.update({ origin: v })}
           allLabel={t("list.originAll")}
           options={[
             { value: "project", label: t("equipment.originProject") },
@@ -187,8 +167,8 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
           ]}
         />
         <FilterSelect
-          value={status}
-          onChange={setStatus}
+          value={list.values.status}
+          onChange={(v) => list.update({ status: v })}
           allLabel={t("equipment.statusAll")}
           options={[
             { value: "in", label: t("equipment.statusInPatch") },
@@ -211,33 +191,33 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
             <SortHead
               field="name"
               label={t("col.name")}
-              state={sorted.state}
+              state={sortState}
               className="w-full"
             />
             <SortHead
               field="credits"
               label={k("colCredits")}
-              state={sorted.state}
+              state={sortState}
               className="text-right"
             />
             <SortHead
               field="wearers"
               label={k("colWearers")}
-              state={sorted.state}
+              state={sortState}
               className="text-center"
             />
             <SortHead
               field="id"
               label="ID"
-              state={sorted.state}
+              state={sortState}
               className="text-center"
             />
-            <DateHeads sort={sorted.state} />
+            <DateHeads sort={sortState} />
             <TableHead className="w-28" />
             <TableHead className="w-12" />
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody className={isFetching ? "opacity-70" : undefined}>
           {items.map((e) => (
             <TableRow
               key={e.code}
@@ -311,7 +291,7 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
               </TableCell>
             </TableRow>
           ))}
-          {!isLoading && items.length === 0 && (
+          {(data || error) && items.length === 0 && (
             <TableRow>
               <TableCell
                 colSpan={10}
@@ -325,6 +305,17 @@ export function EquipmentListPage({ kind }: { kind: EquipmentKind }) {
           )}
         </TableBody>
       </ScrollTable>
+      {data && (
+        <Pager
+          page={data.page}
+          pages={data.pages}
+          total={data.total}
+          size={data.size}
+          onPage={(page, size) =>
+            list.update({ page, ...(size ? { size } : {}) }, false)
+          }
+        />
+      )}
       <SelectAllDialog selection={selection} />
     </div>
   );

@@ -34,17 +34,15 @@ export function StadiumPickerDialog({
   description?: string
 }) {
   const { t } = useI18n()
-  const [q, setQ] = useState('')
-  const { created, game, loading } = usePickerList({
+  const list = usePickerList({
     kind: 'stadiums',
-    q,
     fetcher: api.stadiums,
     params: { sort: 'name' },
-    open,
-    keep: (s) => s.id !== current,
+    open
   })
+  const { created, game } = list
   const toItem = (s: (typeof game)[number]) => ({
-    key: s.id,
+    key: s.id, disabled: s.id === current,
     icon:
       s.picture !== null ? (
         <StadiumImage id={s.id} variant={s.picture} size={128} className="h-7 w-24 rounded object-cover" />
@@ -61,14 +59,15 @@ export function StadiumPickerDialog({
       open={open}
       onOpenChange={(o) => {
         onOpenChange(o)
-        if (!o) setQ('')
+        if (!o) list.reset()
       }}
       title={title ?? t('team.stadiumPickTitle')}
       description={description ?? t('team.stadiumPickDescription')}
       placeholder={t('stadiums.search')}
-      query={q}
-      onQuery={setQ}
-      loading={loading}
+      query={list.query}
+      onQuery={list.onQuery}
+      loading={list.loading}
+      paged={list.paged}
       groups={[
         { label: t('stadiums.newStadiums'), items: created.map(toItem) },
         { label: t('stadiums.originalStadiums'), items: game.map(toItem) },
@@ -78,7 +77,7 @@ export function StadiumPickerDialog({
       onPick={(sid) => {
         onPick(sid)
         onOpenChange(false)
-        setQ('')
+        list.reset()
       }}
     />
   )

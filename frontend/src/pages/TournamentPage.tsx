@@ -33,6 +33,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useI18n, type MessageKey } from '@/i18n'
 import { BackButton, useBack, useKeepBack, useTabParam } from '@/lib/back'
 import { toast } from '@/lib/notify'
+import { usePickerList } from '@/lib/pickerList'
 import { useStatus, useToken } from '@/state/queries'
 
 const TABS = ['data', 'teams', 'format', 'calendar', 'trophy'] as const
@@ -44,31 +45,26 @@ type PendingPicture = { data: string; url: string } | 'remove' | null
 /** A trophy of the game picked in the dialog (its picture and its 3D model). */
 function GameTrophyDialog({ open, onOpenChange, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; onPick: (id: number) => void }) {
   const { t } = useI18n()
-  const [q, setQ] = useState('')
-  const { data, isLoading } = useTournaments()
-  const wanted = q.trim().toLowerCase()
-  // one line per trophy: some tournaments of the game share theirs
-  const trophies = [...new Map((data?.items ?? []).filter((r) => !r.is_new).map((r) => [r.trophy, r])).values()]
+  // one line per trophy (some tournaments of the game share theirs), a page at a time from the backend
+  const list = usePickerList({ kind: 'tournaments', fetcher: api.pickTrophies, open })
   return (
     <PickerDialog
       open={open}
       onOpenChange={(o) => {
         onOpenChange(o)
-        if (!o) setQ('')
+        if (!o) list.reset()
       }}
       title={t('tournament.gameTrophy')}
       description={t('tournament.gameTrophyHint')}
       placeholder={t('tournaments.search')}
-      query={q}
-      onQuery={setQ}
-      loading={isLoading}
-      everyItem
+      query={list.query}
+      onQuery={list.onQuery}
+      loading={list.loading}
+      paged={list.paged}
       groups={[
         {
           label: t('tournament.gameTrophies'),
-          items: trophies
-            .filter((r) => !wanted || `${r.name} ${r.trophy}`.toLowerCase().includes(wanted))
-            .map((r) => ({ key: r.trophy, icon: <TrophyImage id={r.trophy} gameOnly size={128} className="size-12" />, title: r.name, subtitle: r.country ?? t('tournament.international') })),
+          items: list.items.map((r) => ({ key: r.trophy, icon: <TrophyImage id={r.trophy} gameOnly size={128} className="size-12" />, title: r.name, subtitle: r.country ?? t('tournament.international') })),
         },
       ]}
       empty={t('field.pick.empty')}
@@ -76,6 +72,7 @@ function GameTrophyDialog({ open, onOpenChange, onPick }: { open: boolean; onOpe
       onPick={(id) => {
         onPick(id)
         onOpenChange(false)
+        list.reset()
       }}
     />
   )

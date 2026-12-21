@@ -1,15 +1,19 @@
 import { ChevronDown } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { CreateDialog } from '@/components/common/create'
-import { PickerDialog, type PickerGroup } from '@/components/common/PickerDialog'
+import type { ListParams } from '@/api/client'
+import type { PickPage } from '@/api/types'
+import { PickerDialog, type PickerItem } from '@/components/common/PickerDialog'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
+import { usePickerList } from '@/lib/pickerList'
 import { cn } from '@/lib/utils'
 
-/** "New …" of the lists without a dialog of their own (boards, boots, gloves, balls), laid out like "New team": the
- * name, then from scratch (blank) or a copy of an item picked from the list (`groups` for the search `query`;
- * `chosen` = how the picked one shows on its button). */
-export function NewItemDialog({
+/** "New …" of the lists without a dialog of their own (boards, boots, gloves, balls, fonts, formations), laid out like
+ * "New team": the name, then from scratch (blank) or a copy of an item picked from the list (`source`: its picker
+ * list, a page at a time from the backend; `toItem` = a line of the dialog, `chosen` = how the picked one shows on
+ * its button). */
+export function NewItemDialog<T extends object>({
   open,
   onOpenChange,
   title,
@@ -22,9 +26,10 @@ export function NewItemDialog({
   copyHint,
   chooseLabel,
   placeholder,
-  groups,
+  source,
+  groupLabels,
+  toItem,
   chosen,
-  loading,
   onCreate,
   copyOnly = false,
 }: {
@@ -40,19 +45,21 @@ export function NewItemDialog({
   copyHint: string
   chooseLabel: string
   placeholder: string
-  groups: (query: string) => PickerGroup<number>[]
-  chosen: (id: number) => ReactNode
-  /** the list to copy from is still on the way */
-  loading?: boolean
+  source: { kind: string; fetcher: (p: ListParams) => Promise<PickPage<T>>; params?: ListParams }
+  /** the two groups: the user's items, the game's */
+  groupLabels: [string, string]
+  toItem: (row: T) => PickerItem<number>
+  chosen: (row: T) => ReactNode
   onCreate: (item: { name: string; copyOf: number | null }) => void
   /** an item is always a copy of another (no "from scratch") */
   copyOnly?: boolean
 }) {
   const { t } = useI18n()
   const [mode, setMode] = useState<'scratch' | 'copy'>(copyOnly ? 'copy' : 'scratch')
-  const [copyOf, setCopyOf] = useState<number | null>(null)
+  const [copyOf, setCopyOf] = useState<T | null>(null)
   const [picking, setPicking] = useState(false)
-  const [q, setQ] = useState('')
+  const list = usePickerList({ ...source, open: picking })
+  const keyOf = (row: T) => toItem(row).key
   const choice = (value: 'scratch' | 'copy', text: string, hint: string) => (
     <button
       type="button"
@@ -76,7 +83,7 @@ export function NewItemDialog({
         label={label}
         maxLength={maxLength}
         pending={pending}
-        onCreate={(name) => (mode === 'copy' && copyOf === null ? setPicking(true) : onCreate({ name, copyOf: mode === 'copy' ? copyOf : null }))}
+        onCreate={(name) => (mode === 'copy' && copyOf === null ? setPicking(true) : onCreate({ name, copyOf: mode === 'copy' && copyOf ? keyOf(copyOf) : null }))}
       >
         {copyOnly ? (
           <p className="pt-2 text-xs text-muted-foreground">{copyHint}</p>
@@ -101,21 +108,25 @@ export function NewItemDialog({
         open={picking}
         onOpenChange={(o) => {
           setPicking(o)
-          if (!o) setQ('')
+          if (!o) list.reset()
         }}
         title={chooseLabel}
         description={copyHint}
         placeholder={placeholder}
-        query={q}
-        onQuery={setQ}
-        groups={groups(q.trim().toLowerCase())}
-        loading={loading}
+        query={list.query}
+        onQuery={list.onQuery}
+        groups={[
+          { label: groupLabels[0], items: list.created.map(toItem) },
+          { label: groupLabels[1], items: list.game.map(toItem) },
+        ]}
+        loading={list.loading}
+        paged={list.paged}
         empty={t('field.pick.empty')}
         actionLabel={t('field.pick.choose')}
         onPick={(id) => {
-          setCopyOf(id)
+          setCopyOf(list.items.find((r) => keyOf(r) === id) ?? null)
           setPicking(false)
-          setQ('')
+          list.reset()
         }}
       />
     </>

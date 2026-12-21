@@ -21,26 +21,28 @@ import { useStatus, useToken } from '@/state/queries'
 /** Dialog: every league the team is not in yet, with a search; the team stays in its other leagues. */
 function AddLeagueDialog({ open, onOpenChange, chosen, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; chosen: number[]; onPick: (id: number) => void }) {
   const { t } = useI18n()
-  const [q, setQ] = useState('')
-  const { created, game, loading } = usePickerList({
+  const list = usePickerList({
     kind: 'leagues',
-    q,
     fetcher: api.leagues,
     params: { sort: 'name' },
-    open,
-    keep: (l) => !chosen.includes(l.id),
+    open
   })
-  const toItem = (l: LeagueRow) => ({ key: l.id, icon: <LeagueImage id={l.id} size={64} available={!!l.has_logo} className="size-8" />, title: l.name, subtitle: l.country ?? '—' })
+  const { created, game } = list
+  const toItem = (l: LeagueRow) => ({ key: l.id, disabled: chosen.includes(l.id), icon: <LeagueImage id={l.id} size={64} available={!!l.has_logo} className="size-8" />, title: l.name, subtitle: l.country ?? '—' })
   return (
     <PickerDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(o) => {
+        onOpenChange(o)
+        if (!o) list.reset()
+      }}
       title={t('team.addLeagueTitle')}
       description={t('team.addLeagueDescription')}
       placeholder={t('leagues.search')}
-      query={q}
-      onQuery={setQ}
-      loading={loading}
+      query={list.query}
+      onQuery={list.onQuery}
+      loading={list.loading}
+      paged={list.paged}
       groups={[
         { label: t('leagues.newLeagues'), items: created.map(toItem) },
         { label: t('leagues.originalLeagues'), items: game.map(toItem) },

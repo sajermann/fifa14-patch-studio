@@ -20,10 +20,18 @@ export function useToken() {
   return useStatus().data?.game.token ?? ''
 }
 
-export function useList<T>(kind: 'countries' | 'leagues' | 'teams' | 'players' | 'stadiums', params: ListParams, fetcher: (p: ListParams) => Promise<T>) {
+/** `enabled` false: no request (e.g. a picker dialog that is closed). `scope`: a query of its own even with the same
+ * params as another list (a picker over a list page: sharing the query, the page's loading bar ran with the picker's
+ * requests); still under `kind`, so invalidating the kind refreshes it too. */
+export function useList<T>(
+  kind: string, // the first part of the query key: invalidating it refreshes the list
+  params: ListParams,
+  fetcher: (p: ListParams) => Promise<T>,
+  { enabled = true, scope = 'page' }: { enabled?: boolean; scope?: string } = {},
+) {
   const token = useToken()
   const lang = useStatus().data?.names_language
-  return useQuery({ queryKey: [kind, token, lang, params], queryFn: () => fetcher(params), placeholderData: keepPreviousData, enabled: !!token })
+  return useQuery({ queryKey: [kind, token, lang, params, scope], queryFn: () => fetcher(params), placeholderData: keepPreviousData, enabled: !!token && enabled })
 }
 
 export function useOptions() {

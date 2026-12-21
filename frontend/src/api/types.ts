@@ -513,6 +513,44 @@ export interface SquadRow {
   hidden?: boolean
 }
 
+/** One page of a list, as the picker dialogs read it (the lists of the screens add their order and selection). */
+export type PickPage<T> = Pick<Page<T>, 'items' | 'total' | 'page' | 'size' | 'pages'>
+
+/** A board of its list and the pickers (GET /api/picker/adboards): `uses` = a game board: where the game itself shows it. */
+export type AdboardRow = Adboard & { uses: number | null }
+
+/** A page of the equipment (GET /api/picker/equipment/{kind}; kind 'fonts' = both kinds of font, `own_ids` keyed as the
+ * Fonts screen's lines). Each kind's `limits`; one kind: its `limit` and `free` codes too. */
+export type EquipmentPage = Page<Equipment> & {
+  limits: Partial<Record<EquipmentKind, PatchLimit | null>>
+  limit?: PatchLimit | null
+  free?: number
+}
+
+/** A line of the kit font picker (GET /api/picker/kit-fonts): a number font says its color closest to the kit's. */
+export interface KitFontPick {
+  id: number
+  name: string | null
+  is_new: boolean
+  near: { color: number; far: number; rgb: number[] | null } | null
+}
+
+/** A line of the game's trophies picker (GET /api/picker/trophies). */
+export interface TrophyPick {
+  trophy: number
+  name: string
+  country: string | null
+}
+
+/** A line of the tournament's league picker (GET /api/picker/tournament-leagues). */
+export interface TournamentLeaguePick {
+  id: number
+  name: string
+  level: number | null
+  countries: string[]
+  teams: number
+}
+
 /** A formation a team may take: one of the game's 33, or one the user created (`is_new`, the Formations screen;
  * `teams` = how many teams have it): the position code of each of the 11 slots. */
 export interface Formation {
@@ -1396,6 +1434,10 @@ export interface TournamentList {
   competitions: number
   max_competitions: number
 }
+
+/** One page of the Tournaments screen (/api/picker/tournaments): the list's page, what its header and settings show,
+ * and the countries of every tournament (for the filter). */
+export type TournamentPage = Page<TournamentRow> & Omit<TournamentList, 'items'> & { countries: { id: number; name: string }[] }
 
 export interface TournamentOptions {
   countries: { id: number; name: string }[]

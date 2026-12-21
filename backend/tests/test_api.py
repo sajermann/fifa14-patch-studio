@@ -398,6 +398,9 @@ def test_hide_and_league_in_several_countries(client):
     # one Hide (as in the Street Studio): an original hidden = hidden in the game by the project
     league = client.put(f'/api/leagues/{lid}/hidden', json={'hidden': True}).json()
     assert league['hidden'] and not league['game_hidden']
+    # "listed" = the ones the game lists: a league hidden by the user stays, none the game leaves out comes
+    listed = client.get('/api/leagues', params={'status': 'listed', 'size': 100}).json()['items']
+    assert lid in [x['id'] for x in listed] and not any(x['game_hidden'] for x in listed)
     assert client.put(f'/api/leagues/{lid}/hidden', json={'hidden': False}).json()['hidden'] is False
     for cid in (54, 52):
         assert client.put(f'/api/countries/{cid}/hidden', json={'hidden': True}).json()['hidden']

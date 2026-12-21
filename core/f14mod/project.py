@@ -726,6 +726,15 @@ class Project:
         finally:
             con.close()
 
+    def all_dates(self, kind: str) -> dict[int, tuple[int | None, int | None]]:
+        """{id: (created at, updated at)} of every entity of a kind with dates (dates() of a whole list at once)."""
+        con = self.connect()
+        try:
+            return {r[0]: (r[1], r[2]) for r in con.execute(
+                'SELECT id, created_at, updated_at FROM dates WHERE kind = ?', (kind,))}
+        finally:
+            con.close()
+
     # ---- where imported entities came from (f14mod.share) ------------------------------------------------------
 
     def uid(self, create: bool = True) -> str | None:
@@ -1357,6 +1366,18 @@ class Project:
             return {kind: [r[0] for r in con.execute(
                 f'SELECT {column} FROM {table} WHERE adboard_id = ? ORDER BY {column}', (adboard_id,))]
                 for kind, (table, column) in ADBOARD_LINKS.items()}
+        finally:
+            con.close()
+
+    def all_adboard_users(self) -> dict[int, dict[str, list[int]]]:
+        """{board: adboard_users(board)} of every board in use (a whole list at once)."""
+        con = self.connect()
+        try:
+            out: dict[int, dict[str, list[int]]] = {}
+            for kind, (table, column) in ADBOARD_LINKS.items():
+                for board, oid in con.execute(f'SELECT adboard_id, {column} FROM {table} ORDER BY {column}'):
+                    out.setdefault(board, {k: [] for k in ADBOARD_LINKS})[kind].append(oid)
+            return out
         finally:
             con.close()
 

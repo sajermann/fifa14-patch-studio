@@ -11,23 +11,20 @@ import { HiddenByProjectBadge, HideButton, OutOfPatchBadge, useHide } from '@/co
 import { TrophyImage } from '@/components/common/pictures'
 import { BulkActions, RowCheckbox, SelectAllCheckbox, SelectAllDialog, useListSelection } from '@/components/common/selection'
 import { NewTournamentDialog } from '@/components/tournament/NewTournamentDialog'
-import { useDayText, useTournaments } from '@/components/tournament/rules'
+import { useDayText } from '@/components/tournament/rules'
 import { TournamentSettingsDialog } from '@/components/tournament/TournamentSettingsDialog'
 import { Button } from '@/components/ui/button'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { hasMessage, useI18n, type MessageKey } from '@/i18n'
 import { useFrom } from '@/lib/back'
-import { FilterBar, FilterSelect, LIST_PAGE, ListPageHeader, ScrollTable, SearchInput, SortHead, useListState, useLocalSort } from '@/lib/list'
+import { FilterBar, FilterSelect, LIST_PAGE, ListPageHeader, Pager, ScrollTable, SearchInput, SortHead, useListState } from '@/lib/list'
 import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
+import { useList } from '@/state/queries'
 
 /** `new` = a league whose tournament is being created (the league page's button opens the dialog with it). */
 const FILTERS = ['q', 'country', 'format', 'origin', 'status'] as const
 const INTERNATIONAL = 'international'
-
-const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-/** In the patch: an original that stays, or one of the user's that can be made. */
-const inPatch = (r: TournamentRow) => (r.is_new ? !r.hidden && !r.error : !r.out)
 
 /** The tournaments of the Tournament Mode (laid out like the leagues list): the user's, then the game's, which are only
  * shown or hidden. */
@@ -39,33 +36,14 @@ export function TournamentsPage() {
   const day = useDayText()
   const list = useListState(FILTERS)
   const fromLeague = useListState(['league'] as const)
-  const { data, isFetching } = useTournaments()
-  const all = data?.items ?? []
+  // filtered, sorted and paged by the backend: one request per page
+  const { data, isFetching } = useList('tournaments', list.request, api.pickTournaments)
+  const rows = data?.items ?? []
   const { q, country, format, origin, status } = list.values
-  const wanted = fold(q.trim())
   const formatName = (f: string | null) => (f && hasMessage(`tournament.format.${f}`) ? t(`tournament.format.${f}` as MessageKey) : '—')
   const countryName = (r: TournamentRow) => (r.country_id === null ? t('tournament.international') : (r.country ?? `#${r.country_id}`))
-  const filtered = all.filter(
-    (r) =>
-      (!wanted || fold(`${r.name} ${r.id} ${countryName(r)}`).includes(wanted)) &&
-      (!country || (country === INTERNATIONAL ? r.country_id === null : String(r.country_id) === country)) &&
-      (!format || r.format === format) &&
-      (!origin || (origin === 'project' ? r.is_new : !r.is_new)) &&
-      (!status || (status === 'problem' ? !!r.error && !r.hidden : status === 'visible' ? inPatch(r) : !inPatch(r))),
-  )
-  const sorted = useLocalSort(filtered, {
-    name: (r) => r.name,
-    country: countryName,
-    format: (r) => formatName(r.format),
-    teams: (r) => r.teams,
-    first: (r) => r.first,
-    last: (r) => r.last,
-    id: (r) => r.id,
-    created_at: (r) => r.created_at,
-    updated_at: (r) => r.updated_at,
-  })
-  const own = filtered.filter((r) => r.is_new).map((r) => r.id)
-  const selection = useListSelection(own, own)
+  const selection = useListSelection(rows.filter((r) => r.is_new).map((r) => r.id), data?.own_ids ?? [])
+  const sortState = { sort: list.sort, dir: list.dir, update: list.update, current: data?.sort ?? '', currentDir: data?.dir ?? '' }
   const hide = useHide('tournament', ['tournaments', 'tournament'])
   const [creating, setCreating] = useState(false)
   const [settings, setSettings] = useState(false)
@@ -84,7 +62,6 @@ export function TournamentsPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   })
-  const countries = [...new Map(all.filter((r) => r.country_id !== null).map((r) => [r.country_id, countryName(r)])).entries()].sort((a, b) => a[1].localeCompare(b[1]))
   const over = !!data && data.competitions > data.max_competitions
   return (
     <div className={LIST_PAGE}>
@@ -114,7 +91,7 @@ export function TournamentsPage() {
           value={country}
           onChange={(v) => list.update({ country: v })}
           allLabel={t('filter.allCountries')}
-          options={[{ value: INTERNATIONAL, label: t('tournament.international') }, ...countries.map(([id, name]) => ({ value: String(id), label: name }))]}
+          options={[{ value: INTERNATIONAL, label: t('tournament.international') }, ...(data?.countries ?? []).map((c) => ({ value: String(c.id), label: c.name }))]}
         />
         <FilterSelect
           value={format}
@@ -150,20 +127,20 @@ export function TournamentsPage() {
               <SelectAllCheckbox selection={selection} />
             </TableHead>
             <TableHead className="w-12" />
-            <SortHead field="name" label={t('col.name')} state={sorted.state} />
-            <SortHead field="country" label={t('col.country')} state={sorted.state} className="text-right" />
-            <SortHead field="format" label={t('tournaments.colFormat')} state={sorted.state} />
-            <SortHead field="teams" label={t('col.teams')} state={sorted.state} className="text-center" />
-            <SortHead field="first" label={t('tournaments.colFirst')} state={sorted.state} />
-            <SortHead field="last" label={t('tournaments.colLast')} state={sorted.state} />
-            <SortHead field="id" label={t('col.id')} state={sorted.state} className="text-center" />
-            <DateHeads sort={sorted.state} />
+            <SortHead field="name" label={t('col.name')} state={sortState} />
+            <SortHead field="country" label={t('col.country')} state={sortState} className="text-right" />
+            <SortHead field="format" label={t('tournaments.colFormat')} state={sortState} />
+            <SortHead field="teams" label={t('col.teams')} state={sortState} className="text-center" />
+            <SortHead field="first" label={t('tournaments.colFirst')} state={sortState} />
+            <SortHead field="last" label={t('tournaments.colLast')} state={sortState} />
+            <SortHead field="id" label={t('col.id')} state={sortState} className="text-center" />
+            <DateHeads sort={sortState} />
             <TableHead className="w-28" />
             <TableHead className="w-16" />
           </TableRow>
         </TableHeader>
         <TableBody>
-          {sorted.rows.map((r) => (
+          {rows.map((r) => (
             <TableRow key={r.id} className={r.is_new ? undefined : 'text-muted-foreground'}>
               <TableCell>{r.is_new && <RowCheckbox selection={selection} value={r.id} />}</TableCell>
               <TableCell>
@@ -203,7 +180,7 @@ export function TournamentsPage() {
               </TableCell>
             </TableRow>
           ))}
-          {data && sorted.rows.length === 0 && (
+          {data && rows.length === 0 && (
             <TableRow>
               <TableCell colSpan={13} className="py-10 text-center text-muted-foreground">
                 {t('list.empty')}
@@ -212,6 +189,7 @@ export function TournamentsPage() {
           )}
         </TableBody>
       </ScrollTable>
+      {data && <Pager page={data.page} pages={data.pages} total={data.total} size={data.size} onPage={(page, size) => list.update({ page, ...(size ? { size } : {}) }, false)} />}
       <NewTournamentDialog open={creating || !!league} league={league} onOpenChange={(o) => (o ? setCreating(true) : closeNew())} pending={create.isPending} onCreate={(n) => create.mutate(n)} />
       <TournamentSettingsDialog open={settings} onOpenChange={setSettings} list={data} />
       <SelectAllDialog selection={selection} />

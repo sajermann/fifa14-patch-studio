@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus, RotateCcw, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { api } from "@/api/client";
-import type { Equipment, FontColor, KitFonts } from "@/api/types";
+import type { Equipment, FontColor, KitFontPick, KitFonts } from "@/api/types";
 import {
   PickerDialog,
   type PickerItem,
@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select";
 import { useI18n } from "@/i18n";
 import { toast } from "@/lib/notify";
+import { usePickerList } from "@/lib/pickerList";
 import { cn } from "@/lib/utils";
 import { useToken } from "@/state/queries";
 
@@ -370,15 +371,7 @@ export function useKitFonts() {
   }).data;
 }
 
-/** How different two colors look ("redmean": close enough to the eye to tell which of a few is the closest). */
-function apart(a: number[], b: number[]) {
-  const r = (a[0] + b[0]) / 2;
-  const [dr, dg, db] = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-  return Math.sqrt(
-    (2 + r / 256) * dr * dr + 4 * dg * dg + (2 + (255 - r) / 256) * db * db,
-  );
-}
-const SAME_COLOR = 60; // under it, the eye takes both for the same color
+const SAME_COLOR = 60; // under it, the eye takes both for the same color (the backend's SAME_COLOR, f14api.main)
 
 /** The color a kit's number shows now: its file's, else the code's usual one. */
 const inkOf = (fonts: KitFonts | undefined, font: number, color: number) =>
@@ -448,25 +441,20 @@ export function KitFontPicker({
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
   const number = kind === "numberfont";
+  // a number font: each line says its color closest to the kit's (the backend puts the same color first)
+  const pick = usePickerList({
+    kind: "kit-fonts",
+    fetcher: api.pickKitFonts,
+    params: { kind, font: number ? value : undefined, color: number ? color : undefined },
+    open,
+  });
   const thumb = (id: number) => (
     <EquipmentThumb
       kind={kind}
       item={{ code: id, picture: null, version: fonts?.stamp ?? 0 }}
     />
   );
-  const ink = number ? inkOf(fonts, value, color ?? 0) : null;
-  /** the color code of a font closest to the kit's color */
-  const closest = (id: number) => {
-    let best: { color: number; far: number } | null = null;
-    for (const c of fonts?.number[id] ?? []) {
-      const rgb = fonts?.inks[id]?.[c];
-      const far = rgb && ink ? apart(rgb, ink) : c === color ? 0 : 1000;
-      if (!best || far < best.far) best = { color: c, far };
-    }
-    return best;
-  };
   const known = number
     ? Object.keys(fonts?.number ?? {}).map((id) => ({
         id: Number(id),
@@ -474,33 +462,17 @@ export function KitFontPicker({
         is_new: !!fonts?.number_new.includes(Number(id)),
       }))
     : (fonts?.name ?? []);
-  const titleOf = (id: number) => {
-    const name = known.find((f) => f.id === id)?.name;
-    return name ? `${id} · ${name}` : String(id);
+  const titleOf = (id: number, name?: string | null) => {
+    const shown = name === undefined ? known.find((f) => f.id === id)?.name : name;
+    return shown ? `${id} · ${shown}` : String(id);
   };
-  const q = query.trim().toLowerCase();
-  const found = open
-    ? known
-        .filter(
-          (f) =>
-            !q ||
-            String(f.id) === q ||
-            (f.name ?? "").toLowerCase().includes(q),
-        )
-        .map((f) => ({ ...f, near: number ? closest(f.id) : null }))
-        .sort(
-          (a, b) =>
-            Number((a.near?.far ?? 0) > SAME_COLOR) -
-              Number((b.near?.far ?? 0) > SAME_COLOR) || a.id - b.id,
-        )
-    : [];
-  const entry = (f: (typeof found)[number]): PickerItem<number> => ({
+  const entry = (f: KitFontPick): PickerItem<number> => ({
     key: f.id,
     icon: thumb(f.id),
-    title: titleOf(f.id),
+    title: titleOf(f.id, f.name),
     subtitle: f.near ? (
       <span className="flex items-center gap-1.5">
-        <Swatch rgb={fonts?.inks[f.id]?.[f.near.color]} />
+        <Swatch rgb={f.near.rgb} />
         {t(
           f.near.far <= SAME_COLOR ? "kit.fontSameColor" : "kit.fontOtherColor",
           { n: f.near.color },
@@ -513,40 +485,37 @@ export function KitFontPicker({
       <Button
         variant="outline"
         className="w-full justify-start gap-2 px-2 font-normal"
-        onClick={() => {
-          setQuery("");
-          setOpen(true);
-        }}
+        onClick={() => setOpen(true)}
       >
         {thumb(value)}
         <span className="truncate">{titleOf(value)}</span>
       </Button>
       <PickerDialog<number>
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={(o) => {
+          setOpen(o);
+          if (!o) pick.reset();
+        }}
         title={t(number ? "kit.pickNumberFont" : "kit.pickNameFont")}
         description={t(
           number ? "kit.pickNumberFontHint" : "kit.pickNameFontHint",
         )}
         placeholder={t("numberfonts.search")}
-        query={query}
-        onQuery={setQuery}
+        query={pick.query}
+        onQuery={pick.onQuery}
         groups={[
-          {
-            label: t("fonts.groupNew"),
-            items: found.filter((f) => f.is_new).map(entry),
-          },
-          {
-            label: t("fonts.groupOriginal"),
-            items: found.filter((f) => !f.is_new).map(entry),
-          },
+          { label: t("fonts.groupNew"), items: pick.created.map(entry) },
+          { label: t("fonts.groupOriginal"), items: pick.game.map(entry) },
         ]}
-        loading={!fonts}
+        loading={pick.loading}
+        paged={pick.paged}
         empty={t("fonts.noneFiltered")}
         actionLabel={t("playerBoots.pick")}
         onPick={(id) => {
-          onChange(id, number ? (closest(id)?.color ?? color) : undefined);
+          const near = pick.items.find((f) => f.id === id)?.near;
+          onChange(id, number ? (near?.color ?? color) : undefined);
           setOpen(false);
+          pick.reset();
         }}
       />
     </>

@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from f14mod import adboards, images, rx3
 from f14mod.project import ADBOARD_PICTURE, GAME_ADBOARD_MAX
 
-from . import queries
+from . import paging, queries
 from .main import ApiError, app, db, game, lang, project, team_detail
 
 NAME_MAX = 60
@@ -108,6 +108,47 @@ def list_adboards():
     with db() as con:
         items = [_detail(bid, con) for bid in ids]
     return {'items': items, 'size': list(adboards.SIZE), 'bands': adboards.BANDS, 'default_board': adboards.DEFAULT_BOARD}
+
+
+ADBOARD_ORIGINS = ('project', 'original', 'edited')
+
+
+@app.get('/api/picker/adboards')
+def pick_adboards(q: str = '', origin: Optional[str] = None, sort: Optional[str] = None, dir: Optional[str] = None,
+                  page: int = 1, size: int = paging.DEFAULT_PAGE_SIZE):
+    """The boards, a page at a time (the Boards screen and the picker dialogs): the user's, then the game's edited
+    ones, then the untouched, by name or ID; `origin` = project (created), original (the game's) or edited. Each line
+    is the board's whole (its teams and leagues) and `uses`: where the game itself shows one of its boards."""
+    p = project()
+    created = p.created('adboard')
+    users = p.all_adboard_users()
+    dates = p.all_dates('adboard')
+    wanted = paging.words(q)
+    rows = []
+    for bid in created + _game_boards():
+        new = bid in created
+        name = (p.fields('adboard', bid).get('name') or '') if new else ''
+        if not paging.found(wanted, name, bid):
+            continue
+        edited = not new and p.picture('adboard', bid, ADBOARD_PICTURE) is not None
+        if origin in ADBOARD_ORIGINS and not (new if origin == 'project' else edited if origin == 'edited' else not new):
+            continue
+        used = users.get(bid, {})
+        created_at, updated_at = dates.get(bid, (None, None))
+        rows.append({'id': bid, 'is_new': new, 'edited': edited, 'name': name, 'teams': len(used.get('team', [])),
+                     'leagues': len(used.get('league', [])), 'created_at': _iso(created_at),
+                     'updated_at': _iso(updated_at)})
+
+    def whole(page_rows: list[dict]) -> list[dict]:
+        with db() as con:
+            return [{**_detail(r['id'], con), 'uses': None if r['is_new'] else
+                     len(adboards.competitions_of(r['id'])) + (r['id'] == adboards.DEFAULT_BOARD)}
+                    for r in page_rows]
+    # a game board has no name: the screen names it by its number
+    sorts = {'name': lambda r: r['name'] or r['id'], 'teams': lambda r: r['teams'],
+             'leagues': lambda r: r['leagues'], 'created_at': lambda r: r['created_at'],
+             'updated_at': lambda r: r['updated_at']}
+    return paging.sorted_page(rows, sorts, sort, dir, page, size, expand=whole)
 
 
 class AdboardBody(BaseModel):

@@ -340,6 +340,8 @@ def leagues(con, lang: str, q='', sort=None, direction=None, page=1, size=DEFAUL
         where.append('NOT (hidden OR game_hidden)')
     elif status == 'hidden':
         where.append('(hidden OR game_hidden)')
+    elif status == 'listed':  # the ones the game lists, hidden by the user or not (a country's Add league dialog)
+        where.append('NOT game_hidden')
     group = _origin_group(origin, where)
     sorts = {'name': 'fold(name)', 'id': 'id', 'level': 'level', 'country': 'fold(country)',
              'team_count': 'team_count', 'created_at': 'created_at',

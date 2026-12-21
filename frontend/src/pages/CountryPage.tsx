@@ -48,17 +48,15 @@ const sameSet = (a: number[], b: number[]) => a.length === b.length && a.every((
  * and also shows in this one (the same dialog as the Street Studio's Add team). */
 function AddLeagueDialog({ open, onOpenChange, chosen, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; chosen: number[]; onPick: (id: number) => void }) {
   const { t } = useI18n()
-  const [q, setQ] = useState('')
-  const { created, game, loading } = usePickerList({
+  const list = usePickerList({
     kind: 'leagues',
-    q,
     fetcher: api.leagues,
-    params: { sort: 'name' },
-    open,
-    keep: (l) => !chosen.includes(l.id) && !l.game_hidden,
+    params: { sort: 'name', status: 'listed' },
+    open
   })
+  const { created, game } = list
   const toItem = (l: (typeof game)[number]): PickerItem<number> => ({
-    key: l.id,
+    key: l.id, disabled: chosen.includes(l.id),
     icon: <LeagueImage id={l.id} size={64} version={l.own_logo} available={!!l.has_logo} className="size-8" />,
     title: l.name,
     subtitle: l.country ?? t('country.noCountry'),
@@ -66,13 +64,17 @@ function AddLeagueDialog({ open, onOpenChange, chosen, onPick }: { open: boolean
   return (
     <PickerDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(o) => {
+        onOpenChange(o)
+        if (!o) list.reset()
+      }}
       title={t('country.addLeagueTitle')}
       description={t('country.addLeagueDescription')}
       placeholder={t('leagues.search')}
-      query={q}
-      onQuery={setQ}
-      loading={loading}
+      query={list.query}
+      onQuery={list.onQuery}
+      loading={list.loading}
+      paged={list.paged}
       groups={[
         { label: t('leagues.newLeagues'), items: created.map(toItem) },
         { label: t('leagues.originalLeagues'), items: game.map(toItem) },

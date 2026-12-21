@@ -17,13 +17,15 @@ import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import type { EditForm, FieldSpec, FieldValue, NameTable, Ref, RosterRow } from '@/api/types'
+import type { EditForm, FieldSpec, FieldValue, NameTable, Page, Ref, RosterRow } from '@/api/types'
 import { FillScroll, Section } from '@/components/common/detail'
 import { PickerDialog, type PickerItem } from '@/components/common/PickerDialog'
 import { CountryFlag, Crest, LeagueImage } from '@/components/common/pictures'
 import { hasMessage, useI18n, type MessageKey } from '@/i18n'
 import { toast } from '@/lib/notify'
 import { cn } from '@/lib/utils'
+import { api, type ListParams } from '@/api/client'
+import { usePickerList } from '@/lib/pickerList'
 import { useOptions, useStatus } from '@/state/queries'
 
 export const ALL = '*'
@@ -473,8 +475,6 @@ export function useFieldLabel() {
 /** Lists long enough to need a search: chosen in the picker dialog (the app's Add dialog) instead of a select. */
 type PickKind = 'nation' | 'team' | 'league'
 
-const foldText = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-
 function PickIcon({ kind, id, small }: { kind: PickKind; id: number; small?: boolean }) {
   return kind === 'nation' ? (
     <CountryFlag id={id} size={64} className={small ? 'h-3.5 w-5' : 'h-5 w-7'} />
@@ -485,7 +485,16 @@ function PickIcon({ kind, id, small }: { kind: PickKind; id: number; small?: boo
   )
 }
 
-/** The picker dialog over a whole list (countries or teams): search by name or ID; the user's created countries first. */
+/** Where each kind of picker gets its list (paged lists of the API, the same as the list screens'). */
+type PickRow = { id: number; name: string; is_new: boolean }
+const PICK_SOURCES: Record<PickKind, { kind: 'countries' | 'leagues' | 'teams'; fetcher: (p: ListParams) => Promise<Page<PickRow>> }> = {
+  nation: { kind: 'countries', fetcher: api.countries },
+  league: { kind: 'leagues', fetcher: api.leagues },
+  team: { kind: 'teams', fetcher: api.teams },
+}
+
+/** The picker dialog over a whole list (countries, leagues or teams): search by name or ID, a page at a time from the
+ * backend, the user's created items first. An excluded item (already chosen) stays in its place, without its button. */
 export function RefPickerDialog({
   kind,
   open,
@@ -504,44 +513,41 @@ export function RefPickerDialog({
   onPick: (id: number) => void
 }) {
   const { t } = useI18n()
-  const options = useOptions().data
-  const [q, setQ] = useState('')
-  const all: Ref[] = (kind === 'nation' ? options?.nations : kind === 'league' ? options?.leagues : options?.teams) ?? []
-  const wanted = foldText(q.trim())
-  const items = all.filter((r) => !exclude.includes(r.id) && (!wanted || foldText(r.name).includes(wanted) || String(r.id) === wanted))
-  const toItem = (r: Ref): PickerItem<number> => ({ key: r.id, icon: <PickIcon kind={kind} id={r.id} />, title: r.name, subtitle: `ID ${r.id}` })
-  const groups =
+  const list = usePickerList({ ...PICK_SOURCES[kind], open })
+  const toItem = (r: PickRow): PickerItem<number> => ({
+    key: r.id,
+    icon: <PickIcon kind={kind} id={r.id} />,
+    title: r.name,
+    subtitle: `ID ${r.id}`,
+    disabled: exclude.includes(r.id),
+  })
+  const [newLabel, originalLabel] =
     kind === 'nation'
-      ? [
-          { label: t('field.pick.newCountries'), items: items.filter((r) => r.is_new).map(toItem) },
-          { label: t('field.pick.originalCountries'), items: items.filter((r) => !r.is_new).map(toItem) },
-        ]
+      ? [t('field.pick.newCountries'), t('field.pick.originalCountries')]
       : kind === 'league'
-        ? [
-            { label: t('field.pick.newLeagues'), items: items.filter((r) => r.is_new).map(toItem) },
-            { label: t('field.pick.originalLeagues'), items: items.filter((r) => !r.is_new).map(toItem) },
-          ]
-        : [
-            { label: t('teams.newTeams'), items: items.filter((r) => r.is_new).map(toItem) },
-            { label: t('teams.originalTeams'), items: items.filter((r) => !r.is_new).map(toItem) },
-          ]
+        ? [t('field.pick.newLeagues'), t('field.pick.originalLeagues')]
+        : [t('teams.newTeams'), t('teams.originalTeams')]
   return (
     <PickerDialog
       open={open}
       onOpenChange={(o) => {
         onOpenChange(o)
-        if (!o) setQ('')
+        if (!o) list.reset()
       }}
       title={title}
       description={t(kind === 'nation' ? 'field.pick.countryDescription' : kind === 'league' ? 'field.pick.leagueDescription' : 'field.pick.teamDescription')}
       placeholder={t(kind === 'nation' ? 'countries.search' : kind === 'league' ? 'leagues.search' : 'teams.search')}
-      query={q}
-      onQuery={setQ}
-      groups={groups}
-      loading={!options}
+      query={list.query}
+      onQuery={list.onQuery}
+      groups={[
+        { label: newLabel, items: list.created.map(toItem) },
+        { label: originalLabel, items: list.game.map(toItem) },
+      ]}
+      loading={list.loading}
       empty={t('field.pick.empty')}
       actionLabel={actionLabel}
       onPick={onPick}
+      paged={list.paged}
     />
   )
 }

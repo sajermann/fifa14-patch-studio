@@ -667,7 +667,6 @@ function AddDialog({
       query={query}
       onQuery={setQuery}
       groups={groups}
-      everyItem
       empty={t('menus.addNone')}
       actionLabel={t('menus.addPut')}
       onPick={(id) => {

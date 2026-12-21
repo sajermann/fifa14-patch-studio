@@ -20,17 +20,15 @@ export interface NewTeam {
 /** Dialog: search the teams of the game and the project (the Add dialog), picking one. */
 export function TeamPickerDialog({ open, onOpenChange, title, description, onPick, exclude = [] }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; description: string; onPick: (team: TeamRow) => void; exclude?: number[] }) {
   const { t } = useI18n()
-  const [q, setQ] = useState('')
-  const { created, game, loading } = usePickerList({
+  const list = usePickerList({
     kind: 'teams',
-    q,
     fetcher: api.teams,
     params: { sort: 'name' },
-    open,
-    keep: (r) => !exclude.includes(r.id),
+    open
   })
+  const { created, game } = list
   const toItem = (r: TeamRow): PickerItem<number> => ({
-    key: r.id,
+    key: r.id, disabled: exclude.includes(r.id),
     icon: <Crest id={r.id} size={64} available={r.has_crest} version={r.own_crest} className="size-8" />,
     title: r.name,
     subtitle: [r.league, `ID ${r.id}`].filter(Boolean).join(' · '),
@@ -38,13 +36,17 @@ export function TeamPickerDialog({ open, onOpenChange, title, description, onPic
   return (
     <PickerDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(o) => {
+        onOpenChange(o)
+        if (!o) list.reset()
+      }}
       title={title}
       description={description}
       placeholder={t('teams.search')}
-      query={q}
-      onQuery={setQ}
-      loading={loading}
+      query={list.query}
+      onQuery={list.onQuery}
+      loading={list.loading}
+      paged={list.paged}
       groups={[
         { label: t('teams.newTeams'), items: created.map(toItem) },
         { label: t('teams.originalTeams'), items: game.map(toItem) },

@@ -9,12 +9,12 @@ from typing import Literal, Optional
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from f14mod import fifa14, images, tournaments
+from f14mod import catalog, fifa14, images, tournaments
 from f14mod.compdata import MAX_COMPETITIONS
 from f14mod.tournament_files import DEFAULT_TROPHY, TROPHY, TROPHY_PICTURES
 from f14mod.tournaments import KIND, MAX_YEAR, MIN_YEAR
 
-from . import queries, tournament_data
+from . import paging, queries, tournament_data
 from .main import (NAME_KEYS, NAME_LIMITS, ApiError, HiddenBody, _clean_names, _picture, _required_name, app, db, game, lang,
                    project)
 
@@ -143,6 +143,42 @@ def list_tournaments():
             'competitions': kept + ready, 'max_competitions': MAX_COMPETITIONS}
 
 
+INTERNATIONAL = 'international'
+TOURNAMENT_ORIGINS = ('project', 'original')
+TOURNAMENT_STATUSES = ('visible', 'hidden', 'problem')
+
+
+def _in_patch(r: dict) -> bool:
+    """An original that stays, or one of the user's that can be made."""
+    return not r['hidden'] and not r['error'] if r['is_new'] else not r.get('out')
+
+
+@app.get('/api/picker/tournaments')
+def pick_tournaments(q: str = '', country: Optional[str] = None, format: Optional[str] = None,  # noqa: A002
+                     origin: Optional[str] = None, status: Optional[str] = None, sort: Optional[str] = None,
+                     dir: Optional[str] = None, page: int = 1, size: int = paging.DEFAULT_PAGE_SIZE):  # noqa: A002
+    """The tournaments, a page at a time (the Tournaments screen): the user's, then the game's, searched by name, ID or
+    country; `country` = a country's id or `international`; `origin` = project or original; `status` = visible (in
+    the patch), hidden (out of it) or problem (one of the user's that cannot be made). Also what the screen's header
+    and settings show (as /api/tournaments) and `countries`: the countries of every tournament, for the filter."""
+    whole = list_tournaments()
+    wanted = paging.words(q)
+    rows = [r for r in whole['items']
+            if paging.found(wanted, r['name'], r['id'], r['country'])
+            and (not country or (r['country_id'] is None if country == INTERNATIONAL else str(r['country_id']) == country))
+            and (not format or r['format'] == format)
+            and (origin not in TOURNAMENT_ORIGINS or r['is_new'] == (origin == 'project'))
+            and (status not in TOURNAMENT_STATUSES
+                 or (bool(r['error']) and not r['hidden'] if status == 'problem' else _in_patch(r) == (status == 'visible')))]
+    sorts = {'name': lambda r: r['name'], 'country': lambda r: r['country'], 'format': lambda r: r['format'],
+             'teams': lambda r: r['teams'], 'first': lambda r: r['first'], 'last': lambda r: r['last'],
+             'id': lambda r: r['id'], 'created_at': lambda r: r['created_at'], 'updated_at': lambda r: r['updated_at']}
+    out = paging.sorted_page(rows, sorts, sort, dir, page, size, own=lambda r: r['is_new'])
+    countries = {r['country_id']: r['country'] or f"#{r['country_id']}" for r in whole['items'] if r['country_id'] is not None}
+    return {**out, **{k: v for k, v in whole.items() if k != 'items'},
+            'countries': [{'id': k, 'name': v} for k, v in sorted(countries.items(), key=lambda kv: catalog.fold(kv[1]))]}
+
+
 @app.get('/api/tournaments/options')
 def tournament_options():
     """What a tournament can be made of: the countries the game will list and their leagues, with the teams of today."""
@@ -158,6 +194,47 @@ def tournament_options():
                          'countries': sorted(x.countries), 'teams': len(x.teams)}
                         for x in sorted(leagues.values(), key=lambda x: (x.level or 0, x.id))],
             'year': tournaments.config(p)['year'], 'default_trophy': DEFAULT_TROPHY}
+
+
+@app.get('/api/picker/trophies')
+def pick_trophies(q: str = '', page: int = 1, size: int = paging.DEFAULT_PAGE_SIZE):
+    """The game's trophies picker, a page at a time, by name or ID: one line per trophy (some tournaments of the game
+    share theirs), the first tournament that has it naming it. Each line: {trophy, name, country}."""
+    with db() as con:
+        p = project()
+        world, countries = tournament_data.world(con, p), _country_names(con)
+        game_items, _ = tournament_data.originals(game.files(), game.token, lang(), p, set(world[0]))
+    wanted = paging.words(q)
+    seen: dict[int, dict] = {}
+    for item in game_items:
+        if item['trophy'] not in seen:
+            seen[item['trophy']] = {'trophy': item['trophy'], 'name': item['name'],
+                                    'country': countries.get(item['country_id'])}
+    items = [r for r in seen.values() if paging.found(wanted, r['name'], r['trophy'])]
+    return paging.page_of(items, page, size)
+
+
+@app.get('/api/picker/tournament-leagues')
+def pick_tournament_leagues(q: str = '', country: Optional[int] = None, with_teams: bool = False, page: int = 1,
+                            size: int = paging.DEFAULT_PAGE_SIZE):
+    """The leagues a tournament can take, a page at a time, by name, ID or country: `country`'s own leagues first (the
+    tournament's country), then the others by level; `with_teams` = only the ones with teams today. Each line:
+    {id, name, level, countries (names), teams}."""
+    with db() as con:
+        leagues, _ = tournament_data.world(con, project())
+        countries = _country_names(con)
+        names = {r[0]: r[1] for r in con.execute(
+            f'SELECT l.id, {queries._league_name()} FROM v_leagues l', {'lang': lang()})}  # noqa: SLF001
+    wanted = paging.words(q)
+    items = []
+    for x in sorted(leagues.values(), key=lambda x: (country is None or country not in x.countries, x.level or 0, x.id)):
+        if with_teams and not x.teams:
+            continue
+        name = names.get(x.id) or f'#{x.id}'
+        where = [countries.get(i) or f'#{i}' for i in sorted(x.countries)]
+        if paging.found(wanted, name, x.id, *where):
+            items.append({'id': x.id, 'name': name, 'level': x.level, 'countries': where, 'teams': len(x.teams)})
+    return paging.page_of(items, page, size)
 
 
 class PreviewBody(BaseModel):

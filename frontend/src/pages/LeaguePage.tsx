@@ -47,26 +47,28 @@ const SHOWN_TEAMS = 100
  * this one (the Street Studio's Add team). */
 export function AddTeamDialog({ open, onOpenChange, chosen, onPick, title, description }: { title?: string; description?: string; open: boolean; onOpenChange: (o: boolean) => void; chosen: number[]; onPick: (id: number) => void }) {
   const { t } = useI18n()
-  const [q, setQ] = useState('')
-  const { created, game, loading } = usePickerList({
+  const list = usePickerList({
     kind: 'teams',
-    q,
     fetcher: api.teams,
     params: { sort: 'name' },
-    open,
-    keep: (tm) => !chosen.includes(tm.id),
+    open
   })
-  const toItem = (tm: (typeof game)[number]) => ({ key: tm.id, icon: <Crest id={tm.id} size={64} available={tm.has_crest} className="size-8" />, title: tm.name, subtitle: tm.league ?? '—' })
+  const { created, game } = list
+  const toItem = (tm: (typeof game)[number]) => ({ key: tm.id, disabled: chosen.includes(tm.id), icon: <Crest id={tm.id} size={64} available={tm.has_crest} className="size-8" />, title: tm.name, subtitle: tm.league ?? '—' })
   return (
     <PickerDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(o) => {
+        onOpenChange(o)
+        if (!o) list.reset()
+      }}
       title={title ?? t('league.addTeamTitle')}
       description={description ?? t('league.addTeamDescription')}
       placeholder={t('teams.search')}
-      query={q}
-      onQuery={setQ}
-      loading={loading}
+      query={list.query}
+      onQuery={list.onQuery}
+      loading={list.loading}
+      paged={list.paged}
       groups={[
         { label: t('teams.newTeams'), items: created.map(toItem) },
         { label: t('teams.originalTeams'), items: game.map(toItem) },

@@ -15,7 +15,7 @@ const MODES: TournamentSettings['originals'][] = ['auto', 'all', 'keep']
 
 /** The choices for every tournament: the calendar's first year, what happens to the game's own ones, and the name of the
  * "country" the international ones are in. */
-export function TournamentSettingsDialog({ open, onOpenChange, list }: { open: boolean; onOpenChange: (o: boolean) => void; list: TournamentList | undefined }) {
+export function TournamentSettingsDialog({ open, onOpenChange, list }: { open: boolean; onOpenChange: (o: boolean) => void; list: Pick<TournamentList, 'settings' | 'min_year' | 'max_year'> | undefined }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const [form, setForm] = useState<{ year?: number; originals: TournamentSettings['originals']; name: string }>({ originals: 'auto', name: '' })

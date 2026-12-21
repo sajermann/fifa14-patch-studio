@@ -3,13 +3,14 @@ import { AlertTriangle, ArrowLeftRight, Megaphone, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '@/api/client'
-import type { Adboard } from '@/api/types'
+import type { Adboard, AdboardRow } from '@/api/types'
 import { OriginalBadge, Section } from '@/components/common/detail'
 import { PickerDialog } from '@/components/common/PickerDialog'
 import { ZoomDialog } from '@/components/common/pictures'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
 import type { useFrom } from '@/lib/back'
+import { usePickerList } from '@/lib/pickerList'
 import { cn } from '@/lib/utils'
 import { useToken } from '@/state/queries'
 
@@ -102,14 +103,14 @@ export function AdboardChoice({ kind, saved, pending, onPending, state }: { kind
   const list = useAdboards()
   const boards = list.data?.items ?? []
   const [picking, setPicking] = useState(false)
-  const [q, setQ] = useState('')
+  const pick = usePickerList({ kind: 'adboards', fetcher: api.pickAdboards, open: picking })
   const currentId = pending === 'none' ? null : typeof pending === 'number' ? pending : saved
   const current = boards.find((b) => b.id === currentId)
   const fill = kind === 'league'
   const choose = (id: number | null) => onPending(id === saved ? null : id === null ? 'none' : id)
-  const query = q.trim().toLowerCase()
-  const item = (b: Adboard) => ({
+  const item = (b: AdboardRow) => ({
     key: b.id,
+    disabled: b.id === currentId,
     icon: <AdboardThumb board={b} width={20} />,
     title: (
       <span className="flex flex-wrap items-center gap-2">
@@ -119,9 +120,8 @@ export function AdboardChoice({ kind, saved, pending, onPending, state }: { kind
     ),
     subtitle: b.is_new
       ? [b.picture === null && t('adboard.noPicture'), b.hidden && t('adboard.hidden')].filter(Boolean).join(' · ') || undefined
-      : t('adboards.gameUses', { where: (b.competitions ?? []).length + (b.default ? 1 : 0) }),
+      : t('adboards.gameUses', { where: b.uses ?? 0 }),
   })
-  const matches = (b: Adboard) => b.id !== currentId && (nameOf(b).toLowerCase().includes(query) || String(b.id).includes(query))
   return (
     <Section
       title={t('adboard.title')}
@@ -178,24 +178,25 @@ export function AdboardChoice({ kind, saved, pending, onPending, state }: { kind
         open={picking}
         onOpenChange={(o) => {
           setPicking(o)
-          if (!o) setQ('')
+          if (!o) pick.reset()
         }}
         title={t('adboard.pickTitle')}
         description={t('adboard.pickDescription')}
         placeholder={t('adboards.search')}
-        query={q}
-        onQuery={setQ}
+        query={pick.query}
+        onQuery={pick.onQuery}
         groups={[
-          { label: t('adboards.groupNew'), items: boards.filter((b) => b.is_new && matches(b)).map(item) },
-          { label: t('adboards.groupOriginal'), items: boards.filter((b) => !b.is_new && matches(b)).map(item) },
+          { label: t('adboards.groupNew'), items: pick.created.map(item) },
+          { label: t('adboards.groupOriginal'), items: pick.game.map(item) },
         ]}
-        loading={list.isLoading}
+        loading={pick.loading}
+        paged={pick.paged}
         empty={t('adboard.pickEmpty')}
         actionLabel={t('field.pick.choose')}
         onPick={(id) => {
           choose(id)
           setPicking(false)
-          setQ('')
+          pick.reset()
         }}
       />
     </Section>

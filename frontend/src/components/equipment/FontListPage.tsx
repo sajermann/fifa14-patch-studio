@@ -23,7 +23,6 @@ import {
   KINDS,
   OverLimitBadge,
   PatchLimitCount,
-  useEquipmentList,
   useEquipmentName,
   useEquipmentWarnings,
   useKindText,
@@ -46,25 +45,28 @@ import {
 import { useI18n, type MessageKey } from "@/i18n";
 import { useFrom } from "@/lib/back";
 import {
-  ALL,
   FilterBar,
   FilterSelect,
   LIST_PAGE,
   ListPageHeader,
+  Pager,
   ScrollTable,
   SearchInput,
   SortHead,
-  useLocalSort,
+  useListState,
 } from "@/lib/list";
 import { toast } from "@/lib/notify";
+import { useList } from "@/state/queries";
 
 const FONT_KINDS: FontKind[] = ["numberfont", "namefont"];
+const FILTERS = ["q", "type", "origin", "status"] as const;
 const KIND_LABELS: Record<FontKind, MessageKey> = {
   numberfont: "fonts.typeNumber",
   namefont: "fonts.typeName",
 };
 
-/** A row's key in the list: both kinds have their own ids (0 to 9999), so a name font's goes above them. */
+/** A row's key in the list: both kinds have their own ids (0 to 9999), so a name font's goes above them (the backend's
+ * own_ids too: equipment_routes.NAMES_FROM). */
 const NAMES_FROM = 10000;
 const keyOf = (e: Equipment) =>
   e.code + (e.kind === "namefont" ? NAMES_FROM : 0);
@@ -80,48 +82,29 @@ export function FontListPage() {
   const nameOf = useEquipmentName();
   const warningsOf = useEquipmentWarnings();
   const from = useFrom({ key: "nav.fonts" });
-  const numbers = useEquipmentList("numberfont");
-  const names = useEquipmentList("namefont");
-  const isLoading = numbers.isLoading || names.isLoading;
-  const isFetching = numbers.isFetching || names.isFetching;
-  const error = numbers.error ?? names.error;
-  const all = [...(numbers.data?.items ?? []), ...(names.data?.items ?? [])];
-  const [type, setType] = useState(ALL);
-  const [q, setQ] = useState("");
-  const [origin, setOrigin] = useState(ALL);
-  const [status, setStatus] = useState(ALL);
-  const query = q.trim().toLowerCase();
-  const filtered = all.filter(
-    (e) =>
-      (type === ALL || e.kind === type) &&
-      (nameOf(e).toLowerCase().includes(query) ||
-        (e.credits || (e.is_new ? "" : "EA")).toLowerCase().includes(query) ||
-        String(e.code).includes(query)) &&
-      (origin === ALL ||
-        (origin === "project"
-          ? e.is_new
-          : origin === "edited"
-            ? e.edited
-            : !e.is_new)) &&
-      (status === ALL || (status === "hidden" ? e.hidden : !e.hidden)),
+  const list = useListState(FILTERS);
+  // both kinds in one list, filtered, sorted and paged by the backend: one request per page
+  const { data, isFetching, error } = useList(
+    "equipment",
+    { ...list.request, kind: "fonts" },
+    api.pickEquipment,
   );
-  const sorted = useLocalSort(filtered, {
-    name: (e) => nameOf(e),
-    type: (e) => (e.kind === "namefont" ? 1 : 0),
-    credits: (e) => e.credits || (e.is_new ? "" : "EA"),
-    wearers: (e) => e.wearer_count,
-    id: (e) => e.code,
-    created_at: (e) => e.created_at,
-    updated_at: (e) => e.updated_at,
-  });
-  const items = sorted.rows;
-  // the user's items can be deleted, the game's edited ones restored, in bulk
-  const pickable = items.filter((e) => e.is_new || e.edited).map(keyOf);
-  const selection = useListSelection(pickable, pickable);
+  const items = data?.items ?? [];
+  // the user's items can be deleted, the game's edited ones restored, in bulk (every page)
+  const selection = useListSelection(
+    items.filter((e) => e.is_new || e.edited).map(keyOf),
+    data?.own_ids ?? [],
+  );
+  const sortState = {
+    sort: list.sort,
+    dir: list.dir,
+    update: list.update,
+    current: data?.sort ?? "",
+    currentDir: data?.dir ?? "",
+  };
   const [kind, setKind] = useState<FontKind>("numberfont"); // the one being created
   const [creating, setCreating] = useState(false);
   const kindText = useKindText(kind);
-  const ofKind = all.filter((e) => e.kind === kind);
   const refresh = () => {
     for (const key of ["equipment", "kit-fonts", "status"])
       void qc.invalidateQueries({ queryKey: [key] });
@@ -149,13 +132,13 @@ export function FontListPage() {
         description={k("description")}
         actions={
           <>
-            {numbers.data?.limit && (
-              <PatchLimitCount limit={numbers.data.limit} />
-            )}
-            {names.data?.limit && <PatchLimitCount limit={names.data.limit} />}
+            {FONT_KINDS.map((f) => {
+              const limit = data?.limits[f];
+              return limit && <PatchLimitCount key={f} limit={limit} />;
+            })}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button size="sm" disabled={create.isPending || isLoading}>
+                <Button size="sm" disabled={create.isPending || !data}>
                   {create.isPending ? (
                     <Loader2 className="animate-spin" />
                   ) : (
@@ -185,7 +168,6 @@ export function FontListPage() {
         }
       />
       <NewItemDialog
-        loading={isLoading}
         open={creating}
         onOpenChange={setCreating}
         key={kind}
@@ -199,50 +181,30 @@ export function FontListPage() {
         copyHint={t("equipment.copyOfHint")}
         chooseLabel={kindText("choose")}
         placeholder={kindText("search")}
-        groups={(query) => {
-          const found = ofKind.filter(
-            (e) =>
-              !query ||
-              nameOf(e).toLowerCase().includes(query) ||
-              String(e.code).includes(query),
-          );
-          const item = (e: Equipment) => ({
-            key: e.code,
-            icon: <EquipmentThumb kind={kind} item={e} />,
-            title: nameOf(e),
-            subtitle: t("equipment.code", { code: e.code }),
-          });
-          return [
-            { label: kindText("groupNew"), items: found.filter((e) => e.is_new).map(item) },
-            { label: kindText("groupOriginal"), items: found.filter((e) => !e.is_new).map(item) },
-          ];
-        }}
-        chosen={(code) => {
-          const e = ofKind.find((x) => x.code === code);
-          return (
-            <>
-              <EquipmentThumb kind={kind} item={e} code={code} className="h-5 w-8" /> {e ? nameOf(e) : `#${code}`}
-            </>
-          );
-        }}
+        source={{ kind: "equipment", fetcher: api.pickEquipment, params: { kind } }}
+        groupLabels={[kindText("groupNew"), kindText("groupOriginal")]}
+        toItem={(e) => ({
+          key: e.code,
+          icon: <EquipmentThumb kind={kind} item={e} />,
+          title: nameOf(e),
+          subtitle: t("equipment.code", { code: e.code }),
+        })}
+        chosen={(e) => (
+          <>
+            <EquipmentThumb kind={kind} item={e} className="h-5 w-8" /> {nameOf(e)}
+          </>
+        )}
         onCreate={(n) => create.mutate(n)}
       />
-      <FilterBar
-        active={
-          !!q || type !== ALL || origin !== ALL || status !== ALL
-        }
-        onClear={() => (
-          setQ(""),
-          setType(ALL),
-          setOrigin(ALL),
-          setStatus(ALL)
-        )}
-        loading={isFetching}
-      >
-        <SearchInput value={q} onChange={setQ} placeholder={k("search")} />
+      <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>
+        <SearchInput
+          value={list.values.q}
+          onChange={(v) => list.update({ q: v })}
+          placeholder={k("search")}
+        />
         <FilterSelect
-          value={type}
-          onChange={setType}
+          value={list.values.type}
+          onChange={(v) => list.update({ type: v })}
           allLabel={k("typeAll")}
           options={FONT_KINDS.map((f) => ({
             value: f,
@@ -250,8 +212,8 @@ export function FontListPage() {
           }))}
         />
         <FilterSelect
-          value={origin}
-          onChange={setOrigin}
+          value={list.values.origin}
+          onChange={(v) => list.update({ origin: v })}
           allLabel={t("list.originAll")}
           options={[
             { value: "project", label: t("equipment.originProject") },
@@ -260,8 +222,8 @@ export function FontListPage() {
           ]}
         />
         <FilterSelect
-          value={status}
-          onChange={setStatus}
+          value={list.values.status}
+          onChange={(v) => list.update({ status: v })}
           allLabel={t("equipment.statusAll")}
           options={[
             { value: "in", label: t("equipment.statusInPatch") },
@@ -283,7 +245,7 @@ export function FontListPage() {
           invalidate={["equipment", "team", "kit-fonts"]}
         />
       </FilterBar>
-      <ScrollTable loading={isFetching} empty={!numbers.data && !names.data}>
+      <ScrollTable loading={isFetching} empty={!data}>
         <TableHeader>
           <TableRow>
             <TableHead className="w-8">
@@ -293,40 +255,40 @@ export function FontListPage() {
             <SortHead
               field="name"
               label={t("col.name")}
-              state={sorted.state}
+              state={sortState}
               className="w-full"
             />
             <SortHead
               field="type"
               label={k("colType")}
-              state={sorted.state}
+              state={sortState}
               className="text-center"
             />
             <TableHead>{k("colColors")}</TableHead>
             <SortHead
               field="credits"
               label={k("colCredits")}
-              state={sorted.state}
+              state={sortState}
               className="text-right"
             />
             <SortHead
               field="wearers"
               label={k("colWearers")}
-              state={sorted.state}
+              state={sortState}
               className="text-center"
             />
             <SortHead
               field="id"
               label="ID"
-              state={sorted.state}
+              state={sortState}
               className="text-center"
             />
-            <DateHeads sort={sorted.state} />
+            <DateHeads sort={sortState} />
             <TableHead className="w-28" />
             <TableHead className="w-12" />
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody className={isFetching ? "opacity-70" : undefined}>
           {items.map((e) => (
             <TableRow
               key={keyOf(e)}
@@ -400,7 +362,7 @@ export function FontListPage() {
               </TableCell>
             </TableRow>
           ))}
-          {!isLoading && items.length === 0 && (
+          {(data || error) && items.length === 0 && (
             <TableRow>
               <TableCell
                 colSpan={12}
@@ -414,6 +376,17 @@ export function FontListPage() {
           )}
         </TableBody>
       </ScrollTable>
+      {data && (
+        <Pager
+          page={data.page}
+          pages={data.pages}
+          total={data.total}
+          size={data.size}
+          onPage={(page, size) =>
+            list.update({ page, ...(size ? { size } : {}) }, false)
+          }
+        />
+      )}
       <SelectAllDialog selection={selection} />
     </div>
   );

@@ -88,17 +88,15 @@ const ROLES: { column: string; label: MessageKey; icon: LucideIcon }[] = [
 /** Dialog: search every player of the game and add one to the squad (a player can be in several teams). */
 function AddPlayerDialog({ open, onOpenChange, chosen, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; chosen: number[]; onPick: (p: PlayerRow) => void }) {
   const { t } = useI18n()
-  const [q, setQ] = useState('')
-  const { created, game, loading } = usePickerList({
+  const list = usePickerList({
     kind: 'players',
-    q,
     fetcher: api.players,
     params: { sort: 'overall' },
-    open,
-    keep: (p) => !chosen.includes(p.id),
+    open
   })
+  const { created, game } = list
   const toItem = (p: PlayerRow): PickerItem<number> => ({
-    key: p.id,
+    key: p.id, disabled: chosen.includes(p.id),
     icon: <Photo id={p.id} size={64} available={p.has_photo} className="size-8 rounded-full bg-muted object-cover" />,
     title: p.name,
     subtitle: [p.position_name, p.overall, p.team].filter((v) => v !== null && v !== undefined && v !== '').join(' · '),
@@ -106,13 +104,17 @@ function AddPlayerDialog({ open, onOpenChange, chosen, onPick }: { open: boolean
   return (
     <PickerDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(o) => {
+        onOpenChange(o)
+        if (!o) list.reset()
+      }}
       title={t('squad.addTitle')}
       description={t('squad.addDescription')}
       placeholder={t('players.search')}
-      query={q}
-      onQuery={setQ}
-      loading={loading}
+      query={list.query}
+      onQuery={list.onQuery}
+      loading={list.loading}
+      paged={list.paged}
       groups={[
         { label: t('players.newPlayers'), items: created.map(toItem) },
         { label: t('players.originalPlayers'), items: game.map(toItem) },
@@ -157,7 +159,6 @@ export function TeamSquad({
   const positions = useOptions().data?.positions ?? []
   const [adding, setAdding] = useState(false)
   const [pickingFormation, setPickingFormation] = useState(false)
-  const [formationQuery, setFormationQuery] = useState('')
   const [added, setAdded] = useState<Record<number, PlayerInfo>>({})
   const info = useMemo(() => {
     const out: Record<number, PlayerInfo> = { ...added }
@@ -230,10 +231,9 @@ export function TeamSquad({
     setRows(rows.map((r) => (r.slot < BENCH && slots.includes(r.slot) ? { ...r, slot: next.positions[slots.indexOf(r.slot)] } : r)))
     setFormation(next)
   }
-  const gameFormations = team.formations.filter((f) => !f.is_new)
-  const projectFormations = team.formations.filter((f) => f.is_new)
   const positionsText = (f: Formation) => f.positions.slice(1).map(posName).join(' ')
-  const fq = formationQuery.trim().toLowerCase()
+  // the formation picker: a page at a time from the backend (search by name, ID or positions)
+  const formationList = usePickerList({ kind: 'formations', fetcher: api.pickFormations, open: pickingFormation })
   const formationItem = (f: Formation): PickerItem<number> => ({
     key: f.id,
     icon: <FormationMini positions={f.positions} />,
@@ -242,14 +242,9 @@ export function TeamSquad({
     disabled: f.id === current?.id,
   })
   const formationGroups = [
-    { label: t('formations.groupNew'), items: projectFormations },
-    { label: t('formations.groupOriginal'), items: gameFormations },
-  ].map((g) => ({
-    label: g.label,
-    items: g.items
-      .filter((f) => !fq || f.name.toLowerCase().includes(fq) || String(f.id).includes(fq) || positionsText(f).toLowerCase().includes(fq))
-      .map(formationItem),
-  }))
+    { label: t('formations.groupNew'), items: formationList.created.map(formationItem) },
+    { label: t('formations.groupOriginal'), items: formationList.game.map(formationItem) },
+  ]
   const freeNumber = () => {
     for (let n = 1; n <= 99; n++) if (!numbers.includes(n)) return n
     return null
@@ -527,20 +522,22 @@ export function TeamSquad({
             open={pickingFormation}
             onOpenChange={(o) => {
               setPickingFormation(o)
-              if (!o) setFormationQuery('')
+              if (!o) formationList.reset()
             }}
             title={t('formations.choose')}
             description={t('squad.formationPickHint')}
             placeholder={t('formations.search')}
-            query={formationQuery}
-            onQuery={setFormationQuery}
+            query={formationList.query}
+            onQuery={formationList.onQuery}
             groups={formationGroups}
+            loading={formationList.loading}
+            paged={formationList.paged}
             empty={t('field.pick.empty')}
             actionLabel={t('field.pick.choose')}
             onPick={(id) => {
               changeFormation(String(id))
               setPickingFormation(false)
-              setFormationQuery('')
+              formationList.reset()
             }}
           />
           {current?.is_new && (

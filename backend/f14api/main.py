@@ -20,7 +20,7 @@ from f14mod import (buildcache, builder, chants, crowd, fields, fifa14, flags, f
 
 from f14mod.project import EQUIPMENT_KINDS  # noqa: E402
 
-from . import chant_preview, diagnostics, dialogs, patch_info, queries, validation  # noqa: E402
+from . import chant_preview, diagnostics, dialogs, paging, patch_info, queries, validation  # noqa: E402
 from . import limits as patch_limits  # noqa: E402
 from .state import GameState, Jobs, project  # noqa: E402
 
@@ -1483,6 +1483,52 @@ def _kit_fonts(con) -> dict:
             if lost or int(name) in out['missing'].get(font, {}):  # the project's file takes the place of the game's
                 out['missing'].setdefault(font, {})[int(name)] = lost
     return out
+
+
+SAME_COLOR = 60  # under it, the eye takes two colors for the same one
+
+
+def _apart(a: list[int], b: list[int]) -> float:
+    """How different two colors look ("redmean": close enough to the eye to tell which of a few is the closest)."""
+    r = (a[0] + b[0]) / 2
+    dr, dg, db_ = a[0] - b[0], a[1] - b[1], a[2] - b[2]
+    return ((2 + r / 256) * dr * dr + 4 * dg * dg + (2 + (255 - r) / 256) * db_ * db_) ** 0.5
+
+
+@app.get('/api/picker/kit-fonts')
+def pick_kit_fonts(kind: str = fontitems.NUMBER, q: str = '', font: Optional[int] = None, color: Optional[int] = None,
+                   page: int = 1, size: int = queries.DEFAULT_PAGE_SIZE):
+    """The kit font picker, a page at a time: the project's fonts, then the game's, by name or ID. A number font keeps
+    the kit's color (`font` and `color`: what the kit shows now): each line says its color code closest to it
+    (`near`), and the ones that have the same color come first."""
+    if kind not in (fontitems.NUMBER, fontitems.NAME):
+        raise ApiError(400, 'bad_request', 'kind')
+    with db() as con:
+        fonts = _kit_fonts(con)
+    number = kind == fontitems.NUMBER
+    if number:
+        known = [{'id': int(i), 'name': fonts['number_names'].get(int(i)), 'is_new': int(i) in fonts['number_new']}
+                 for i in fonts['number']]
+    else:
+        known = list(fonts['name'])
+    ink = None
+    if number and font is not None and color is not None:
+        ink = fonts['inks'].get(font, {}).get(color) or next(
+            (c['rgb'] for c in fonts.get('colors', []) if c['id'] == color), None)
+
+    def near(fid: int) -> Optional[dict]:
+        best = None
+        for c in fonts['number'].get(fid, []):
+            rgb = fonts['inks'].get(fid, {}).get(c)
+            far = _apart(rgb, ink) if rgb and ink else 0 if c == color else 1000
+            if best is None or far < best['far']:
+                best = {'color': c, 'far': far, 'rgb': rgb}
+        return best
+
+    wanted = paging.words(q)
+    items = [{**f, 'near': near(f['id']) if number else None} for f in known if paging.found(wanted, f['name'], f['id'])]
+    items.sort(key=lambda f: (not f['is_new'], (f['near'] or {}).get('far', 0) > SAME_COLOR, f['id']))
+    return {**paging.page_of(items, page, size), 'stamp': fonts['stamp']}
 
 
 def number_inks() -> dict[int, dict[int, list[int]]]:
