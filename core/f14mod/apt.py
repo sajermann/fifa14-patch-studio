@@ -390,3 +390,14 @@ def big4(entries: list[tuple[str, bytes]]) -> bytes:
         out += data
     struct.pack_into('<I', out, 4, len(out))
     return bytes(out)
+
+
+def movie_archive(movie: Movie, consts: Constants, actions: list[tuple[int, Code]], textures, shapes) -> bytes:
+    """Pack the movie, its constants, and the geometry and textures referenced by its characters."""
+    data, movie_at = movie.build(consts, actions)
+    entries = [('0', data)]
+    entries.extend((str(shape + 1), geometry(*spec)) for shape, spec in shapes.items())
+    entries.append(('sg1', b''))
+    entries.extend((str(image + 1), dds_rgba(texture)) for image, texture in textures.items())
+    entries.extend((('sg2', b''), ('1', consts.build(movie_at))))
+    return big4(entries)

@@ -1,12 +1,12 @@
-"""Game patches of the Patches screen (Project.game_patches): the custom scoreboard (f14mod.overlays) and how it goes
-into the patch."""
+"""The custom scoreboard setting and the broadcast files it adds to a build."""
 import os
 import struct
+from pathlib import Path
 
 import fakegame
 import pytest
 
-from f14mod import apt, builder, overlays
+from f14mod import apt, bh, builder, cards, comparisons, name_bars, overlays, player_highlight, substitution
 from f14mod.big import BigArchive
 from f14mod.gamefs import GameFiles
 from f14mod.project import Project, ProjectError
@@ -53,18 +53,75 @@ def test_scoreboard_is_an_apt_archive_with_its_class(tmp_path):
     assert overlays.scoreboard() == data  # the same bytes every build
 
 
-def test_patch_gets_the_scoreboard_of_every_broadcast_style(game, tmp_path):
+def test_substitution_swaps_the_rows_and_fades_the_photos_in_both_layouts(tmp_path):
+    path = tmp_path / 'overlay.big'
+    path.write_bytes(substitution.overlay())
+    archive = BigArchive(str(path))
+    movie, constants = archive.read('0'), archive.read('1')
+
+    def words(offset, count):
+        return struct.unpack_from(f'<{count}I', movie, offset)
+
+    movie_at, = struct.unpack_from('<I', constants, 20)
+    count, table = words(movie_at + 28, 2)
+    characters = words(table, count)
+    timelines = [at for at in characters if at and words(at, 1) == (apt.SPRITE,) and words(at + 16, 1)[0] > 1]
+    assert len(timelines) == 2  # one for each side of the screen
+
+    def items(frames, frame):
+        size, offsets = words(frames + frame * 8, 2)
+        return words(offsets, size)
+
+    for timeline, row_x in zip(timelines, (0, substitution.WIDTH)):
+        frame_count, frames = words(timeline + 16, 2)
+        assert frame_count == 59
+        for frame, name in ((0, b'off\0'), (1, b'open\0')):
+            label, = [at for at in items(frames, frame) if words(at, 1) == (2,)]
+            _, string, flags, target = words(label, 4)
+            assert movie[string:string + len(name)] == name
+            assert (flags, target) == (0x00070000, frame)
+
+        # Depths: the player leaving, the player coming in and their photos in the same order.
+        for frame, heights, photo_alphas in ((0, [14, 30], [255, 0]), (frame_count - 1, [30, 14], [0, 255])):
+            places = [at for at in items(frames, frame) if words(at, 1) == (3,)]
+            assert [words(at + 8, 1)[0] for at in places] == [1, 2, 3, 4]
+            assert [struct.unpack_from('<2f', movie, at + 32) for at in places[:2]] == [(row_x, y) for y in heights]
+            assert [words(at + 40, 1)[0] >> 24 for at in places[2:]] == photo_alphas
+            if frame == 0:
+                assert all(words(characters[words(at + 12, 1)[0]], 1) == (apt.SPRITE,) for at in places)
+            else:
+                assert all(words(at + 4, 1)[0] & 1 and words(at + 12, 1) == (0xFFFFFFFF,) for at in places)
+
+
+def test_custom_scoreboard_setting_builds_the_custom_broadcast_overlays(game, tmp_path):
     project = Project(str(tmp_path / 'p.sqlite'))
+    game_folder = Path(game) / 'Game'
+    data1 = game_folder / 'data1.bh'
+    untouched = 'data/ui/game/overlays/overlay_2018.big'
+    families = ((overlays.SCOREBOARD_PATHS, overlays.scoreboard()), (cards.PATHS, cards.overlay()),
+                (substitution.PATHS, substitution.overlay()),
+                (comparisons.PATHS, comparisons.overlay()),
+                (player_highlight.PATHS, player_highlight.overlay()),
+                *(([path], name_bars.overlay(right)) for right, path in name_bars.PATHS.items()))
+    paths = [path for family, _ in families for path in family]
+    indexed = [*paths, untouched]
+    fakegame.write_big(game_folder / 'data1.big', {path: b'original' for path in indexed})
+    fakegame.write_bh(data1, indexed)
+    original_index = data1.read_bytes()
     files = GameFiles(game)
     off = str(tmp_path / 'off')
     assert 'game_patches' not in builder.build(files, project, off, worker_count=1)
     assert not os.path.exists(os.path.join(off, 'data', 'ui', 'game', 'overlays'))
+    assert not (Path(off) / data1.name).exists()
     project.save_game_patches({'custom_scoreboard': True})
-    out = str(tmp_path / 'patch')
-    summary = builder.build(files, project, out, worker_count=1)
+    out = tmp_path / 'patch'
+    summary = builder.build(files, project, str(out), worker_count=1)
     assert summary['game_patches'] == ['custom_scoreboard']
-    data = overlays.scoreboard()
-    assert len(overlays.SCOREBOARD_PATHS) == 7
-    for path in overlays.SCOREBOARD_PATHS:
-        with open(os.path.join(out, *path.split('/')), 'rb') as f:
-            assert f.read() == data
+    assert [len(family) for family, _ in families] == [7, 8, 8, 8, 8, 1, 1]
+    for family, payload in families:
+        for path in family:
+            assert (out / path).read_bytes() == payload
+    assert set(summary['loose']) == set(paths)
+    assert summary['indexes'] == {'data1.bh': 41}
+    assert (out / data1.name).read_bytes() == bh.zero(original_index, range(len(paths)))
+    assert data1.read_bytes() == original_index

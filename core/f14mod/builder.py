@@ -33,9 +33,9 @@ from xml.etree import ElementTree
 
 from PIL import Image
 
-from . import (adboards, bh, buildcache, chantbank, chants, compdata, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
-               interface, leaguepictures, menus, overlays, patchlimits, rendercdb, rx3, stadium_files, t3db, teamkits,
-               tournament_files, tournaments, workers)
+from . import (adboards, bh, buildcache, cards, chantbank, chants, comparisons, compdata, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
+               interface, leaguepictures, menus, name_bars, overlays, patchlimits, player_highlight, rendercdb, rx3, stadium_files, substitution,
+               t3db, teamkits, tournament_files, tournaments, workers)
 from .big import BigArchive, normalize, rebuild
 from .dbedit import Database, LanguageStrings, Table
 from .filestore import StoredFile
@@ -1866,9 +1866,15 @@ def write_game_patches(project: Project, builder: 'PatchBuilder') -> list[str]:
     """The game patches switched on in the Patches screen (Project.game_patches). Which were written."""
     done = []
     if project.game_patches().get('custom_scoreboard'):
-        data = overlays.scoreboard()
-        for path in overlays.SCOREBOARD_PATHS:  # loose files: their records in data1.bh are zeroed by write()
-            builder.put(path, data)
+        # Loose files: write() redirects their records in the archive indexes.
+        for paths, data in ((overlays.SCOREBOARD_PATHS, overlays.scoreboard()),
+                            (cards.PATHS, cards.overlay()),
+                            (substitution.PATHS, substitution.overlay()),
+                            (comparisons.PATHS, comparisons.overlay()),
+                            (player_highlight.PATHS, player_highlight.overlay()),
+                            *(([path], name_bars.overlay(right)) for right, path in name_bars.PATHS.items())):
+            for path in paths:
+                builder.put(path, data)
         done.append('custom_scoreboard')
     return done
 

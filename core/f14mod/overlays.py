@@ -10,13 +10,14 @@ Crests: _global.ION_Team.GetAttributes(team, [Team.eAttribute.ASSET_ID]).ASSET_I
 _global.getArtAssetPath("crest", id) into an ImageLoader (imported from the game's shared controls), so the game
 draws each team's own crest.
 
-The same file replaces overlay_2002 .. overlay_8002, the scoreboards of the game's seven broadcast styles (validated in
-game). The other boxes of the broadcast (statistics, cards, substitutions...) stay the game's.
+The same file replaces overlay_2002 .. overlay_8002, the scoreboards of the game's seven broadcast styles.
+The setting also enables the panels in the same style: cards, substitution, comparisons, player highlight and the
+controlled player's name bars (see panels.py).
 """
 from PIL import Image, ImageDraw, ImageFilter
 
 from .apt import (Code, Constants, Movie, Place, PRELOAD_GLOBAL, PRELOAD_SUPER, PRELOAD_THIS, SUPPRESS_ARGUMENTS,
-                  SUPPRESS_SUPER, SUPPRESS_THIS, big4, dds_rgba, geometry, rgba)
+                  SUPPRESS_SUPER, SUPPRESS_THIS, movie_archive, rgba)
 
 CLASS = 'overlay_minimal'
 FULL = f'game.overlays.{CLASS}'
@@ -64,15 +65,21 @@ def rounded(size, box, radius, fill):
     return layer.resize(size, Image.LANCZOS)
 
 
-def bar_texture() -> Image.Image:
-    size = (512, 64)
-    ox, oy = BAR_AT
-    box = (PILL[0] - ox, PILL[1] - oy, PILL[2] - ox, PILL[3] - oy)
+def panel_background(size, box) -> Image.Image:
+    """The rounded fill and shadow shared by the custom broadcast panels."""
     img = Image.new('RGBA', size, (0, 0, 0, 0))
     shadow = rounded(size, (box[0], box[1] + 2, box[2], box[3] + 2), 10, (0, 0, 0, 60)).filter(
         ImageFilter.GaussianBlur(3))
     img.alpha_composite(shadow)
     img.alpha_composite(rounded(size, box, 10, FILL))
+    return img
+
+
+def bar_texture() -> Image.Image:
+    size = (512, 64)
+    ox, oy = BAR_AT
+    box = (PILL[0] - ox, PILL[1] - oy, PILL[2] - ox, PILL[3] - oy)
+    img = panel_background(size, box)
     mid = MID - oy
     img.alpha_composite(rounded(size, (DIVIDER_X - ox, box[1] + 10, DIVIDER_X - ox + 1, box[3] - 10), 0,
                                 (255, 255, 255, 40)))
@@ -140,6 +147,28 @@ THIS, SECOND = 1, 2  # registers: r1 = this, r2 = _global / super / first argume
 METHOD = PRELOAD_THIS | SUPPRESS_ARGUMENTS | SUPPRESS_SUPER  # r1 = this
 
 
+def method(code, name, body, *, args=(), regs=2, flags=METHOD):
+    code.reg(2).const(name).function(body, args=args, regs=regs, flags=flags).set()
+
+
+def lifecycle_methods(code):
+    remove = code.body()
+    remove.reg(THIS).const('signature').const('').set()
+    remove.reg(THIS).const('m_needsToShutdown').true().set()
+    remove.zero().reg(THIS).call_named_method_pop('Shutdown')
+    method(code, 'Remove', remove)
+    shutdown = code.body()
+    shutdown.reg(THIS).member('m_needsToShutdown').not_().jump_if('keep')
+    shutdown.zero().reg(2).call_named_method_pop('Shutdown').jump('done')
+    shutdown.label('keep').reg(THIS).const('_alpha').zero().set().label('done')
+    method(code, 'Shutdown', shutdown, regs=3, flags=PRELOAD_THIS | SUPPRESS_ARGUMENTS | PRELOAD_SUPER)
+
+
+def visibility(body, panel, visible):
+    body.reg(THIS).member(panel).const('_visible')
+    (body.true() if visible else body.false()).set()
+
+
 def blank_checks(c: Code, push_value, target: str):
     """Jump to target when the value is '', ' ', '  ' or undefined."""
     for blank in ('', ' ', '  '):
@@ -147,7 +176,8 @@ def blank_checks(c: Code, push_value, target: str):
     push_value(); c.undefined().eq().jump_if(target)
 
 
-def class_code(consts: Constants) -> Code:
+def start_overlay_class(consts: Constants, class_name: str) -> Code:
+    """Declare a BaseOverlay subclass with its prototype in register 2. Skip existing classes via 'done'."""
     c = Code(consts)
     # _global.game.overlays exists
     for parent, name in ((None, 'game'), ('game', 'overlays')):
@@ -161,17 +191,29 @@ def class_code(consts: Constants) -> Code:
             c.member(parent)
         c.const(name).zero().const('Object').new_object().set()
         c.label(skip)
-    c.global_().member('game').member('overlays').member(CLASS).not_().not_().jump_if('done')
+    c.global_().member('game').member('overlays').member(class_name).not_().not_().jump_if('done')
 
     # constructor: super(); super.Initialize(name, true, true)
     ctor = c.body()
     ctor.zero().reg(1).undefined().call_method_pop()
-    ctor.true().true().const(FULL).byte(3).reg(1).call_named_method_pop('Initialize')
-    c.var('game').member('overlays').const(CLASS)
+    ctor.true().true().const(f'game.overlays.{class_name}').byte(3).reg(1).call_named_method_pop('Initialize')
+    c.var('game').member('overlays').const(class_name)
     c.function(ctor, regs=2, flags=SUPPRESS_THIS | SUPPRESS_ARGUMENTS | PRELOAD_SUPER)
     c.set_reg(1).set()
-    c.var('game').member('overlays').member(CLASS).var('game').member('overlays').member('BaseOverlay').extends()
+    c.var('game').member('overlays').member(class_name).var('game').member('overlays').member('BaseOverlay').extends()
     c.reg(1).member('prototype').set_reg(2).pop()
+    return c
+
+
+def finish_overlay_class(code: Code, name: str) -> Code:
+    code.reg(2).const('m_needsToShutdown').false().set()
+    code.one().null().var('game').member('overlays').member(name).member('prototype').byte(3)
+    code.const('ASSetPropFlags').call_function().pop()
+    return code.label('done').end()
+
+
+def class_code(consts: Constants) -> Code:
+    c = start_overlay_class(consts, CLASS)
 
     def method(name, body, **kw):
         c.reg(2).const(name)
@@ -275,9 +317,9 @@ def class_code(consts: Constants) -> Code:
     return c
 
 
-def register_code(consts: Constants) -> Code:
+def register_code(consts: Constants, full_name: str = FULL) -> Code:
     c = Code(consts)
-    c.var(FULL).const(FULL).byte(2).var('Object').call_named_method_pop('registerClass').end()
+    c.var(full_name).const(full_name).byte(2).var('Object').call_named_method_pop('registerClass').end()
     return c
 
 
@@ -285,11 +327,5 @@ def scoreboard() -> bytes:
     """The scoreboard file (a BIG4 archive), the same for the seven broadcast styles."""
     m, board, package, textures, shapes = build_movie()
     consts = Constants()
-    apt, movie_at = m.build(consts, [(package, class_code(consts)), (board, register_code(consts))])
-    entries = [('0', apt)]
-    entries += [(str(s + 1), geometry(img, w, h)) for s, (img, w, h) in shapes.items()]
-    entries.append(('sg1', b''))
-    entries += [(str(i + 1), dds_rgba(img)) for i, img in textures.items()]
-    entries.append(('sg2', b''))
-    entries.append(('1', consts.build(movie_at)))
-    return big4(entries)
+    actions = [(package, class_code(consts)), (board, register_code(consts))]
+    return movie_archive(m, consts, actions, textures, shapes)
