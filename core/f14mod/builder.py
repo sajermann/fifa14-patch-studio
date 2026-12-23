@@ -33,7 +33,7 @@ from xml.etree import ElementTree
 
 from PIL import Image
 
-from . import (adboards, bh, buildcache, cards, chantbank, chants, comparisons, compdata, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
+from . import (adboards, bh, buildcache, cards, chantbank, chants, comparisons, compdata, crashlog, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
                interface, leaguepictures, menus, name_bars, overlays, patchlimits, player_highlight, rendercdb, rx3, stadium_files, substitution,
                t3db, teamkits, tournament_files, tournaments, workers)
 from .big import BigArchive, normalize, rebuild
@@ -1876,6 +1876,12 @@ def write_game_patches(project: Project, builder: 'PatchBuilder') -> list[str]:
             for path in paths:
                 builder.put(path, data)
         done.append('custom_scoreboard')
+    if project.game_patches().get('crash_log'):
+        library = crashlog.library()
+        if library is None:
+            raise BuildError('crash_log_missing')
+        builder.put(crashlog.PATH, library)
+        done.append('crash_log')
     return done
 
 

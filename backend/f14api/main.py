@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from . import settings  # noqa: I001 - first: it puts the core folder on the path
 
-from f14mod import (buildcache, builder, chants, crowd, fields, fifa14, flags, fontitems, genericparts, images, install_check, installer, kitprint, leaguepictures,  # noqa: E402
+from f14mod import (buildcache, builder, chants, crashlog, crowd, fields, fifa14, flags, fontitems, genericparts, images, install_check, installer, kitprint, leaguepictures,  # noqa: E402
                     preview, rx3, stadium3d, stadium_files, teamkits, workers)
 
 from f14mod.project import EQUIPMENT_KINDS  # noqa: E402
@@ -1963,6 +1963,11 @@ def install_patch():
     if not os.path.isdir(settings.PATCH_DIR) or not os.listdir(settings.PATCH_DIR):
         raise ApiError(400, 'no_patch')
     game_dir = game.game_dir
+    # the crash log never takes the place of a DLL of another tool with the same name
+    if os.path.isfile(os.path.join(settings.PATCH_DIR, crashlog.PATH)) \
+            and os.path.isfile(os.path.join(game_dir, crashlog.PATH)) \
+            and crashlog.PATH not in (installer.read_manifest(game_dir) or {}).get('added', []):
+        raise ApiError(409, 'crash_log_other_dll', crashlog.PATH)
 
     def run(progress):
         manifest = installer.install(settings.PATCH_DIR, game_dir, settings.APP_VERSION, progress,

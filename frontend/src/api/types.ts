@@ -1318,7 +1318,7 @@ export interface InterfaceGroup {
 
 /** GET /api/interface */
 /** Every game patch the app knows (f14mod.project.GAME_PATCHES). */
-export type GamePatch = 'custom_scoreboard'
+export type GamePatch = 'custom_scoreboard' | 'crash_log'
 
 /** GET /api/patches: the game patches switched on in the project. */
 export interface GamePatchesDetail {

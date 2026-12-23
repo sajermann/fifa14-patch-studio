@@ -19,6 +19,12 @@ const GAME_PATCHES: { id: GamePatch; title: MessageKey; description: MessageKey;
     description: 'patches.customScoreboard.description',
     note: 'patches.customScoreboard.note',
   },
+  {
+    id: 'crash_log',
+    title: 'patches.crashLog.title',
+    description: 'patches.crashLog.description',
+    note: 'patches.crashLog.note',
+  },
 ]
 
 /** Optional changes to the game itself (the Street Studio's Patches page), switched on per project; all off by

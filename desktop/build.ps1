@@ -24,6 +24,7 @@ Run npm @('run', 'build')
 Pop-Location
 
 Run $Python @("$root\tools\build_native.py", '--required')  # the DXT encoder in Rust (core/native), shipped with the backend
+Run $Python @("$root\tools\build_crashlog.py", '--required')  # the crash log for the game folder (core/crashlog), shipped too
 
 Push-Location "$root\backend"
 Run $Python @('-m', 'PyInstaller', '--noconfirm', 'f14-backend.spec')

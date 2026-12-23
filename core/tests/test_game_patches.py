@@ -6,7 +6,7 @@ from pathlib import Path
 import fakegame
 import pytest
 
-from f14mod import apt, bh, builder, cards, comparisons, name_bars, overlays, player_highlight, substitution
+from f14mod import apt, bh, builder, cards, comparisons, crashlog, installer, name_bars, overlays, player_highlight, substitution
 from f14mod.big import BigArchive
 from f14mod.gamefs import GameFiles
 from f14mod.project import Project, ProjectError
@@ -19,12 +19,12 @@ def game(tmp_path):
 
 def test_game_patches_start_off_and_are_kept(tmp_path):
     project = Project(str(tmp_path / 'p.sqlite'))
-    assert project.game_patches() == {'custom_scoreboard': False}
+    assert project.game_patches() == {'custom_scoreboard': False, 'crash_log': False}
     project.save_game_patches({'custom_scoreboard': True})
-    assert Project(str(tmp_path / 'p.sqlite')).game_patches() == {'custom_scoreboard': True}
+    assert Project(str(tmp_path / 'p.sqlite')).game_patches() == {'custom_scoreboard': True, 'crash_log': False}
     assert project.counts() == {'game_patch': 1}  # the Patches screen's count
     project.save_game_patches({'custom_scoreboard': False})
-    assert project.game_patches() == {'custom_scoreboard': False} and project.counts() == {}
+    assert project.game_patches() == {'custom_scoreboard': False, 'crash_log': False} and project.counts() == {}
     with pytest.raises(ProjectError):
         project.save_game_patches({'unknown': True})
 
@@ -33,7 +33,7 @@ def test_cleared_project_has_the_patches_off(tmp_path):
     project = Project(str(tmp_path / 'p.sqlite'))
     project.save_game_patches({'custom_scoreboard': True})
     project.clear()
-    assert project.game_patches() == {'custom_scoreboard': False}
+    assert project.game_patches() == {'custom_scoreboard': False, 'crash_log': False}
 
 
 def test_scoreboard_is_an_apt_archive_with_its_class(tmp_path):
@@ -125,3 +125,30 @@ def test_custom_scoreboard_setting_builds_the_custom_broadcast_overlays(game, tm
     assert summary['indexes'] == {'data1.bh': 41}
     assert (out / data1.name).read_bytes() == bh.zero(original_index, range(len(paths)))
     assert data1.read_bytes() == original_index
+
+
+def test_crash_log_goes_beside_the_executable_and_comes_out(game, tmp_path, monkeypatch):
+    project = Project(str(tmp_path / 'p.sqlite'))
+    project.save_game_patches({'crash_log': True})
+    out, game_folder = tmp_path / 'patch', Path(game) / 'Game'
+    monkeypatch.setattr(crashlog, 'library', lambda: None)
+    with pytest.raises(builder.BuildError) as error:
+        builder.build(GameFiles(game), project, str(out), worker_count=1)
+    assert error.value.code == 'crash_log_missing'
+    monkeypatch.setattr(crashlog, 'library', lambda: b'crash log')
+    summary = builder.build(GameFiles(game), project, str(out), worker_count=1)
+    assert summary['game_patches'] == ['crash_log'] and (out / 'dinput8.dll').read_bytes() == b'crash log'
+    installer.install(str(out), str(game_folder))
+    assert (game_folder / 'dinput8.dll').read_bytes() == b'crash log'
+    project.save_game_patches({'crash_log': False})
+    builder.build(GameFiles(game), project, str(out), worker_count=1)
+    (out / 'other.txt').write_text('an empty patch does not install')
+    installer.install(str(out), str(game_folder))  # off: the next install takes it out
+    assert not (game_folder / 'dinput8.dll').exists()
+
+
+@pytest.mark.skipif(crashlog.library() is None, reason='crash log library not built (tools/build_crashlog.py)')
+def test_crash_log_library_is_32_bits_like_the_game():
+    data = crashlog.library()
+    pe = struct.unpack_from('<I', data, 0x3C)[0]
+    assert data[pe:pe + 4] == b'PE\0\0' and struct.unpack_from('<H', data, pe + 4)[0] == 0x14C
