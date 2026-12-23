@@ -1683,7 +1683,7 @@ def _stadium_detail(r: dict, lang: str, languages: list[str], files) -> dict:
         elif not scene:
             file_rows.append({'path': path, 'where': files.where(path)})
     if scene:
-        own_files = {stadium_files.own_name(n, sid): size for n, size in scene.items() if n != stadium_files.LIGHTING}
+        own_files = {stadium_files.own_name(n, sid): size for n, size in scene.items() if n not in stadium_files.SETTINGS}
         file_rows = [{'path': p, 'where': 'project', 'size': size} for p, size in sorted(own_files.items())
                      if not p.startswith('data/ui/')]
         for p in own_files:

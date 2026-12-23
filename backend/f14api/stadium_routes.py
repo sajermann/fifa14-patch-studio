@@ -8,7 +8,7 @@ from typing import Optional
 
 from pydantic import BaseModel
 
-from f14mod import dressing, fields, fifa14, images, stadium_files
+from f14mod import dressing, fields, fifa14, images, stadium_files, technical_areas
 from f14mod.project import MAX_STADIUM_ID
 
 from . import queries
@@ -122,6 +122,21 @@ def set_stadium_scene(sid: int, body: FolderBody):
     project().set_stadium_scene(sid, scene)
     project().set_stadium_folder_source(sid, replaced)
     return _detail(sid)
+
+
+@app.get('/api/stadiums/{sid}/technical-areas')
+def stadium_technical_areas(sid: int):
+    """Where the coaches stand when the user sets nothing (f14mod.technical_areas), and where that is from. Read from the
+    game's files: asked only when the Data tab is opened."""
+    _stadium(sid)
+    areas, source, model = technical_areas.automatic(game.files(), project(), sid)
+    name = None
+    if model is not None:
+        with db() as con:
+            found = con.execute(f'SELECT {queries._stadium_name()} FROM v_stadiums s WHERE s.id = :id',  # noqa: SLF001
+                                {'lang': lang(), 'id': model}).fetchone()
+        name = found[0] if found else None
+    return {'areas': technical_areas.as_field(areas), 'source': source, 'stadium': model, 'stadium_name': name}
 
 
 @app.get('/api/stadiums/{sid}/defaults')

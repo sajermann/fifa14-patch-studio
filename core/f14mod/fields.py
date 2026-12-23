@@ -13,7 +13,7 @@ The overall ratings are not here: the game computes them from the attributes (pl
 import datetime
 from dataclasses import asdict, dataclass
 
-from . import facefill, fifa14, formation, patchlimits
+from . import facefill, fifa14, formation, patchlimits, technical_areas
 
 NAME_FIELDS = {'name.first': 'firstnameid', 'name.last': 'lastnameid', 'name.common': 'commonnameid',
                'name.jersey': 'playerjerseynameid'}
@@ -25,7 +25,7 @@ class FieldSpec:
     name: str
     group: str
     kind: str  # int | select | text | date | color | nation | nations | team | roster | position | code
-    #          | traits | face
+    #          | traits | face | technical_areas
     min: int | None = None
     max: int | None = None
     options: tuple = ()
@@ -185,7 +185,7 @@ LEAGUE = [
     FieldSpec('hidden_in_countries', 'countries', 'nations', 1, 255),
 ]
 NO_COLUMN = {'extra_countries', 'hidden_in_countries', 'flag_from', 'copy_of', 'formation', 'formation_shape',
-             'traits', 'face', 'plain_crest', 'national_of'}  # fields the builder uses itself (not written as columns)
+             'traits', 'face', 'plain_crest', 'national_of', technical_areas.FIELD}  # fields the builder uses itself (not written as columns)
 
 COUNTRY = [
     FieldSpec('flag_from', 'info', 'nation', 1, fifa14.MAX_NATION_ID, optional=True),  # whose flag is copied
@@ -195,7 +195,7 @@ COUNTRY = [
 ]
 
 # the columns of a stadiums row (ranges = the bits of each column in the game's database); the
-# manager and substitutes areas are left out
+# manager and substitutes areas are left out: the game does not use them for the coaches, technical_areas below does)
 STADIUM = [
     FieldSpec('name', 'info', 'text', max_length=60),  # the database name (the menus show StadiumName_<id>)
     FieldSpec('countrycode', 'info', 'nation', 0, 255, optional=True),
@@ -225,6 +225,8 @@ STADIUM = [
     FieldSpec('sectionfacedbydefault', 'stands', 'select', options=(0, 1)),
     FieldSpec('cameraheight', 'stands', 'int', 0, 31),
     FieldSpec('camerazoom', 'stands', 'int', 0, 15),
+    # where the coaches stand (f14mod.technical_areas): not a column; unset = worked out when the patch is made
+    FieldSpec(technical_areas.FIELD, 'technical', 'technical_areas', optional=True),
 ]
 # what a stadium made from scratch needs before it enters the patch (the database name comes from its full name)
 STADIUM_REQUIRED = tuple(f.name for f in STADIUM if not f.optional and f.name != 'name')
@@ -262,8 +264,8 @@ def original_values(kind: str, raw: dict, names: dict | None = None) -> dict:
             out[spec.name] = []  # the game's leagues are in one country
         elif spec.kind == 'traits':
             out[spec.name] = traits_of(raw)
-        elif spec.kind in ('face', 'formation_shape'):
-            out[spec.name] = None  # the player's own head / one of the game's formations
+        elif spec.kind in ('face', 'formation_shape', 'technical_areas'):
+            out[spec.name] = None  # the player's own head / one of the game's formations / the automatic areas
         else:
             out[spec.name] = raw.get(spec.name)
     return out
@@ -327,6 +329,11 @@ def _check(spec: FieldSpec, value):
         try:
             return formation.check(value)
         except formation.ShapeError:
+            raise FieldError('bad_value', spec.name) from None
+    if spec.kind == 'technical_areas':
+        try:
+            return technical_areas.check(value)
+        except ValueError:
             raise FieldError('bad_value', spec.name) from None
     if spec.kind == 'nations':
         if not isinstance(value, (list, tuple)):

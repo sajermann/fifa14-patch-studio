@@ -25,7 +25,7 @@ import struct
 
 from PIL import Image
 
-from . import chunk, fifa14, images, rendercdb
+from . import chunk, fifa14, images, rendercdb, technical_areas
 from .filestore import StoredFile
 from .project import STADIUM_ID_MARK, STADIUM_PICTURE
 
@@ -57,6 +57,7 @@ _LIGHTS = {'1': ('stad_dynamic_day_1', 'stad_overcast_1', 'stad_rain_1', 'stad_s
 DEFAULT_LIGHTING = {t: {'env_dry': dry, 'env_overcast': overcast, 'env_rain': wet, 'env_snow': wet,
                         **{f'weather_{w}': [s] for w, s in zip(('dry', 'overcast', 'rain', 'snow'), _LIGHTS[t])}}
                     for t, (dry, overcast, wet) in _SKIES.items()}
+SETTINGS = (LIGHTING, technical_areas.SETTINGS)  # what stadium_scene keeps that is not a file of the game
 PICTURE_VARIANTS = (0, 1, 3, 4)
 SMALL_PICTURE, LARGE_PICTURE = PATTERNS[6][1], PATTERNS[7][1]
 MAX_FOLDER_FILES = 5000  # a folder with more files than this is not a stadium's
@@ -305,7 +306,7 @@ def game_stadium_files(files, project, sid: int) -> dict:
     and the menu pictures the user replaced (drawn into the folder's archives, else the game's)."""
     out = {}
     for name in project.stadium_scene_list(sid):
-        if name == LIGHTING:
+        if name in SETTINGS:
             continue
         if name.endswith('.lnx'):
             out[own_name(name, sid)] = _glares_renamed(project.stadium_scene_file(sid, name), name, sid)

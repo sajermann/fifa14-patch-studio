@@ -33,8 +33,8 @@ from xml.etree import ElementTree
 
 from PIL import Image
 
-from . import (adboards, bh, buildcache, cards, chantbank, chants, comparisons, compdata, crashlog, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
-               interface, leaguepictures, menus, name_bars, overlays, patchlimits, player_highlight, rendercdb, rx3, stadium_files, substitution,
+from . import (adboards, bh, buildcache, cards, chantbank, chants, closeup, comparisons, compdata, crashlog, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
+               interface, leaguepictures, menus, name_bars, overlays, patchlimits, player_highlight, rendercdb, rx3, stadium_files, substitution, technical_areas,
                t3db, teamkits, tournament_files, tournaments, workers)
 from .big import BigArchive, normalize, rebuild
 from .dbedit import Database, LanguageStrings, Table
@@ -1862,8 +1862,9 @@ def write_interface(files: GameFiles, project: Project, builder: 'PatchBuilder')
     return {'pictures': done} if done else None
 
 
-def write_game_patches(project: Project, builder: 'PatchBuilder') -> list[str]:
-    """The game patches switched on in the Patches screen (Project.game_patches). Which were written."""
+def write_game_patches(files: GameFiles, project: Project, builder: 'PatchBuilder') -> list[str]:
+    """The game patches switched on in the Patches screen (Project.game_patches). Which were written. Run after the
+    adboards and the dressings, which may have written the stadium script already."""
     done = []
     if project.game_patches().get('custom_scoreboard'):
         # Loose files: write() redirects their records in the archive indexes.
@@ -1876,6 +1877,15 @@ def write_game_patches(project: Project, builder: 'PatchBuilder') -> list[str]:
             for path in paths:
                 builder.put(path, data)
         done.append('custom_scoreboard')
+    if project.game_patches().get('close_up_heads'):
+        current = builder.read(closeup.SCRIPT) or files.read(closeup.SCRIPT)
+        if current is None:
+            raise BuildError('close_up_script', closeup.SCRIPT)
+        try:
+            builder.put(closeup.SCRIPT, closeup.script(current))
+        except closeup.CloseUpError as e:
+            raise BuildError('close_up_script', str(e)) from e
+        done.append('close_up_heads')
     if project.game_patches().get('crash_log'):
         library = crashlog.library()
         if library is None:
@@ -2034,7 +2044,7 @@ def _trophy_files(oid: int, png_data: bytes) -> dict[str, bytes]:
 def write_stadiums(files: GameFiles, project: Project, builder: 'PatchBuilder') -> int:
     """The files of the stadiums the user created (f14mod.stadium_files): scene and menu pictures under their id;
     and the game's stadiums the user changed: the folder given to them (their 3D) and their menu pictures. The light and
-    sky of the new ones go in the game's rendering settings."""
+    sky of the new ones go in the game's rendering settings, where their coaches stand in its attribute database."""
     # each stadium in the picture pool (its scene is hundreds of MB to read and its menu pictures are drawn): the
     # 'images' step shows them; no build cache (the scene is the user's own files, read as they are)
     created = project.created('stadium')
@@ -2049,6 +2059,8 @@ def write_stadiums(files: GameFiles, project: Project, builder: 'PatchBuilder') 
     lighting = stadium_files.lighting_patch(files, project)
     if lighting is not None:
         builder.put(rendercdb.PATCH, lighting)
+    for path, data in technical_areas.patch(files, project).items():
+        builder.put(path, data)
     return len(created) + len(changed)
 
 
@@ -2356,7 +2368,7 @@ def build(files: GameFiles, project: Project, out_dir: str, progress=None, worke
             menu = write_menus(files, project, builder)
             part('interface')
             screens = write_interface(files, project, builder)
-            game_patches = write_game_patches(project, builder)
+            game_patches = write_game_patches(files, project, builder)
             part('stadiums')
             stadiums = write_stadiums(files, project, builder)
             crowd_chants = write_chants(files, project, builder)

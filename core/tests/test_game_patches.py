@@ -6,7 +6,7 @@ from pathlib import Path
 import fakegame
 import pytest
 
-from f14mod import apt, bh, builder, cards, comparisons, crashlog, installer, name_bars, overlays, player_highlight, substitution
+from f14mod import adboards, apt, bh, builder, cards, closeup, comparisons, crashlog, installer, name_bars, overlays, player_highlight, substitution
 from f14mod.big import BigArchive
 from f14mod.gamefs import GameFiles
 from f14mod.project import Project, ProjectError
@@ -19,12 +19,12 @@ def game(tmp_path):
 
 def test_game_patches_start_off_and_are_kept(tmp_path):
     project = Project(str(tmp_path / 'p.sqlite'))
-    assert project.game_patches() == {'custom_scoreboard': False, 'crash_log': False}
+    assert project.game_patches() == {'custom_scoreboard': False, 'close_up_heads': False, 'crash_log': False}
     project.save_game_patches({'custom_scoreboard': True})
-    assert Project(str(tmp_path / 'p.sqlite')).game_patches() == {'custom_scoreboard': True, 'crash_log': False}
+    assert Project(str(tmp_path / 'p.sqlite')).game_patches() == {'custom_scoreboard': True, 'close_up_heads': False, 'crash_log': False}
     assert project.counts() == {'game_patch': 1}  # the Patches screen's count
     project.save_game_patches({'custom_scoreboard': False})
-    assert project.game_patches() == {'custom_scoreboard': False, 'crash_log': False} and project.counts() == {}
+    assert project.game_patches() == {'custom_scoreboard': False, 'close_up_heads': False, 'crash_log': False} and project.counts() == {}
     with pytest.raises(ProjectError):
         project.save_game_patches({'unknown': True})
 
@@ -33,7 +33,7 @@ def test_cleared_project_has_the_patches_off(tmp_path):
     project = Project(str(tmp_path / 'p.sqlite'))
     project.save_game_patches({'custom_scoreboard': True})
     project.clear()
-    assert project.game_patches() == {'custom_scoreboard': False, 'crash_log': False}
+    assert project.game_patches() == {'custom_scoreboard': False, 'close_up_heads': False, 'crash_log': False}
 
 
 def test_scoreboard_is_an_apt_archive_with_its_class(tmp_path):
@@ -125,6 +125,28 @@ def test_custom_scoreboard_setting_builds_the_custom_broadcast_overlays(game, tm
     assert summary['indexes'] == {'data1.bh': 41}
     assert (out / data1.name).read_bytes() == bh.zero(original_index, range(len(paths)))
     assert data1.read_bytes() == original_index
+
+
+def test_close_up_heads_go_at_the_end_of_the_stadium_script(game, tmp_path):
+    project = Project(str(tmp_path / 'p.sqlite'))
+    project.save_game_patches({'close_up_heads': True})
+    files, out = GameFiles(game), tmp_path / 'patch'
+    original = files.read(closeup.SCRIPT)
+    summary = builder.build(files, project, str(out), worker_count=1)
+    assert summary['game_patches'] == ['close_up_heads'] and closeup.SCRIPT in summary['loose']
+    script = (out / closeup.SCRIPT).read_bytes()
+    assert script == original + '\r\n'.join([*closeup.LINES, '']).encode()
+    assert closeup.script(script) == script  # once only
+    # with the advertising boards, which change the same script
+    project.set_adboard_link('team', fakegame.TEAM, adboards.game_boards(files)[0])
+    builder.build(files, project, str(out), worker_count=1)
+    both = (out / closeup.SCRIPT).read_text('latin-1')
+    assert adboards.MARK in both and both.rstrip().endswith(closeup.LINES[-1])
+
+
+def test_close_up_heads_need_a_readable_script():
+    with pytest.raises(closeup.CloseUpError):
+        closeup.script(b'EASF' + bytes(60))
 
 
 def test_crash_log_goes_beside_the_executable_and_comes_out(game, tmp_path, monkeypatch):

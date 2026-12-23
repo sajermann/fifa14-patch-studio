@@ -11,7 +11,8 @@ What is converted:
     in the project with their source references), squad (number and position), formation, stadium, ball, the first
     board picture and the leagues it is in;
   - player: names, every editable column of his row (fields.PLAYER), photo, his own face files and the teams he is in;
-  - stadium: names, columns, menu pictures, scene files (with the lights' effects) and light settings;
+  - stadium: names, columns, menu pictures, scene files (with the lights' effects), light settings and where its
+    coaches stand;
   - board picked on its own: its picture;
   - formation picked on its own: a formation of the project (f14mod.formation: name, drawing, work rates, runs);
   - boot, glove, ball: name, pack files (and the ball's picture).
@@ -28,6 +29,7 @@ from . import facefill, fields as fieldspecs, genericparts
 from . import chants, crowd, dressing, fifa14, formation, teamkits
 from .share import Bundle, ShareError, package_source as share_source
 from .stadium_files import LIGHTING
+from .technical_areas import SETTINGS as TECHNICAL_AREAS
 
 FORMAT = 'fifa-patch-package'
 FORMAT_VERSION = 1
@@ -491,6 +493,9 @@ class _Converter:
             lighting = s.get('lighting')  # absent in a package made before it
             if isinstance(lighting, str) and self.file(lighting):
                 scene.append({'name': LIGHTING, 'data': lighting})
+            areas = s.get('technical_areas')  # the same: absent, or null when the source has none
+            if isinstance(areas, str) and self.file(areas):
+                scene.append({'name': TECHNICAL_AREAS, 'data': areas})
             tables['stadium_scene'] = scene
         self.record('stadium', sid, _names(names, fifa14.STADIUM_NAME_STRINGS, s.get('language_names')), values, pictures, tables)
 

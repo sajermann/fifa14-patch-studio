@@ -256,7 +256,8 @@ MENU_PAGE = 'page/'  # + menus.page_ref: the picture of one page of an item (men
 UI_KIND = 'ui'  # pictures of the interface (f14mod.interface), slot = the game path: not an entity of KINDS
 UI_ID = 0
 GAME_PATCH_KIND = 'game_patch'  # the game patches switched on (Patches screen): fields of id 0, not an entity
-GAME_PATCHES = ('custom_scoreboard', 'crash_log')  # every game patch the app knows (f14mod.overlays, crashlog); off by default
+# every game patch the app knows (f14mod.overlays, closeup, crashlog); off by default
+GAME_PATCHES = ('custom_scoreboard', 'close_up_heads', 'crash_log')
 TOURNAMENTS_KIND, TOURNAMENTS_ID = 'tournaments', 0  # the choices for every tournament (f14mod.tournaments.config)
 EQUIPMENT_PICTURE = 'thumbnail'  # picture slot of a boot, glove or ball (the user's; none = drawn from its files)
 GAME_ADBOARD_MAX = 999  # the game's boards are numbered below this (teams.adboardid: 8 bits in the game)

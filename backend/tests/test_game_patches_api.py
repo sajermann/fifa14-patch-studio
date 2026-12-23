@@ -16,9 +16,9 @@ def patches():
 
 def test_patches_switch_on_and_off(patches):
     client = patches
-    assert client.get('/api/patches').json() == {'patches': {'custom_scoreboard': False, 'crash_log': False}, 'edited': False}
+    assert client.get('/api/patches').json() == {'patches': {'custom_scoreboard': False, 'close_up_heads': False, 'crash_log': False}, 'edited': False}
     r = client.put('/api/patches', json={'patches': {'custom_scoreboard': True}})
-    assert r.status_code == 200 and r.json() == {'patches': {'custom_scoreboard': True, 'crash_log': False}, 'edited': True}
+    assert r.status_code == 200 and r.json() == {'patches': {'custom_scoreboard': True, 'close_up_heads': False, 'crash_log': False}, 'edited': True}
     assert client.get('/api/status').json()['project'].get('game_patch') == 1
     assert client.put('/api/patches', json={'patches': {'unknown': True}}).status_code == 400
     assert client.delete('/api/patches').json()['edited'] is False

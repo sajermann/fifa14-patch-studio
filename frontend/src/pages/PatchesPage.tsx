@@ -20,6 +20,12 @@ const GAME_PATCHES: { id: GamePatch; title: MessageKey; description: MessageKey;
     note: 'patches.customScoreboard.note',
   },
   {
+    id: 'close_up_heads',
+    title: 'patches.closeUpHeads.title',
+    description: 'patches.closeUpHeads.description',
+    note: 'patches.closeUpHeads.note',
+  },
+  {
     id: 'crash_log',
     title: 'patches.crashLog.title',
     description: 'patches.crashLog.description',

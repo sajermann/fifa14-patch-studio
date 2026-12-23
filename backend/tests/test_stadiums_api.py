@@ -131,3 +131,22 @@ def test_copy_of_a_created_stadium(client, tmp_path):
     after = client.get(f"/api/stadiums/{copy['id']}").json()
     assert after['files'] == copy['files'] and after['own_pictures'] == [1]
     assert client.get(f"/api/image/stadium/{copy['id']}/1").status_code == 200
+
+
+def test_technical_areas(client):
+    """Where the coaches stand: the automatic ones (asked by the Data tab), and the user's, saved with the form."""
+    assert client.get('/api/stadiums/9999/technical-areas').status_code == 404
+    found = client.get('/api/stadiums/3/technical-areas').json()  # the fake game has no attribute database
+    assert found['source'] == 'game' and len(found['areas']) == 8 and found['stadium'] is None
+    own = [900, -3500, 600, -3650, 300, -3500, 100, -3650]
+    sid = client.post('/api/stadiums', json={'names': {'full': {'*': 'A07'}}, 'template': 3}).json()['id']
+    try:
+        saved = client.put(f'/api/stadiums/{sid}', json={'names': {'full': {'*': 'A07'}}, 'fields': {'technical_areas': own}})
+        assert saved.status_code == 200 and saved.json()['saved']['technical_areas'] == own
+        assert saved.json()['values']['technical_areas'] is None
+        bad = client.put(f'/api/stadiums/{sid}', json={'names': {'full': {'*': 'A07'}}, 'fields': {'technical_areas': [1]}})
+        assert bad.status_code == 400 and bad.json()['detail']['code'] == 'field_bad_value'
+        back = client.put(f'/api/stadiums/{sid}', json={'names': {'full': {'*': 'A07'}}, 'fields': {}}).json()
+        assert 'technical_areas' not in back['saved']
+    finally:
+        client.delete(f'/api/stadiums/{sid}')

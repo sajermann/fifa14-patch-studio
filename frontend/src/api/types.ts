@@ -348,6 +348,15 @@ export interface StadiumTeam {
 }
 
 /** The stadium screen: what the extractor shows, the edit form and the teams that play in it. */
+/** The automatic areas of the coaches: [x1, y1, x2, y2] of home, then of away (cm). */
+export interface StadiumTechnicalAreas {
+  areas: number[]
+  source: 'package' | 'copy' | 'game' | 'default'
+  /** a copy: the game's stadium they are from */
+  stadium: number | null
+  stadium_name: string | null
+}
+
 export interface StadiumDetail extends StadiumInfo, EditForm, Dated {
   is_new: boolean
   /** a created stadium left out of the patch (Hide) */
@@ -448,7 +457,7 @@ export interface PlayerRow extends Dated {
 /** {name key: {language code or '*': text}} */
 export type NameTable = Record<string, Record<string, string>>
 
-export type FieldKind = 'int' | 'select' | 'text' | 'date' | 'color' | 'nation' | 'nations' | 'team' | 'roster' | 'position' | 'code' | 'traits' | 'face'
+export type FieldKind = 'int' | 'select' | 'text' | 'date' | 'color' | 'nation' | 'nations' | 'team' | 'roster' | 'position' | 'code' | 'traits' | 'face' | 'technical_areas'
 export type FieldValue = string | number | number[] | string[] | FaceChoice | Record<string, number> | null
 
 /** The game's generic eyes / hair a pack face lacking them is filled in with (codes of the game's files; the hair is painted with his hair color). */
@@ -1318,7 +1327,7 @@ export interface InterfaceGroup {
 
 /** GET /api/interface */
 /** Every game patch the app knows (f14mod.project.GAME_PATCHES). */
-export type GamePatch = 'custom_scoreboard' | 'crash_log'
+export type GamePatch = 'custom_scoreboard' | 'close_up_heads' | 'crash_log'
 
 /** GET /api/patches: the game patches switched on in the project. */
 export interface GamePatchesDetail {
