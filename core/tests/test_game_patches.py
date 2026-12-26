@@ -1,12 +1,14 @@
 """The custom scoreboard setting and the broadcast files it adds to a build."""
+import io
 import os
 import struct
 from pathlib import Path
 
 import fakegame
 import pytest
+from PIL import Image
 
-from f14mod import adboards, apt, bh, builder, cards, closeup, comparisons, crashlog, installer, name_bars, overlays, player_highlight, substitution
+from f14mod import adboards, apt, bh, broadcast, builder, cards, closeup, comparisons, crashlog, installer, name_bars, overlays, player_highlight, substitution
 from f14mod.big import BigArchive
 from f14mod.gamefs import GameFiles
 from f14mod.project import Project, ProjectError
@@ -97,12 +99,12 @@ def test_custom_scoreboard_setting_builds_the_custom_broadcast_overlays(game, tm
     project = Project(str(tmp_path / 'p.sqlite'))
     game_folder = Path(game) / 'Game'
     data1 = game_folder / 'data1.bh'
-    untouched = 'data/ui/game/overlays/overlay_2018.big'
+    untouched = 'data/ui/game/overlays/overlay_2003.big'
     families = ((overlays.SCOREBOARD_PATHS, overlays.scoreboard()), (cards.PATHS, cards.overlay()),
                 (substitution.PATHS, substitution.overlay()),
                 (comparisons.PATHS, comparisons.overlay()),
                 (player_highlight.PATHS, player_highlight.overlay()),
-                *(([path], name_bars.overlay(right)) for right, path in name_bars.PATHS.items()))
+                *(([path], name_bars.overlay(right)) for right, path in name_bars.PATHS.items()), *broadcast.overlays())
     paths = [path for family, _ in families for path in family]
     indexed = [*paths, untouched]
     fakegame.write_big(game_folder / 'data1.big', {path: b'original' for path in indexed})
@@ -117,14 +119,46 @@ def test_custom_scoreboard_setting_builds_the_custom_broadcast_overlays(game, tm
     out = tmp_path / 'patch'
     summary = builder.build(files, project, str(out), worker_count=1)
     assert summary['game_patches'] == ['custom_scoreboard']
-    assert [len(family) for family, _ in families] == [7, 8, 8, 8, 8, 1, 1]
+    assert [len(family) for family, _ in families] == [7, 8, 8, 8, 8, 1, 1, *[8] * 9]
     for family, payload in families:
         for path in family:
             assert (out / path).read_bytes() == payload
     assert set(summary['loose']) == set(paths)
-    assert summary['indexes'] == {'data1.bh': 41}
+    assert summary['indexes'] == {'data1.bh': 113}
     assert (out / data1.name).read_bytes() == bh.zero(original_index, range(len(paths)))
     assert data1.read_bytes() == original_index
+
+
+@pytest.mark.parametrize('panel', broadcast.PANELS.values(), ids=lambda panel: panel.name)
+def test_presentation_panel_is_an_apt_archive_with_its_class(panel, tmp_path):
+    path = tmp_path / 'overlay.big'
+    path.write_bytes(panel.overlay())
+    archive = BigArchive(str(path))
+    movie, constants = archive.read('0'), archive.read('1')
+    assert {'sg1', 'sg2'} <= set(archive.entries) and movie.startswith(apt.APT_MAGIC) and constants.startswith(apt.CONST_MAGIC)
+    for name in (panel.full.encode(), b'mcClassOverlay', b'gAnimator', b'signature'):
+        assert name in movie or name in constants
+    assert panel.overlay() == path.read_bytes()  # the same bytes every build
+    assert len(panel.paths) == 8 and f'data/ui/game/overlays/overlay_{panel.family}.big' in panel.paths
+
+
+def test_lineup_cuts_the_photos_to_a_disc():
+    movie, *_ = broadcast.PANELS[18].build_movie()
+    cuts = [(places, k) for kind in movie.chars if kind and kind[0] == 'sprite' for places in [kind[1]]
+            for k, place in enumerate(places) if getattr(place, 'clip', None)]
+    (places, k), = cuts
+    assert places[k].clip == places[k + 1].depth and places[k + 1].name == 'face'
+    disc = broadcast.kit.disc_geometry(58)
+    assert struct.unpack_from('<I', disc)[0] == len(disc) == 0x60 + 32 * 3 * struct.unpack_from('<I', disc, 0x58)[0]
+
+
+def test_panel_texture_keeps_the_outside_clear():
+    art = broadcast.kit.plain_panel((256, 64), (7, 7, 240, 57))
+    alpha = Image.open(io.BytesIO(broadcast.kit.texture_file(art))).convert('RGBA').getchannel('A')
+    outside = alpha.crop((0, 0, 256, 5)), alpha.crop((243, 0, 256, 64))  # past the smoothed edge
+    assert [part.getextrema() for part in outside] == [(0, 0), (0, 0)]
+    low, high = alpha.crop((20, 12, 220, 52)).getextrema()
+    assert overlays.FILL[3] - 1 <= low and high <= overlays.FILL[3]
 
 
 def test_close_up_heads_go_at_the_end_of_the_stadium_script(game, tmp_path):

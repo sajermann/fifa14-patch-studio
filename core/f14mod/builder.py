@@ -33,7 +33,7 @@ from xml.etree import ElementTree
 
 from PIL import Image
 
-from . import (adboards, bh, buildcache, cards, chantbank, chants, closeup, comparisons, compdata, crashlog, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
+from . import (adboards, bh, broadcast, buildcache, cards, chantbank, chants, closeup, comparisons, compdata, crashlog, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
                interface, leaguepictures, menus, name_bars, overlays, patchlimits, player_highlight, rendercdb, rx3, stadium_files, substitution, technical_areas,
                t3db, teamkits, tournament_files, tournaments, workers)
 from .big import BigArchive, normalize, rebuild
@@ -1873,7 +1873,8 @@ def write_game_patches(files: GameFiles, project: Project, builder: 'PatchBuilde
                             (substitution.PATHS, substitution.overlay()),
                             (comparisons.PATHS, comparisons.overlay()),
                             (player_highlight.PATHS, player_highlight.overlay()),
-                            *(([path], name_bars.overlay(right)) for right, path in name_bars.PATHS.items())):
+                            *(([path], name_bars.overlay(right)) for right, path in name_bars.PATHS.items()),
+                            *broadcast.overlays()):
             for path in paths:
                 builder.put(path, data)
         done.append('custom_scoreboard')
