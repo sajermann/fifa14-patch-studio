@@ -357,6 +357,18 @@ export interface StadiumTechnicalAreas {
   stadium_name: string | null
 }
 
+/** A stadium a package brought that is the game's own, untouched (GET /api/stadium-copies). */
+export interface StadiumCopy {
+  id: number
+  name: string
+  game_id: number
+  game_name: string
+  teams: number
+  size: number
+  /** the user edited it since it came in, or it has a dressing */
+  changed: boolean
+}
+
 export interface StadiumDetail extends StadiumInfo, EditForm, Dated {
   is_new: boolean
   /** a created stadium left out of the patch (Hide) */
@@ -1080,8 +1092,10 @@ export interface ShareNode {
   reason?: 'taken' | 'range' | 'replaces' | 'updates' | null
   default?: boolean
   error?: 'not_in_game' | 'limit' | null
-  /** a country of a package the game already has (left out at first: whoever uses it keeps the game's) */
+  /** a country of a package the game already has, or a stadium the package left as the game has it (left out at first: whoever uses it keeps the game's) */
   game_has?: boolean
+  /** a stadium that is the game's own, untouched (game_has): what of it is not the game's, besides the 3D */
+  differs?: ('name' | 'data' | 'pictures' | 'lighting')[]
   /** an update (it came in from the same origin before): the user changed it since */
   changed?: boolean
   /** an update: the id it takes if it comes in as a new item instead (null = none left), and why */

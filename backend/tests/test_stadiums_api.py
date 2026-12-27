@@ -5,6 +5,7 @@ import io
 import os
 
 import fakegame
+from conftest import wait
 from PIL import Image
 
 
@@ -150,3 +151,54 @@ def test_technical_areas(client):
         assert 'technical_areas' not in back['saved']
     finally:
         client.delete(f'/api/stadiums/{sid}')
+
+
+def test_a_packages_copy_of_a_game_stadium(client, tmp_path):
+    """Left out of the import, and the ones the project has already are listed and replaced by the game's."""
+    import json
+    import zipfile
+
+    from f14api import main
+    scene = {'data/sceneassets/stadium/stadium_3.rx3': b'S01 scene',
+             'data/sceneassets/stadium/stadium_3_1_textures.rx3': b'S01 day'}
+    loose = main.game.files()._loose  # noqa: SLF001 - the fake game has no scene of its stadium
+    for path, data in scene.items():
+        full = tmp_path / path.rsplit('/', 1)[1]
+        full.write_bytes(data)
+        loose[path] = str(full)
+    manifest = {'format': 'fifa-patch-package', 'format_version': 1, 'source': {'game': 'fifa14', 'patch_name': 'Copies'},
+                'teams': [{'source_id': 1043, 'names': {'full': 'T01 Copies'}, 'stadium_ids': [3], 'league_ids': [],
+                           'raw': {'teams': [{'teamid': 1043}]}}],
+                'stadiums': [{'source_id': 3, 'names': {'database': 'Test Ground'}, 'files': {p: f'game/{p}' for p in scene},
+                              'raw': {'stadiums': [{'stadiumid': 3, 'capacity': 1}]}}]}
+    package = tmp_path / 'p.zip'
+    with zipfile.ZipFile(package, 'w') as z:
+        z.writestr('package.json', json.dumps(manifest))
+        for path, data in scene.items():
+            z.writestr(f'game/{path}', data)
+
+    def read():
+        r = client.post('/api/share/inspect', content=package.read_bytes())
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    try:
+        tree = read()
+        node = tree['nodes']['stadium:3']
+        assert node['game_has'] and not node['default'] and node['differs'] == ['data']
+        assert client.post('/api/share/apply', json={'token': tree['token'], 'keys': ['team:1043', 'stadium:3']}).status_code == 200
+        wait(lambda: main.jobs.view()['state'] != 'running')
+        assert main.jobs.view()['state'] == 'done', main.jobs.view()
+        items = client.get('/api/stadium-copies').json()['items']
+        assert [(s['id'], s['name'], s['game_id'], s['game_name'], s['teams'], s['changed']) for s in items] == \
+            [(node['new_id'], 'Test Ground', 3, 'Test Ground', 1, False)]
+        out = client.post('/api/stadium-copies/replace', json={'ids': [node['new_id']]}).json()
+        assert out['replaced'] == [node['new_id']] and out['teams'] == 1 and out['backup']
+        assert client.get('/api/stadium-copies').json()['items'] == []
+        assert client.get(f"/api/stadiums/{node['new_id']}").status_code == 404
+        team = tree['nodes']['team:1043']['new_id']
+        assert [s['id'] for s in client.get(f'/api/teams/{team}').json()['stadiums']] == [3]
+        client.delete(f'/api/teams/{team}')
+    finally:
+        for path in scene:
+            loose.pop(path, None)

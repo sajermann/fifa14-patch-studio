@@ -233,6 +233,9 @@ class Destination(Protocol):
     # def changed_since_import(self, kind: str, oid: int) -> bool: ...
     # optional: the entity as the project has it now (current_record); without it an update has no groups to keep
     # def current(self, kind: str, oid: int) -> dict: ...
+    # optional: a package's stadium that is the game's own of its id, untouched (f14mod.stadium_copies.of_package): what
+    # still differs, or None when it is not (without it every stadium of a package comes in as a new one)
+    # def untouched(self, bundle: Bundle, rec: dict) -> list[str] | None: ...
 
 
 # ---------------------------------------------------------------- export
@@ -614,7 +617,8 @@ def _checked(item) -> dict | None:
 def plan(bundle: Bundle, dest: Destination, progress=None) -> dict[str, dict]:
     """For every record: {'id': the id it gets, 'reason': None | 'taken' | 'range' | 'replaces' | 'updates',
     'default': picked at first, 'error': a record that cannot come in, 'game_has': a country of a package the game
-    already has}. 'updates': a created record whose origin came in before (Destination.match) takes the id of what came
+    already has, or a stadium that is the game's own, untouched ('differs': what of it is not the game's, the
+    stadium_copies.differences)}. 'updates': a created record whose origin came in before (Destination.match) takes the id of what came
     in then and replaces it; 'changed' = the user changed that entity since, 'alt' = {id, reason} it takes if it comes
     in as a new one instead (as_new), None when no id is left, 'groups' = the parts of a changed one that differ from
     the zip's (update_groups; Destination.current), the ones the user may keep as they are (apply's keep).
@@ -639,6 +643,7 @@ def plan(bundle: Bundle, dest: Destination, progress=None) -> dict[str, dict]:
             if found is not None and found not in reserved[r['kind']]:
                 matched[bundle.key(r)] = found
                 reserved[r['kind']].add(found)
+    untouched = _untouched(bundle, dest, matched)
     for r in bundle.records:  # first the ones that keep their id
         tick()
         key, kind, oid = bundle.key(r), r['kind'], r['id']
@@ -657,10 +662,12 @@ def plan(bundle: Bundle, dest: Destination, progress=None) -> dict[str, dict]:
         if not dest.used(kind, oid) and dest.in_range(kind, oid) and oid not in reserved[kind]:
             out[key] = {'id': oid, 'reason': None, 'default': default}
             reserved[kind].add(oid)
-    # a country of a package the game already has: left out at first (whoever uses it keeps the game's), so it takes
-    # a new id only after everything else, and having none left is not an error (it only cannot come in as a new one)
+    # a country of a package the game already has, or an untouched stadium of the game: left out at first (whoever uses
+    # it keeps the game's), so it takes a new id only after everything else, and having none left is not an error (it
+    # only cannot come in as a new one)
     def game_has(r):
-        return (bundle.origin == 'package' and r['kind'] == 'country' and dest.in_game('country', r['id'])
+        return bundle.key(r) in untouched or (
+                bundle.origin == 'package' and r['kind'] == 'country' and dest.in_game('country', r['id'])
                 and bundle.key(r) not in matched)  # brought in as a new country before: that one is updated
     for r in sorted(bundle.records, key=game_has):  # then the new ids
         tick()
@@ -693,6 +700,8 @@ def plan(bundle: Bundle, dest: Destination, progress=None) -> dict[str, dict]:
     for r in bundle.records:
         if game_has(r):
             out[bundle.key(r)]['game_has'] = True
+            if bundle.key(r) in untouched:
+                out[bundle.key(r)]['differs'] = untouched[bundle.key(r)]
     # what the user changed in an update since it came in. An entity whose parts were kept at its import
     # (Destination.imported_groups, remember_groups) is looked at when its parts are not the ones kept: an import that
     # left a part as the user had it (keep) also moved its dates. One without them: its dates (changed), and a league
@@ -731,6 +740,23 @@ def plan(bundle: Bundle, dest: Destination, progress=None) -> dict[str, dict]:
                 out[key]['changed'] = any(g['edited'] for g in groups)
     if progress:
         progress(total, total)
+    return out
+
+
+def _untouched(bundle: Bundle, dest: Destination, matched: dict[str, int]) -> dict[str, list[str]]:
+    """{key: what still differs} of the package's stadiums that are the game's own (Destination.untouched). One that
+    came in before (`matched`) updates what came in then."""
+    check = getattr(dest, 'untouched', None)
+    if check is None or bundle.origin != 'package':
+        return {}
+    out = {}
+    with bundle.opened():
+        for r in bundle.records:
+            key = bundle.key(r)
+            if r['kind'] == 'stadium' and r['created'] and key not in matched and dest.in_game('stadium', r['id']):
+                found = check(bundle, r)
+                if found is not None:
+                    out[key] = found
     return out
 
 

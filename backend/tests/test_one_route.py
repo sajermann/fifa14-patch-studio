@@ -65,6 +65,14 @@ def test_a_list_is_one_query(client, statements, url, asked):
     assert len(read) == 1 and ' LIMIT ' in read[0], read
 
 
+def test_the_stadium_copies_are_one_query(client, statements):
+    """Not paged: every copy is compared with the game's files."""
+    client.get('/api/stadium-copies')
+    statements.clear()
+    assert client.get('/api/stadium-copies').status_code == 200
+    assert len([s for s in statements if s.split()[0] in ('SELECT', 'WITH')]) == 1
+
+
 @pytest.mark.parametrize('kind', ['boot', 'glove', 'ball', 'eyes', 'hair', 'beard', 'fonts', 'numberfont'])
 def test_an_equipment_list_is_its_page_and_its_limit(client, statements, kind):
     url = f'/api/picker/equipment/{kind}?sort=wearers'

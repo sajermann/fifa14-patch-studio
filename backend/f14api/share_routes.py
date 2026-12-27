@@ -24,7 +24,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 from pydantic import BaseModel
 
-from f14mod import adboards, equipment, facefill, fifa14, fontitems, genericparts, share, workers
+from f14mod import adboards, equipment, facefill, fifa14, fontitems, genericparts, share, stadium_copies, workers
 from f14mod.project import (EQUIPMENT_KINDS, FIRST_OWN_ADBOARD, FIRST_OWN_STADIUM, GAME_ADBOARD_MAX, KINDS,
                             MAX_STADIUM_ID)
 
@@ -165,6 +165,12 @@ class GameDestination:
         out['original'] = queries.original_values(self.con, kind, oid)
         return out
 
+    def untouched(self, bundle, rec):
+        """A package's stadium the source left as the game has it: what still differs; None = it is not the game's."""
+        if game.state != 'ready':
+            return None
+        return stadium_copies.of_package(game.files(), bundle, rec, queries.game_stadium_values(self.con, rec['id']))
+
     def imported_groups(self, kind, oid):
         return self.p.imported_groups(kind, oid)
 
@@ -268,7 +274,8 @@ def _tree(con, bundle: share.Bundle, ids: dict | None, generic: dict[str, list[d
         if ids is not None:
             plan = ids.get(key) or {}
             node.update({'new_id': plan.get('id'), 'reason': plan.get('reason'), 'error': plan.get('error'),
-                         'default': plan.get('default', False), 'game_has': bool(plan.get('game_has'))})
+                         'default': plan.get('default', False), 'game_has': bool(plan.get('game_has')),
+                         'differs': plan.get('differs') or []})
             if plan.get('reason') == 'updates':  # what it updates, and the id it takes as a new item instead
                 alt = plan.get('alt') or {}
                 node.update({'changed': bool(plan.get('changed')), 'alt_id': alt.get('id'),

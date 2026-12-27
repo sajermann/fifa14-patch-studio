@@ -5,7 +5,8 @@ import math
 import re
 import sqlite3
 
-from f14mod import catalog, dressing, facepack, fields, fifa14, formation, stadium3d, stadium_files
+from f14mod import (catalog, dressing, facepack, fields, fifa14, formation, stadium3d, stadium_copies as copies,
+                    stadium_files)
 from f14mod.project import ADBOARD_PICTURE, EQUIPMENT_PICTURE, GAME_ADBOARD_MAX
 from f14mod.teamkits import MASKS, MODEL_TEAM
 from f14mod.tournament_files import DEFAULT_TROPHY, TROPHY
@@ -1438,6 +1439,25 @@ def league(con, lang: str, lid: int, shown: dict[int, list[int]] | None = None, 
             'game_teams': [r for r in team_rows if r['id'] not in in_league],
             'countries': [_country_line(r) for r in json.loads(out['countries'])],
             'adboard': _board_line(boards[0]) if boards else None, **form, 'raw': raw}
+
+
+def game_stadium_values(con, sid: int) -> dict:
+    """The editor's values of one of the game's stadiums, as the game has them (not the project's changes)."""
+    row = con.execute('SELECT name, raw FROM stadiums WHERE id = ?', (sid,)).fetchone()
+    if row is None:
+        return {}
+    return {'name': row['name'], **fields.original_values('stadium', json.loads(row['raw'] or '{}'))}
+
+
+def stadium_copies(con, lang: str) -> list:
+    """Every stadium a package brought, with what the window of the copies shows and what tells a copy of the game's
+    (f14mod.stadium_copies.PACKAGE_STADIUMS), in one query."""
+    return con.execute(f"""SELECT x.id, x.source_id, x.changed, x.dressing, x.scene, x.size,
+                       {_stadium_name()} AS name,
+                       (SELECT {_stadium_name('g')} FROM v_stadiums g WHERE g.id = x.source_id) AS game_name,
+                       (SELECT COUNT(*) FROM v_team_stadiums t WHERE t.stadium_id = x.id) AS teams
+                       FROM ({copies.PACKAGE_STADIUMS.format(p='p.')}) x JOIN v_stadiums s ON s.id = x.id
+                       ORDER BY fold(name), x.id""", {'lang': lang, **copies.PARAMS}).fetchall()
 
 
 def original_values(con, kind: str, oid: int) -> dict:

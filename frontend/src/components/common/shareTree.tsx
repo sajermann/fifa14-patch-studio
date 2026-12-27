@@ -140,6 +140,8 @@ export function useTreeChoice(tree: ShareTree | null, initial: (n: ShareNode) =>
     if (tree) for (const k of Object.keys(tree.nodes)) out[k] = below(tree, k).filter((c) => usable(tree.nodes[c]))
     return out
   }, [tree])
+  // what counts as inside: a stadium that is the game's own is left out at first, so it counts only when picked
+  const countedIn = (key: string) => (insideOf[key] ?? []).filter((k) => !tree?.nodes[k]?.game_has || picked.has(k))
   // the usable items of each kind (a country the game already has counts only when picked: it is left out at first)
   const byKind = useMemo(() => {
     const out = new Map<string, ShareNode[]>()
@@ -161,7 +163,7 @@ export function useTreeChoice(tree: ShareTree | null, initial: (n: ShareNode) =>
   }
   const state = (key: string): TreeState => {
     const own = picked.has(key)
-    const inside = insideOf[key] ?? []
+    const inside = countedIn(key)
     if (!inside.length) return own ? 'full' : 'none'
     const on = inside.filter((k) => picked.has(k)).length
     if (own && on === inside.length) return 'full'
@@ -197,15 +199,24 @@ export function useTreeChoice(tree: ShareTree | null, initial: (n: ShareNode) =>
       }),
     state,
     count: (key: string) => {
-      const inside = insideOf[key] ?? []
+      const inside = countedIn(key)
       return { on: inside.filter((k) => picked.has(k)).length, total: inside.length }
     },
     /** ✓ = it and everything inside; a click on a full one takes it all out. A country the game already has
-     * (a package's): only what is inside, the country itself stays the game's unless asked for (`self`) */
+     * (a package's): only what is inside, the country itself stays the game's unless asked for (`self`); the same for
+     * an untouched stadium of the game inside a team */
     toggle: (key: string) => {
-      const inside = insideOf[key] ?? []
-      if (tree?.nodes[key]?.game_has) change(inside, !inside.every((k) => picked.has(k)))
-      else change([key, ...inside], state(key) !== 'full')
+      const node = tree?.nodes[key]
+      if (node?.kind === 'stadium' && node.game_has) return change([key], !picked.has(key))
+      const all = insideOf[key] ?? []
+      const inside = countedIn(key)
+      if (node?.game_has) {
+        const on = !inside.every((k) => picked.has(k))
+        change(on ? inside : all, on)
+      } else {
+        const on = state(key) !== 'full'
+        change([key, ...(on ? inside : all)], on)
+      }
     },
     /** the item itself, in or out (nothing inside changes) */
     self: (key: string) => change([key], !picked.has(key)),
@@ -297,7 +308,10 @@ function IdNote({ n, picked, asNew, keeping }: { n: ShareNode; picked: boolean; 
   const { t } = useI18n()
   if (n.error) return <Badge tone="warn">{t(`share.error.${n.error}`)}</Badge>
   // left out, the game's own is used: no new id to warn about (ticked, it comes in as a new country)
-  if (n.game_has && !picked) return <span className="shrink-0 text-xs text-muted-foreground">{t('share.gameHas')}</span>
+  if (n.game_has && !picked) {
+    const differs = (n.differs ?? []).map((d) => t(`share.differs.${d}`)).join(', ')
+    return <span className="min-w-0 truncate text-xs text-muted-foreground">{differs ? t('share.gameHasDiffers', { differs }) : t('share.gameHas')}</span>
+  }
   if (n.reason === 'updates' && asNew) {
     if (n.alt_reason === 'taken') return <Badge tone="warn">{t('share.idTaken', { id: n.id, newId: n.alt_id ?? '' })}</Badge>
     return <span className="shrink-0 text-xs text-muted-foreground">{t('share.idNew', { newId: n.alt_id ?? '' })}</span>
@@ -547,7 +561,7 @@ function TreeRow({ tree, choice, nodeKey, depth, ids, open: startOpen, path }: {
         )}
         {ids && n.game_has && (choice.picked.has(n.key) || n.new_id != null) && (
           <button type="button" className="shrink-0 text-xs text-primary hover:underline" onClick={() => choice.self(n.key)}>
-            {choice.picked.has(n.key) ? t('share.useGames') : t('share.comeInAsNew')}
+            {choice.picked.has(n.key) ? t('share.useGames') : n.kind === 'country' ? t('share.comeInAsNew') : t('share.comeInAsNewItem')}
           </button>
         )}
         <span className="ml-auto" />

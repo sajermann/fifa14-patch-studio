@@ -8,11 +8,11 @@ from typing import Optional
 
 from pydantic import BaseModel
 
-from f14mod import dressing, fields, fifa14, images, stadium_files, technical_areas
+from f14mod import dressing, fields, fifa14, images, stadium_copies, stadium_files, technical_areas
 from f14mod.project import MAX_STADIUM_ID
 
 from . import queries
-from .main import ApiError, _clean_names, _png_response, _required_name, _stadium_detail, app, db, game, lang, project
+from .main import ApiError, _clean_names, _png_response, _required_name, _stadium_detail, app, db, game, jobs, lang, project
 
 class NewStadiumBody(BaseModel):
     names: dict[str, dict[str, str]] = {}
@@ -104,6 +104,43 @@ def delete_stadium(sid: int):
     _created(sid)
     project().delete('stadium', sid)
     return {'deleted': sid}
+
+
+# ---- the copies of the game's stadiums a package brought (f14mod.stadium_copies) ------------------------------------
+
+class CopiesBody(BaseModel):
+    ids: list[int]
+
+
+@app.get('/api/stadium-copies')
+def list_stadium_copies():
+    """The stadiums that came in from a package and are the game's own, untouched: {id, name, game_id, game_name, teams,
+    size, changed (the user edited it since, or it has a dressing)}. Compared by their files' content (the game's are
+    read once per game)."""
+    if game.state != 'ready':
+        raise ApiError(409, 'game_not_ready')
+    files = game.files()
+    with db() as con:
+        rows = queries.stadium_copies(con, lang())
+    return {'items': [{'id': r['id'], 'name': r['name'], 'game_id': r['source_id'], 'game_name': r['game_name'],
+                       'teams': r['teams'], 'size': r['size'], 'changed': bool(r['changed'] or r['dressing'])}
+                      for r in rows if stadium_copies.is_copy(files, r)]}
+
+
+@app.post('/api/stadium-copies/replace')
+def replace_stadium_copies(body: CopiesBody):
+    """The game's stadiums in place of these copies ({replaced, teams, backup}); the project is backed up first. Not
+    while a build, an install, an import or a bulk delete runs."""
+    from .main import _bulk_lock  # noqa: PLC0415
+    if game.state != 'ready':
+        raise ApiError(409, 'game_not_ready')
+    view = jobs.view()
+    if (view and view['state'] == 'running') or not _bulk_lock.acquire(blocking=False):
+        raise ApiError(409, 'busy')
+    try:
+        return stadium_copies.replace(game.files(), project(), body.ids)
+    finally:
+        _bulk_lock.release()
 
 
 def _stadium(sid: int) -> None:

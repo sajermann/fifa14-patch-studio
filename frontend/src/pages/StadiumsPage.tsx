@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Landmark, Plus } from 'lucide-react'
+import { CopyMinus, Landmark, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { cn } from '@/lib/utils'
@@ -14,6 +14,7 @@ import { StadiumImage } from '@/components/common/pictures'
 import { EntityIssues } from '@/components/common/form'
 import { HideButton, OutOfPatchBadge, useHide } from '@/components/common/HideButton'
 import { BulkActions, RowCheckbox, SelectAllCheckbox, SelectAllDialog, useListSelection } from '@/components/common/selection'
+import { StadiumCopiesDialog } from '@/components/stadium/StadiumCopiesDialog'
 import { NewStadiumDialog, type NewStadium } from '@/components/stadium/NewStadiumDialog'
 import { useI18n } from '@/i18n'
 import { FilterBar, FilterSelect, LIST_PAGE, ListPageHeader, Pager, ScrollTable, SearchInput, SortHead, useListState } from '@/lib/list'
@@ -34,6 +35,7 @@ export function StadiumsPage() {
   // the project's ones can be picked: a created one is deleted, an edited one goes back to the game's
   const selection = useListSelection((data?.items ?? []).filter((r) => r.edited || r.is_new).map((r) => r.id), data?.own_count, () => api.stadiums({ ...list.request, own_ids: 'true' }))
   const [creating, setCreating] = useState(false)
+  const [copies, setCopies] = useState(false)
   const hide = useHide('stadium', ['stadiums', 'stadium'])
   const create = useMutation({
     mutationFn: (s: NewStadium) => api.createStadium({ names: { full: { '*': s.name } }, template: s.template }),
@@ -58,10 +60,23 @@ export function StadiumsPage() {
         title={t('stadiums.title')}
         description={t('stadiums.subtitle')}
         actions={
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus /> {t('stadium.new')}
-          </Button>
+          <>
+            <Button variant="outline" size="sm" onClick={() => setCopies(true)}>
+              <CopyMinus /> {t('stadiumCopies.open')}
+            </Button>
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <Plus /> {t('stadium.new')}
+            </Button>
+          </>
         }
+      />
+      <StadiumCopiesDialog
+        open={copies}
+        onOpenChange={setCopies}
+        onReplaced={() => {
+          selection.clear()
+          for (const k of ['stadiums', 'stadium', 'teams', 'team', 'options', 'status']) void qc.invalidateQueries({ queryKey: [k] })
+        }}
       />
       <NewStadiumDialog open={creating} onOpenChange={setCreating} pending={create.isPending} onCreate={(s) => create.mutate(s)} />
       <FilterBar active={list.active} onClear={list.clear} loading={isFetching}>

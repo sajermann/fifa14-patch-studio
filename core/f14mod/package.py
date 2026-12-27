@@ -497,7 +497,11 @@ class _Converter:
             if isinstance(areas, str) and self.file(areas):
                 scene.append({'name': TECHNICAL_AREAS, 'data': areas})
             tables['stadium_scene'] = scene
-        self.record('stadium', sid, _names(names, fifa14.STADIUM_NAME_STRINGS, s.get('language_names')), values, pictures, tables)
+        rec = self.record('stadium', sid, _names(names, fifa14.STADIUM_NAME_STRINGS, s.get('language_names')), values,
+                          pictures, tables)
+        # a dressing made for this stadium, not for a competition (f14mod.stadium_copies)
+        rec['own_dressing'] = any(isinstance(d, dict) and d.get('tournament') is None and self.image(d)
+                                  for d in s.get('dressings') or [])
 
     def dressing(self, s: dict) -> str | None:
         """The stadium's dressing (f14mod.dressing): its own for any competition, else the one of the competition its
