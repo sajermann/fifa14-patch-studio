@@ -13,6 +13,8 @@ from f14mod.big import BigArchive
 from f14mod.gamefs import GameFiles
 from f14mod.project import Project, ProjectError
 
+MATCH_OFF = {'more_substitutions': False, 'bigger_bench': False}
+
 
 @pytest.fixture
 def game(tmp_path):
@@ -21,12 +23,12 @@ def game(tmp_path):
 
 def test_game_patches_start_off_and_are_kept(tmp_path):
     project = Project(str(tmp_path / 'p.sqlite'))
-    assert project.game_patches() == {'custom_scoreboard': False, 'close_up_heads': False, 'crash_log': False}
+    assert project.game_patches() == {'custom_scoreboard': False, 'close_up_heads': False, **MATCH_OFF, 'crash_log': False}
     project.save_game_patches({'custom_scoreboard': True})
-    assert Project(str(tmp_path / 'p.sqlite')).game_patches() == {'custom_scoreboard': True, 'close_up_heads': False, 'crash_log': False}
+    assert Project(str(tmp_path / 'p.sqlite')).game_patches() == {'custom_scoreboard': True, 'close_up_heads': False, **MATCH_OFF, 'crash_log': False}
     assert project.counts() == {'game_patch': 1}  # the Patches screen's count
     project.save_game_patches({'custom_scoreboard': False})
-    assert project.game_patches() == {'custom_scoreboard': False, 'close_up_heads': False, 'crash_log': False} and project.counts() == {}
+    assert project.game_patches() == {'custom_scoreboard': False, 'close_up_heads': False, **MATCH_OFF, 'crash_log': False} and project.counts() == {}
     with pytest.raises(ProjectError):
         project.save_game_patches({'unknown': True})
 
@@ -35,7 +37,7 @@ def test_cleared_project_has_the_patches_off(tmp_path):
     project = Project(str(tmp_path / 'p.sqlite'))
     project.save_game_patches({'custom_scoreboard': True})
     project.clear()
-    assert project.game_patches() == {'custom_scoreboard': False, 'close_up_heads': False, 'crash_log': False}
+    assert project.game_patches() == {'custom_scoreboard': False, 'close_up_heads': False, **MATCH_OFF, 'crash_log': False}
 
 
 def test_scoreboard_is_an_apt_archive_with_its_class(tmp_path):
@@ -200,7 +202,25 @@ def test_crash_log_goes_beside_the_executable_and_comes_out(game, tmp_path, monk
     builder.build(GameFiles(game), project, str(out), worker_count=1)
     (out / 'other.txt').write_text('an empty patch does not install')
     installer.install(str(out), str(game_folder))  # off: the next install takes it out
-    assert not (game_folder / 'dinput8.dll').exists()
+    assert not (game_folder / 'dinput8.dll').exists() and not (game_folder / 'f14_patches.ini').exists()
+
+
+@pytest.mark.parametrize('on', [['more_substitutions'], ['bigger_bench'], ['crash_log', 'more_substitutions', 'bigger_bench']])
+def test_match_options_are_switched_on_by_themselves(game, tmp_path, monkeypatch, on):
+    project = Project(str(tmp_path / 'p.sqlite'))
+    project.save_game_patches({name: True for name in on})
+    monkeypatch.setattr(crashlog, 'library', lambda: b'library')
+    out = tmp_path / 'patch'
+    summary = builder.build(GameFiles(game), project, str(out), worker_count=1)
+    assert sorted(summary['game_patches']) == sorted(on) and (out / 'dinput8.dll').read_bytes() == b'library'
+    lines = (out / 'f14_patches.ini').read_text().split()
+    assert lines == ['[patches]'] + [f'{name}={int(name in on)}' for name in crashlog.OPTIONS]
+
+
+def test_lineup_shows_a_bench_of_12():
+    movie, *_ = broadcast.PANELS[18].build_movie()
+    names = {place.name for kind in movie.chars if kind and kind[0] == 'sprite' for place in kind[1]}
+    assert {f'row{i}' for i in range(23)} <= names and 'row23' not in names
 
 
 @pytest.mark.skipif(crashlog.library() is None, reason='crash log library not built (tools/build_crashlog.py)')

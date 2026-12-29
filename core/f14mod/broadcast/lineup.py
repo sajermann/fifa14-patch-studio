@@ -15,7 +15,7 @@ BODY_TOP = HEADER_TOP + HEADER_H + GAP
 LIST_W, LIST_H, FIELD_W, FIELD_H = 630, 446, 750, 470
 LIST_LEFT, FIELD_LEFT = CENTER - LIST_W // 2, CENTER - FIELD_W // 2
 IMAGE_COLUMN, IMAGE = 60, 38
-STARTERS, SHOWN = 11, 18
+STARTERS, USUAL, SHOWN = 11, 18, 23  # the usual bench has 7; a longer list (up to 12) gets closer rows
 DISC, FACE, FACE_SCALE = 60, 62, 48  # the photos (128 px) are cut by the disc
 PITCH_W, PITCH_H = 540, 350  # where the centres of the photos can be
 PITCH_LEFT, PITCH_TOP = CENTER - PITCH_W // 2, BODY_TOP + 38
@@ -177,6 +177,7 @@ class Lineup(Panel):
         clip('face').byte(3).reg(THIS_).call_named_method_pop('Portrait')
         body.label('advance').reg(INDEX).op(0x50).set_reg(INDEX).pop().jump('next_player')
         body.label('players_done')
+        self.long_bench(body)
         self.feature(body)
 
     @staticmethod
@@ -196,6 +197,16 @@ class Lineup(Panel):
         if flipped:
             body.op(0x0B)
         number(body, size).op(0x0C).byte(100).op(0x0D).op(0x47)
+
+    @staticmethod
+    def long_bench(body):
+        """More than 7 substitutes in this match: their rows come closer and the featured player goes down."""
+        body.reg(LINEUP).not_().jump_if('usual_bench')
+        body.byte(USUAL).reg(LINEUP).member('length').less().not_().jump_if('usual_bench')
+        for i in range(STARTERS, SHOWN):
+            put(body, f'list.row{i}', '_y', BODY_TOP + 60 + 22 * (i - STARTERS))
+        put(body, 'list.feature', '_y', BODY_TOP + 332)
+        body.label('usual_bench')
 
     @staticmethod
     def feature(body):

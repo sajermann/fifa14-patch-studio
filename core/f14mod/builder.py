@@ -1887,12 +1887,14 @@ def write_game_patches(files: GameFiles, project: Project, builder: 'PatchBuilde
         except closeup.CloseUpError as e:
             raise BuildError('close_up_script', str(e)) from e
         done.append('close_up_heads')
-    if project.game_patches().get('crash_log'):
+    options = [name for name in crashlog.OPTIONS if project.game_patches().get(name)]
+    if options:
         library = crashlog.library()
         if library is None:
             raise BuildError('crash_log_missing')
         builder.put(crashlog.PATH, library)
-        done.append('crash_log')
+        builder.put(crashlog.OPTIONS_PATH, crashlog.options_file(options))
+        done += options
     return done
 
 

@@ -3,7 +3,8 @@
     python tools/build_crashlog.py            # build when it changed and the Visual Studio tools are installed
     python tools/build_crashlog.py --required # fail without them (the desktop build: the app ships the library)
 
-Without the library the app still works; only a patch with the crash log on does not build."""
+The same library has the match options of the Patches screen (more substitutions, bigger bench). Without it the app still
+works; only a patch with one of these options on does not build."""
 import os
 import shutil
 import subprocess
@@ -13,7 +14,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = os.path.join(ROOT, 'core', 'crashlog')
 TARGET = os.path.join(ROOT, 'core', 'f14mod', '_native', 'dinput8.dll')
-FILES = ('crashlog.c', 'dinput8.def')
+FILES = ('crashlog.c', 'match_rules.cpp', 'match_rules.hpp', 'dinput8.def')
 
 
 def vcvars() -> str | None:
@@ -41,7 +42,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as out:
         with open(os.path.join(out, 'build.bat'), 'w', encoding='utf-8') as f:
             f.write(f'@echo off\nchcp 65001 >nul\ncall "{script}" x86 >nul 2>nul || exit /b 1\n'
-                    f'cl /nologo /O2 /MT /W4 /LD crashlog.c /Fo"{out}\\\\" /Fe"{out}\\dinput8.dll" '
+                    f'cl /nologo /utf-8 /O2 /MT /W4 /EHsc /std:c++17 /LD crashlog.c match_rules.cpp /Fo"{out}\\\\" /Fe"{out}\\dinput8.dll" '
                     '/link /DEF:dinput8.def /SAFESEH:NO kernel32.lib || exit /b 1\n')
         built = os.path.join(out, 'dinput8.dll')
         result = subprocess.run(['cmd', '/d', '/c', os.path.join(out, 'build.bat')], cwd=SOURCE)

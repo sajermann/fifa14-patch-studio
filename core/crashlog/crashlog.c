@@ -14,6 +14,9 @@
  *   - how the game closed, when it says so.
  * Only the newest MAX_SESSIONS runs are kept.
  *
+ * f14_patches.ini beside it says which options are on; without that file, only the crash log. match_rules.cpp has the
+ * others: more substitutions and a bigger bench.
+ *
  * The file calls are watched from inside CreateFile, after its "mov edi, edi": the usual hot-patch place at the start
  * stays free for other DLLs of the game folder that redirect files. They run first, in any load order, and the path
  * kept here is the file really opened.
@@ -767,13 +770,36 @@ static void begin(HMODULE self)
     CloseHandle(CreateThread(NULL, 0, start, NULL, 0, NULL));
 }
 
+void start_match_rules(int more_substitutions, int bigger_bench);
+static int log_on;
+
+void crashlog_say(const char *line)
+{
+    if (log_on)
+        say("%s\r\n", line);
+}
+
+static int option(const wchar_t *name, int usual)
+{
+    wchar_t ini[MAX_PATH], *slash;
+    GetModuleFileNameW(NULL, ini, MAX_PATH);
+    slash = wcsrchr(ini, L'\\');
+    if (!slash || slash + 1 - ini + 16 > MAX_PATH)
+        return usual;
+    wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - ini), L"f14_patches.ini");
+    return GetPrivateProfileIntW(L"patches", name, usual, ini) == 1;
+}
+
 BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
 {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         load_real();
-        begin(self);
-    } else if (reason == DLL_PROCESS_DETACH) {
+        log_on = option(L"crash_log", 1);
+        if (log_on)
+            begin(self);
+        start_match_rules(option(L"more_substitutions", 0), option(L"bigger_bench", 0));
+    } else if (reason == DLL_PROCESS_DETACH && log_on) {
         say_closing(reserved ? "normal" : "unloaded");
     }
     return TRUE;

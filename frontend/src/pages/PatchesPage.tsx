@@ -26,6 +26,18 @@ const GAME_PATCHES: { id: GamePatch; title: MessageKey; description: MessageKey;
     note: 'patches.closeUpHeads.note',
   },
   {
+    id: 'more_substitutions',
+    title: 'patches.moreSubstitutions.title',
+    description: 'patches.moreSubstitutions.description',
+    note: 'patches.moreSubstitutions.note',
+  },
+  {
+    id: 'bigger_bench',
+    title: 'patches.biggerBench.title',
+    description: 'patches.biggerBench.description',
+    note: 'patches.biggerBench.note',
+  },
+  {
     id: 'crash_log',
     title: 'patches.crashLog.title',
     description: 'patches.crashLog.description',

@@ -355,7 +355,7 @@ def choose_layout(body):
     body.zero().reg(HOME_ID).less().not_().jump_if('single_photo')
     set_board(body, panels.RIGHT, SINGLE_TOP)
     body.label('single_photo')
-    set_clip(body, 'homePortrait', x=SINGLE_WIDTH - 43, y=6)
+    set_clip(body, 'homePortrait', x=SINGLE_WIDTH - 43, y=(SINGLE_HEIGHT - PHOTO_WIDTH) / 2)
     load(body, 'homePortrait', HOME_ID, 'single_loaded')
     body.label('ready')
 
