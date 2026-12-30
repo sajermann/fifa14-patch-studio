@@ -13,10 +13,11 @@ name).
 
 The GLB has one node per renderable; each material carries the diffuse texture (baseColorTexture) and the baked light
 (occlusionTexture on TEXCOORD_1), which the viewer applies as a light map (so no normals: nothing is lit). Not in it: the sky dome, the crowd and the
-pitch's grass (the game makes them at run time; the pitch is a flat green).
+pitch's own grass (the game makes them at run time): the pitch is a standard one here, striped, with its lines.
 """
 import io
 import json
+import math
 import struct
 
 import numpy as np
@@ -32,7 +33,10 @@ CM_TO_M = 0.01
 MAX_TEXTURE = 512  # the preview's textures are scaled down to this side (a stadium has 150-300 textures)
 MAX_LIGHT = 256  # the baked light is soft: smaller still
 SKIPPED_SHADERS = ('sky',)
-PITCH_COLOR = [0.25, 0.45, 0.18, 1]
+FLAT = 6  # cm: a mesh this flat on the ground is painted on it (the coaches' areas, drains)
+GRASS_TILE = 10.5  # m of the grass texture: two bands of the mower
+PAINT = 155  # the paint of the ground is this light at least: white, or a light grey
+LINE = 0.12  # m: the width of the pitch's lines
 
 
 class StadiumError(LookupError):
@@ -134,6 +138,78 @@ class _Glb:
                 struct.pack('<I4s', len(self.buf), b'BIN\0') + bytes(self.buf))
 
 
+def on_the_ground(heights: np.ndarray) -> bool:
+    """A mesh (the heights of its points, cm) painted on the ground."""
+    return bool(len(heights) and np.ptp(heights) < FLAT and np.abs(heights).max() < 15)
+
+
+def marking(img: Image.Image) -> Image.Image | None:
+    """The white paint of a texture of the ground (the coaches' areas) as strong as the game shows it: the file has it
+    half transparent. None = it is something else (a drain, dirt)."""
+    a = np.asarray(img).copy()
+    seen = a[a[:, :, 3] > 20][:, :3]
+    if not len(seen) or seen.mean() < PAINT or np.ptp(seen.mean(0)) > 60:
+        return None
+    strength = max(2.0, 255 / a[:, :, 3].max())
+    a[:, :, 3] = np.minimum(a[:, :, 3] * strength, 255)
+    return Image.fromarray(a, 'RGBA')
+
+
+def _grass(striped: bool) -> bytes:
+    """A tile of grass (PNG), the same for every stadium: which cut and wear a match has is up to the game."""
+    side = 256
+    noise = np.random.default_rng(14).normal(0, 1, (side, side))
+    noise = sum(noise[(np.arange(side) // n * n)[:, None], np.arange(side) // n * n] for n in (1, 2, 4)) * 3.5
+    band = np.where(np.arange(side) < side // 2, 7, -7)[None, :] if striped else 0
+    rgb = np.array([84, 134, 52])[None, None, :] + (noise + band)[:, :, None] * np.array([.8, 1, .6])
+    b = io.BytesIO()
+    Image.fromarray(np.clip(rgb, 0, 255).astype('uint8'), 'RGB').save(b, 'PNG')
+    return b.getvalue()
+
+
+def _pitch_lines() -> tuple[np.ndarray, np.ndarray]:
+    """(vertices, indices) of the lines of the pitch: 105 x 68 m, where the game's are."""
+    points, indices = [], []
+
+    def quad(corners):
+        n = len(points)
+        points.extend((x, 0.02, z) for x, z in corners)
+        indices.extend((n, n + 1, n + 2, n, n + 2, n + 3))
+
+    def line(x1, z1, x2, z2):  # along x or z, from middle to middle of the line
+        h = LINE / 2
+        (x1, x2), (z1, z2) = sorted((x1, x2)), sorted((z1, z2))
+        quad([(x1 - h, z1 - h), (x2 + h, z1 - h), (x2 + h, z2 + h), (x1 - h, z2 + h)])
+
+    def arc(x, z, radius, start, end):
+        steps = max(4, round(abs(end - start) * 12))
+        around = [(math.cos(a), math.sin(a)) for a in np.linspace(start, end, steps + 1)]
+        for (c1, s1), (c2, s2) in zip(around, around[1:]):
+            quad([(x + r * c, z + r * s) for r, c, s in ((radius - LINE / 2, c1, s1), (radius + LINE / 2, c1, s1),
+                                                        (radius + LINE / 2, c2, s2), (radius - LINE / 2, c2, s2))])
+
+    def box(depth, half, s):
+        line(s * 52.5, half, s * (52.5 - depth), half)
+        line(s * 52.5, -half, s * (52.5 - depth), -half)
+        line(s * (52.5 - depth), -half, s * (52.5 - depth), half)
+    for s in (-1, 1):
+        line(-52.5, s * 34, 52.5, s * 34)
+        line(s * 52.5, -34, s * 52.5, 34)
+        box(16.5, 20.16, s)
+        box(5.5, 9.16, s)
+        arc(s * 41.5, 0, 0.06, 0, 2 * math.pi)  # the penalty spot
+        wide = math.acos(5.5 / 9.15)
+        middle = math.pi if s > 0 else 0
+        arc(s * 41.5, 0, 9.15, middle - wide, middle + wide)
+        for z in (-34, 34):  # the corners
+            to_pitch = math.atan2(-z, -s * 34)
+            arc(s * 52.5, z, 1, to_pitch - math.pi / 4, to_pitch + math.pi / 4)
+    line(0, -34, 0, 34)
+    arc(0, 0, 9.15, 0, 2 * math.pi)
+    arc(0, 0, 0.06, 0, 2 * math.pi)
+    return np.asarray(points, dtype='<f4'), np.asarray(indices, dtype='<u4')
+
+
 def available(files, sid: int) -> list[int]:
     """The times of day (TIMES) the stadium can be shown at: its scene and that time's textures exist."""
     if not files.exists(SCENE.format(sid)):
@@ -170,27 +246,70 @@ def glb(files, sid: int, tod: int = 1) -> bytes:
                 texture_of[i] = len(gl_textures) - 1
         return texture_of[i]
 
-    material_of: dict[int, int] = {}
+    def image(i: int | None) -> Image.Image | None:
+        found = by_name.get(names[i]) if i is not None and i < len(names) else None
+        try:
+            return rx3.to_image(t, found).convert('RGBA') if found is not None else None
+        except (OSError, ValueError, KeyError, IndexError):
+            return None
 
-    def material(k: int) -> int:
-        if k not in material_of:
+    def marking_texture(i: int | None) -> int | None:
+        img = image(i)
+        img = marking(img) if img is not None else None
+        if img is None:
+            return None
+        data, mime = _encode(img, MAX_TEXTURE)
+        images.append({'bufferView': out.view(data), 'mimeType': mime})
+        gl_textures.append({'source': len(images) - 1, 'sampler': 0})
+        return len(gl_textures) - 1
+
+    dry: dict[int, bool] = {}
+
+    def only_when_wet(k: int) -> bool:
+        """A layer over the ground that is fully transparent until it rains."""
+        if k not in dry:
+            img = image(mats[k]['slots'].get('diffuseTexture')) if mats[k]['shader'] == 'diffusewet' else None
+            dry[k] = img is not None and img.getchannel('A').getextrema()[1] == 0
+        return dry[k]
+
+    grass_of: dict[bool, int] = {}
+
+    def grass(striped: bool) -> int:
+        if striped not in grass_of:
+            images.append({'bufferView': out.view(_grass(striped)), 'mimeType': 'image/png'})
+            gl_textures.append({'source': len(images) - 1, 'sampler': 0})
+            grass_of[striped] = len(gl_textures) - 1
+        return grass_of[striped]
+
+    material_of: dict[tuple[int, bool], int] = {}
+
+    def material(k: int, painted: bool) -> int:
+        if (k, painted) not in material_of:
             m = mats[k] if k < len(mats) else {'shader': '', 'slots': {}}
             slots, pbr = m['slots'], {'metallicFactor': 0, 'roughnessFactor': 1}
             g = {'name': m['shader'], 'doubleSided': True, 'pbrMetallicRoughness': pbr}
             if m['shader'].startswith('pitch'):
-                pbr['baseColorFactor'] = PITCH_COLOR  # the grass is drawn by the game
+                pbr['baseColorTexture'] = {'index': grass(m['shader'] == 'pitch')}  # the game draws its own
             elif 'diffuseTexture' in slots and (tex := texture(slots['diffuseTexture'])) is not None:
                 pbr['baseColorTexture'] = {'index': tex}
             if 'ambientTexture' in slots and (tex := texture(slots['ambientTexture'], MAX_LIGHT)) is not None:
                 g['occlusionTexture'] = {'index': tex, 'texCoord': 1}
             if 'alpha' in m['shader'] or 'glass' in m['shader']:
-                g['alphaMode'], g['alphaCutoff'] = 'MASK', 0.4
+                if painted:  # half transparent: a cutoff would leave nothing of it
+                    g['alphaMode'] = 'BLEND'
+                    if (tex := marking_texture(slots.get('diffuseTexture'))) is not None:
+                        pbr['baseColorTexture'] = {'index': tex}
+                        g.pop('occlusionTexture', None)  # as clear as the lines of the pitch
+                else:
+                    g['alphaMode'], g['alphaCutoff'] = 'MASK', 0.4
             gl_materials.append(g)
-            material_of[k] = len(gl_materials) - 1
-        return material_of[k]
+            material_of[k, painted] = len(gl_materials) - 1
+        return material_of[k, painted]
 
+    has_pitch = False
     for mesh_i, mat_i in links:
-        if mesh_i >= len(meshes) or (mat_i < len(mats) and mats[mat_i]['shader'] in SKIPPED_SHADERS):
+        if mesh_i >= len(meshes) or (mat_i < len(mats) and (
+                mats[mat_i]['shader'] in SKIPPED_SHADERS or only_when_wet(mat_i))):
             continue
         a = meshes[mesh_i]['attrs']
         if 'p0' not in a or not meshes[mesh_i]['indices']:
@@ -200,12 +319,25 @@ def glb(files, sid: int, tod: int = 1) -> bytes:
         for key, attr in (('t0', 'TEXCOORD_0'), ('t1', 'TEXCOORD_1')):
             if key in a:
                 attrs[attr] = out.accessor(np.asarray([v[:2] for v in a[key]], dtype='<f4'), 5126, 'VEC2', 34962)
+        shader = mats[mat_i]['shader'] if mat_i < len(mats) else ''
+        if shader.startswith('pitch'):
+            has_pitch |= shader == 'pitch'
+            attrs['TEXCOORD_0'] = out.accessor((pos[:, [0, 2]] / GRASS_TILE).astype('<f4'), 5126, 'VEC2', 34962)
+        painted = on_the_ground(pos[:, 1] / CM_TO_M)
         idx = np.asarray(meshes[mesh_i]['indices'], dtype='<u4')
         small = idx.max() <= 0xFFFF
         ind = out.accessor(idx.astype('<u2') if small else idx, 5123 if small else 5125, 'SCALAR', 34963)
         gl_meshes.append({'primitives': [{'attributes': attrs, 'indices': ind, 'mode': 4,
-                                          'material': material(mat_i)}]})
+                                          'material': material(mat_i, painted)}]})
         nodes.append({'mesh': len(gl_meshes) - 1, 'name': meshes[mesh_i]['name']})
+    if has_pitch:
+        points, idx = _pitch_lines()
+        gl_materials.append({'name': 'lines', 'doubleSided': True, 'pbrMetallicRoughness': {
+            'metallicFactor': 0, 'roughnessFactor': 1, 'baseColorFactor': [.72, .75, .7, 1]}})
+        gl_meshes.append({'primitives': [{
+            'attributes': {'POSITION': out.accessor(points, 5126, 'VEC3', 34962, minmax=True)},
+            'indices': out.accessor(idx, 5125, 'SCALAR', 34963), 'mode': 4, 'material': len(gl_materials) - 1}]})
+        nodes.append({'mesh': len(gl_meshes) - 1, 'name': 'pitch lines'})
     if not nodes:
         raise StadiumError(f'stadium {sid}: no meshes')
     doc = {'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}], 'nodes': nodes,

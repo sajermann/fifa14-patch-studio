@@ -39,6 +39,12 @@ class Dest(FakeDest):
     def match(self, kind, source, source_id):
         return self.p.find_origin(kind, source, source_id)
 
+    def changed_since_import(self, kind, oid):
+        return self.p.changed_since_import(kind, oid)
+
+    def current(self, kind, oid):
+        return share.current_record(self.p, kind, oid)
+
     def untouched(self, bundle, rec):
         return stadium_copies.of_package(self.files, bundle, rec, {'name': 'Game name'})
 
@@ -155,3 +161,30 @@ def test_the_lights_that_differ_are_told(tmp_path):
     _rewrite(path, add)
     _, ids = _import(tmp_path, path)
     assert ids[f'stadium:{SID}']['differs'] == ['name', 'lighting']
+
+
+@pytest.mark.parametrize('field, value', [('technical_areas', [900, -3500, 600, -3650, 300, -3500, 100, -3650]),
+                                          ('bench_seats', [-700, -600, -500, -4000, 0, 500, 600, 700, -4000, 0])])
+def test_a_stadium_the_user_changed_starts_unticked(tmp_path, field, value):
+    """The same package again: a stadium with places of the user's (coaches, substitutes) is not replaced unless ticked."""
+    path = _with_stadium(tmp_path, lambda s: s.update({'data/sceneassets/stadium/stadium_1.rx3': b'S02 scene'}))
+    project, ids = _import(tmp_path, path)
+    sid = ids[f'stadium:{SID}']['id']
+    again = share.plan(share.read(path), Dest(project, Files()))[f'stadium:{SID}']
+    assert (again['reason'], again['changed'], again['default']) == ('updates', False, True)
+    project.now = lambda: 4_000_000_000  # what the user does after the import
+    project.save('stadium', sid, project.names('stadium', sid), {**project.fields('stadium', sid), field: value})
+    bundle, dest = share.read(path), Dest(project, Files())
+    plan = share.plan(bundle, dest)
+    assert (plan[f'stadium:{SID}']['reason'], plan[f'stadium:{SID}']['changed'], plan[f'stadium:{SID}']['default']) == (
+        'updates', True, False)
+    share.apply(project, bundle, plan, {k for k, v in plan.items() if v['default']}, dest)
+    assert project.fields('stadium', sid)[field] == value
+
+
+def test_a_copy_with_other_coaches_areas_says_so(tmp_path):
+    areas = {a: [1.0, 2.0, 3.0, 4.0] for a in ('home', 'away', 'warmup_home', 'warmup_away')}
+    path = _with_stadium(tmp_path, technical_areas='stadiums/1/technical_areas.json')
+    _rewrite(path, lambda manifest, files: files.update({'stadiums/1/technical_areas.json': json.dumps(areas).encode()}))
+    _, ids = _import(tmp_path, path)
+    assert ids[f'stadium:{SID}']['game_has'] and ids[f'stadium:{SID}']['differs'] == ['name', 'technical']

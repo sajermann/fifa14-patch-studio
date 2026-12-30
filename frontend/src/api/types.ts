@@ -348,10 +348,14 @@ export interface StadiumTeam {
 }
 
 /** The stadium screen: what the extractor shows, the edit form and the teams that play in it. */
-/** The automatic areas of the coaches: [x1, y1, x2, y2] of home, then of away (cm). */
-export interface StadiumTechnicalAreas {
-  areas: number[]
-  source: 'package' | 'copy' | 'game' | 'default'
+/** Where the coaches stand ([x1, y1, x2, y2] of home, then of away; cm) and the substitutes sit ([x1, x2, x3, z, y]) when the
+ * user sets nothing; null = the stadium has none. */
+export interface StadiumSideline {
+  technical_areas: number[] | null
+  bench_seats: number[] | null
+  /** where the coaches stand in a stadium without areas */
+  game_areas: number[]
+  source: 'package' | 'copy' | 'game' | null
   /** a copy: the game's stadium they are from */
   stadium: number | null
   stadium_name: string | null
@@ -469,7 +473,7 @@ export interface PlayerRow extends Dated {
 /** {name key: {language code or '*': text}} */
 export type NameTable = Record<string, Record<string, string>>
 
-export type FieldKind = 'int' | 'select' | 'text' | 'date' | 'color' | 'nation' | 'nations' | 'team' | 'roster' | 'position' | 'code' | 'traits' | 'face' | 'technical_areas'
+export type FieldKind = 'int' | 'select' | 'text' | 'date' | 'color' | 'nation' | 'nations' | 'team' | 'roster' | 'position' | 'code' | 'traits' | 'face' | 'technical_areas' | 'bench_seats'
 export type FieldValue = string | number | number[] | string[] | FaceChoice | Record<string, number> | null
 
 /** The game's generic eyes / hair a pack face lacking them is filled in with (codes of the game's files; the hair is painted with his hair color). */
@@ -1095,7 +1099,7 @@ export interface ShareNode {
   /** a country of a package the game already has, or a stadium the package left as the game has it (left out at first: whoever uses it keeps the game's) */
   game_has?: boolean
   /** a stadium that is the game's own, untouched (game_has): what of it is not the game's, besides the 3D */
-  differs?: ('name' | 'data' | 'pictures' | 'lighting')[]
+  differs?: ('name' | 'data' | 'pictures' | 'lighting' | 'technical')[]
   /** an update (it came in from the same origin before): the user changed it since */
   changed?: boolean
   /** an update: the id it takes if it comes in as a new item instead (null = none left), and why */

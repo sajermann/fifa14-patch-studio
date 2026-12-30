@@ -134,11 +134,36 @@ def test_copy_of_a_created_stadium(client, tmp_path):
     assert client.get(f"/api/image/stadium/{copy['id']}/1").status_code == 200
 
 
+def test_sideline(client):
+    """Where the coaches stand and the substitutes sit: nothing when the stadium has nothing, the proposed ones only when
+    asked for, and the user's, saved with the form."""
+    from fakebench import markers, scene
+    from f14api import main
+    assert client.get('/api/stadiums/9999/sideline').status_code == 404
+    url = '/api/stadiums/3/sideline'
+    found = client.get(url).json()  # the fake game has no attribute database nor scene
+    assert found['technical_areas'] is None and found['source'] is None and found['bench_seats'] is None
+    assert len(found['game_areas']) == 8
+    asked = client.get(f'{url}/automatic', params={'field': 'technical_areas'}).json()
+    assert len(asked['value']) == 8 and asked['source'] == 'default'
+    assert client.get(f'{url}/automatic', params={'field': 'bench_seats'}).json() == {'value': None}
+    assert client.get(f'{url}/automatic', params={'field': 'capacity'}).status_code == 422
+    sid = client.post('/api/stadiums', json={'names': {'full': {'*': 'A08'}}, 'template': 3}).json()['id']
+    try:
+        right = [-700, -600, -500, -3983, 0, 500, 600, 700, -3983, 0]
+        main.project().set_stadium_scene(sid, {'data/sceneassets/stadium/stadium_#.rx3': scene(markers(z=-4200))})
+        assert client.get(f'/api/stadiums/{sid}/sideline').json()['bench_seats'][3] == -4200
+        value = client.get(f'/api/stadiums/{sid}/sideline/automatic', params={'field': 'bench_seats'}).json()['value']
+        assert value == right
+        assert client.get(f'/api/stadiums/{sid}').json()['saved'].get('bench_seats') is None  # nothing is saved by asking
+        saved = client.put(f'/api/stadiums/{sid}', json={'names': {'full': {'*': 'A08'}}, 'fields': {'bench_seats': value}})
+        assert saved.json()['saved']['bench_seats'] == right
+        assert client.get(f'/api/stadiums/{sid}/sideline').json()['bench_seats'][3] == -4200  # what it came with
+    finally:
+        client.delete(f'/api/stadiums/{sid}')
+
+
 def test_technical_areas(client):
-    """Where the coaches stand: the automatic ones (asked by the Data tab), and the user's, saved with the form."""
-    assert client.get('/api/stadiums/9999/technical-areas').status_code == 404
-    found = client.get('/api/stadiums/3/technical-areas').json()  # the fake game has no attribute database
-    assert found['source'] == 'game' and len(found['areas']) == 8 and found['stadium'] is None
     own = [900, -3500, 600, -3650, 300, -3500, 100, -3650]
     sid = client.post('/api/stadiums', json={'names': {'full': {'*': 'A07'}}, 'template': 3}).json()['id']
     try:
@@ -192,6 +217,20 @@ def test_a_packages_copy_of_a_game_stadium(client, tmp_path):
         items = client.get('/api/stadium-copies').json()['items']
         assert [(s['id'], s['name'], s['game_id'], s['game_name'], s['teams'], s['changed']) for s in items] == \
             [(node['new_id'], 'Test Ground', 3, 'Test Ground', 1, False)]
+        # the same package again: ticked, until the user changes the stadium (here, where the substitutes sit)
+        assert read()['nodes']['stadium:3']['default'] is True
+        project = main.project()
+        project.now = lambda: 4_000_000_000
+        try:
+            seats = [-700, -600, -500, -3983, 0, 500, 600, 700, -3983, 0]
+            url = f"/api/stadiums/{node['new_id']}"
+            own = client.get(url).json()
+            saved = client.put(url, json={'names': own['saved_names'], 'fields': {**own['saved'], 'bench_seats': seats}})
+            assert saved.status_code == 200, saved.text
+            again = read()['nodes']['stadium:3']
+            assert (again['reason'], again['changed'], again['default']) == ('updates', True, False)
+        finally:
+            del project.now
         out = client.post('/api/stadium-copies/replace', json={'ids': [node['new_id']]}).json()
         assert out['replaced'] == [node['new_id']] and out['teams'] == 1 and out['backup']
         assert client.get('/api/stadium-copies').json()['items'] == []

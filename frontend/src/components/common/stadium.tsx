@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import type { StadiumInfo } from '@/api/types'
 import { Badge, Facts, RawTable, Section } from '@/components/common/detail'
 import { StadiumImage } from '@/components/common/pictures'
+import type { SidelineValue } from '@/components/common/SidelineFigures'
 import { hasMessage, useI18n, type MessageKey } from '@/i18n'
 import type { useFrom } from '@/lib/back'
 import { cn } from '@/lib/utils'
@@ -14,7 +15,22 @@ const StadiumPreview = lazy(() => import('@/components/common/StadiumPreview')) 
 /** The stadium in 3D, built only when asked (a big stadium is tens of MB and takes seconds); `open` lives in the page,
  * which gives it half of the height when open. Without `setOpen` it is always open, with no button (the team's
  * stadium tab, like the face and kit previews). */
-export function Stadium3D({ stadium, open, setOpen, className }: { stadium: StadiumInfo; open: boolean; setOpen?: (v: boolean) => void; className?: string }) {
+export function Stadium3D({
+  stadium,
+  open,
+  setOpen,
+  className,
+  sideline,
+  focus,
+}: {
+  stadium: StadiumInfo
+  open: boolean
+  setOpen?: (v: boolean) => void
+  className?: string
+  /** the coaches and the substitutes to draw in it */
+  sideline?: SidelineValue
+  focus?: number
+}) {
   const { t } = useI18n()
   return (
     <Section
@@ -47,10 +63,10 @@ export function Stadium3D({ stadium, open, setOpen, className }: { stadium: Stad
                 </div>
               }
             >
-              <StadiumPreview key={stadium.id} id={stadium.id} times={stadium.times} />
+              <StadiumPreview key={stadium.id} id={stadium.id} times={stadium.times} sideline={sideline} focus={focus} />
             </Suspense>
           </div>
-          <p className="text-xs text-muted-foreground">{t('stadium3d.hint')}</p>
+          <p className="text-xs text-muted-foreground">{t(sideline ? 'stadium3d.sidelineHint' : 'stadium3d.hint')}</p>
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">{t('stadium3d.ask')}</p>

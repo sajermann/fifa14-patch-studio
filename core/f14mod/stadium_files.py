@@ -25,7 +25,7 @@ import struct
 
 from PIL import Image
 
-from . import chunk, fifa14, images, rendercdb, technical_areas
+from . import bench_seats, chunk, fifa14, images, rendercdb, technical_areas
 from .filestore import StoredFile
 from .project import STADIUM_ID_MARK, STADIUM_PICTURE
 
@@ -288,6 +288,23 @@ def _draw_pictures(project, sid: int, read) -> dict[str, bytes]:
     return out
 
 
+def _seat_substitutes(project, sid: int, out: dict, files=None) -> None:
+    """The user's places for the substitutes (f14mod.bench_seats) go in the scene of `out`, else in the game's (`files`)."""
+    value = (project.fields('stadium', sid) or {}).get(bench_seats.FIELD)
+    if not value:
+        return
+    path = SCENE.format(id=sid)
+    data = out.get(path)
+    if data is None and files is not None:
+        data = files.read(path)
+    if data is None:
+        return
+    try:
+        out[path] = bench_seats.write(data.read() if isinstance(data, StoredFile) else data, value)
+    except ValueError:
+        pass  # a scene this writer cannot read goes as it is
+
+
 def patch_files(files, project, sid: int) -> dict:
     """{game path: bytes or StoredFile} of a created stadium: its scene (own or the template's) and its menu pictures (with the
     user's pictures drawn into them)."""
@@ -296,6 +313,7 @@ def patch_files(files, project, sid: int) -> dict:
         data = stadium_file(files, project, sid, path, stored=True)
         if data is not None:
             out[path] = data
+    _seat_substitutes(project, sid, out)
     # a stadium without menu archives (made from scratch) draws the user's pictures into the generic stadium's
     out.update(_draw_pictures(project, sid, lambda p: out.get(p) or files.read(_moved(p, sid, fifa14.TEMPLATE_STADIUM))))
     return out
@@ -303,7 +321,8 @@ def patch_files(files, project, sid: int) -> dict:
 
 def game_stadium_files(files, project, sid: int) -> dict:
     """{game path: bytes or StoredFile} of a game stadium the user changed: the files of the folder the user gave it (under its id)
-    and the menu pictures the user replaced (drawn into the folder's archives, else the game's)."""
+    and the menu pictures the user replaced (drawn into the folder's archives, else the game's); its scene too when the
+    user moved the substitutes."""
     out = {}
     for name in project.stadium_scene_list(sid):
         if name in SETTINGS:
@@ -312,6 +331,7 @@ def game_stadium_files(files, project, sid: int) -> dict:
             out[own_name(name, sid)] = _glares_renamed(project.stadium_scene_file(sid, name), name, sid)
         else:  # as it is: linked into the patch, not read
             out[own_name(name, sid)] = project.stadium_scene_stored(sid, name)
+    _seat_substitutes(project, sid, out, files)
     out.update(_draw_pictures(project, sid, lambda p: out.get(p) or files.read(p)))
     return out
 

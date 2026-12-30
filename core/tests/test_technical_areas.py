@@ -86,42 +86,54 @@ def test_database_read_and_written():
 
 def test_which_areas_a_stadium_takes(project):
     game = Game({'data/sceneassets/stadium/stadium_3.rx3': b'S01', 'data/sceneassets/stadium/stadium_7.rx3': b'S07'})
+    none = (None, None, None)
     assert technical_areas.patch(game, project) == {}
-    assert technical_areas.automatic(game, project, 3) == (OF_3, 'game', None)
-    assert technical_areas.automatic(game, project, 7) == (technical_areas.GAME_DEFAULT, 'game', None)
+    assert technical_areas.current(game, project, 3) == (OF_3, 'game', None)
+    assert technical_areas.current(game, project, 7) == none
 
     project.create('stadium', NEW)
     project.set_stadium_source(NEW, 3)  # a copy without a 3D of its own
-    assert technical_areas.automatic(game, project, NEW) == (OF_3, 'copy', 3)
-    project.set_stadium_scene(NEW, {'data/sceneassets/stadium/stadium_#.rx3': b'other'})
-    assert technical_areas.automatic(game, project, NEW)[1] == 'default'
-    project.set_stadium_scene(NEW, SCENE)  # the very same 3D as the game's stadium 3
-    assert technical_areas.automatic(game, project, NEW) == (OF_3, 'copy', 3)
-    came = {**OF_3, 'home': [500, -3500, 100, -3700]}
-    project.set_stadium_scene(NEW, {**SCENE, technical_areas.SETTINGS: json.dumps(came).encode()})
-    assert technical_areas.automatic(game, project, NEW) == (came, 'package', None)
-    assert _areas(technical_areas.patch(game, project)) == {3: OF_3, NEW: came}
+    assert technical_areas.current(game, project, NEW) == (OF_3, 'copy', 3)
+    assert _areas(technical_areas.patch(game, project)) == {3: OF_3, NEW: OF_3}
+    for scene in (b'other', b'S01'):  # a 3D that came without areas stays without them, even the game's
+        project.set_stadium_scene(NEW, {'data/sceneassets/stadium/stadium_#.rx3': scene})
+        assert technical_areas.current(game, project, NEW) == none
+        assert technical_areas.patch(game, project) == {}
+    odd = {**OF_3, 'home': [500, -100, 100, -9000]}  # wrong ones go as they came
+    project.set_stadium_scene(NEW, {**SCENE, technical_areas.SETTINGS: json.dumps(odd).encode()})
+    assert technical_areas.current(game, project, NEW) == (odd, 'package', None)
+    assert _areas(technical_areas.patch(game, project)) == {3: OF_3, NEW: odd}
 
     own = [900, -3500, 600, -3650, 300, -3500, 100, -3650]
     project.save('stadium', NEW, {}, {technical_areas.FIELD: own})
     project.save('stadium', 7, {}, {technical_areas.FIELD: own})
     found = _areas(technical_areas.patch(game, project))
-    assert found[NEW] == {**came, 'home': own[:4], 'away': own[4:]} and found[3] == OF_3
+    assert found[NEW] == {**odd, 'home': own[:4], 'away': own[4:]} and found[3] == OF_3
     assert found[7]['away'] == own[4:]
     project.set_stadium_scene(NEW, {**SCENE, technical_areas.SETTINGS: b'{"home": [1]}'})  # damaged: not used
-    assert technical_areas.automatic(game, project, NEW)[1] == 'copy'
+    assert technical_areas.current(game, project, NEW) == none
     assert technical_areas.patch(type('Old', (), {'read': lambda self, p: None})(), project) == {}
+
+
+def test_areas_proposed(project):
+    game = Game({'data/sceneassets/stadium/stadium_3.rx3': b'S01'})
+    project.create('stadium', NEW)
+    project.set_stadium_source(NEW, 3)
+    project.set_stadium_scene(NEW, SCENE)  # the very same 3D as the game's stadium 3
+    assert technical_areas.automatic(game, project, NEW) == (OF_3, 'game')
+    project.set_stadium_scene(NEW, {'data/sceneassets/stadium/stadium_#.rx3': b'other'})
+    assert technical_areas.automatic(game, project, NEW) == (technical_areas.DEFAULT, 'default')
+    near, _ = technical_areas.automatic(game, project, NEW, [0, 0, 0, 3900, 0] * 2)  # the benches on the other side
+    assert near['home'][1] > near['home'][3] > 3400 and near['home'][0] == technical_areas.DEFAULT['home'][0]
 
 
 def test_field_is_checked():
     def clean(value):
         return fields.clean('stadium', {technical_areas.FIELD: value}, {}).get(technical_areas.FIELD)
     assert clean([600, -3700, 900, -3500, 300, 3500, 100, 3650]) == [900, -3500, 600, -3700, 300, 3650, 100, 3500]
+    assert clean([900, -3300, 890, -9000, 0, 0, 0, 0]) == [900, -3300, 890, -9000, 0, 0, 0, 0]  # odd, but as it came
     assert clean(None) is None
-    for bad in ([1, 2], 'x', [900, -3300, 600, -3700, 300, -3500, 100, -3700],  # on the pitch
-                [900, -3500, 890, -3700, 300, -3500, 100, -3700],  # too narrow
-                [900, -3500, 600, 3700, 300, -3500, 100, -3700],  # across the pitch
-                [9000, -3500, 600, -3700, 300, -3500, 100, -3700]):
+    for bad in ([1, 2], 'x', [float('nan')] * 8, [10 ** 6] * 8, [True] * 8):
         with pytest.raises(fields.FieldError):
             clean(bad)
 

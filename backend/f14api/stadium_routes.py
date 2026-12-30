@@ -4,11 +4,11 @@ game's stadiums (main.save_stadium). Registered by main (imported before the int
 import base64
 import binascii
 import json
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel
 
-from f14mod import dressing, fields, fifa14, images, stadium_copies, stadium_files, technical_areas
+from f14mod import bench_seats, dressing, fields, fifa14, images, stadium_copies, stadium_files, technical_areas
 from f14mod.project import MAX_STADIUM_ID
 
 from . import queries
@@ -161,19 +161,38 @@ def set_stadium_scene(sid: int, body: FolderBody):
     return _detail(sid)
 
 
-@app.get('/api/stadiums/{sid}/technical-areas')
-def stadium_technical_areas(sid: int):
-    """Where the coaches stand when the user sets nothing (f14mod.technical_areas), and where that is from. Read from the
-    game's files: asked only when the Data tab is opened."""
+def _scene_benches(sid: int, read) -> list[int] | None:
+    data = stadium_files.stadium_file(game.files(), project(), sid, stadium_files.SCENE.format(id=sid))
+    return read(data) if data else None
+
+
+@app.get('/api/stadiums/{sid}/sideline')
+def stadium_sideline(sid: int):
+    """Where the coaches stand and the substitutes sit when the user sets nothing (null = the stadium has none), and
+    where the coaches' areas are from. Read from the files: asked only when their tab is opened."""
     _stadium(sid)
-    areas, source, model = technical_areas.automatic(game.files(), project(), sid)
+    areas, source, model = technical_areas.current(game.files(), project(), sid)
     name = None
     if model is not None:
         with db() as con:
             found = con.execute(f'SELECT {queries._stadium_name()} FROM v_stadiums s WHERE s.id = :id',  # noqa: SLF001
                                 {'lang': lang(), 'id': model}).fetchone()
         name = found[0] if found else None
-    return {'areas': technical_areas.as_field(areas), 'source': source, 'stadium': model, 'stadium_name': name}
+    return {'technical_areas': areas and technical_areas.as_field(areas), 'source': source, 'stadium': model,
+            'stadium_name': name, 'bench_seats': _scene_benches(sid, bench_seats.read),
+            'game_areas': technical_areas.as_field(technical_areas.GAME_DEFAULT)}
+
+
+@app.get('/api/stadiums/{sid}/sideline/automatic')
+def automatic_sideline(sid: int, field: Literal['technical_areas', 'bench_seats']):
+    """The places proposed for the coaches or the substitutes (the button of their tab; nothing is saved). null = no
+    bench stands out in the scene. source: where the coaches' areas are from (technical_areas.automatic)."""
+    _stadium(sid)
+    if field == bench_seats.FIELD:
+        return {'value': _scene_benches(sid, bench_seats.find)}
+    benches = project().fields('stadium', sid).get(bench_seats.FIELD) or _scene_benches(sid, bench_seats.read)
+    areas, source = technical_areas.automatic(game.files(), project(), sid, benches)
+    return {'value': technical_areas.as_field(areas), 'source': source}
 
 
 @app.get('/api/stadiums/{sid}/defaults')

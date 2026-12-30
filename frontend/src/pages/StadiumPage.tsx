@@ -24,7 +24,7 @@ import { EditActions, FieldsEditor, NamesGrid, RefPickerDialog, refName, useEnti
 import { Crest, StadiumImage } from '@/components/common/pictures'
 import { Stadium3D, StadiumDatabase, StadiumDetails } from '@/components/common/stadium'
 import { StadiumDressingEdit, StadiumFolderButton, StadiumPictureEdit, StadiumSceneNotice, type PendingPicture, type PendingPictures, type PendingScene } from '@/components/stadium/StadiumEdit'
-import { StadiumTechnicalAreas, TECHNICAL_AREAS } from '@/components/stadium/TechnicalAreas'
+import { StadiumSideline } from '@/components/stadium/Sideline'
 import { LoadingBlock } from '@/components/layout/LoadingBlock'
 import { useI18n } from '@/i18n'
 import { BackButton, useBack, useFrom, useTabParam } from '@/lib/back'
@@ -32,7 +32,7 @@ import { toast } from '@/lib/notify'
 import { useStatus, useToken } from '@/state/queries'
 import { ExportButton } from '@/components/common/ShareExport'
 
-const TABS = ['overview', 'data', 'raw'] as const
+const TABS = ['overview', 'data', 'sideline', 'raw'] as const
 const GROUPS = ['info', 'conditions', 'pitch', 'goal', 'stands']
 const MENU_PICTURES = [0, 1, 3, 4] // a created stadium shows all four, filled or not
 
@@ -181,6 +181,7 @@ export function StadiumPage() {
         <TabsList>
           <TabsTrigger value="overview">{t('tab.overview')}</TabsTrigger>
           <TabsTrigger value="data">{t('team.tab.data')}</TabsTrigger>
+          <TabsTrigger value="sideline">{t('sideline.tab')}</TabsTrigger>
           <TabsTrigger value="raw">{t('tab.raw')}</TabsTrigger>
         </TabsList>
         {/* the data and pictures on top; below, the dressing over the teams on the left and the 3D (always open) on the right */}
@@ -314,7 +315,9 @@ export function StadiumPage() {
             setNames={entity.setNames}
           />
           <FieldsEditor form={data} groups={GROUPS} fields={entity.form.fields} setField={entity.setField} columns="xl:grid-cols-2" />
-          <StadiumTechnicalAreas stadium={data} value={entity.form.fields[TECHNICAL_AREAS]} onChange={(v) => entity.setField(TECHNICAL_AREAS, v)} />
+        </TabsContent>
+        <TabsContent value="sideline" className="min-h-0 flex-1 space-y-4 overflow-auto">
+          <StadiumSideline stadium={data} fields={entity.form.fields} setField={entity.setField} />
         </TabsContent>
         <TabsContent value="raw" className="min-h-0 flex-1 overflow-auto">
           <StadiumDatabase stadium={data} />

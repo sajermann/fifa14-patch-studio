@@ -33,7 +33,7 @@ from xml.etree import ElementTree
 
 from PIL import Image
 
-from . import (adboards, bh, broadcast, buildcache, cards, chantbank, chants, closeup, comparisons, compdata, crashlog, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
+from . import (adboards, bench_seats, bh, broadcast, buildcache, cards, chantbank, chants, closeup, comparisons, compdata, crashlog, crowd, dressing, equipment, facefill, faceconv, fields, fifa14, flags, fontitems, genericparts, images,
                interface, leaguepictures, menus, name_bars, overlays, patchlimits, player_highlight, rendercdb, rx3, stadium_files, substitution, technical_areas,
                t3db, teamkits, tournament_files, tournaments, workers)
 from .big import BigArchive, normalize, rebuild
@@ -2054,7 +2054,8 @@ def write_stadiums(files: GameFiles, project: Project, builder: 'PatchBuilder') 
     for sid in created:
         builder.later('stadium', builder.name('stadium', sid, project), None,
                       functools.partial(stadium_files.patch_files, files, project, sid))
-    changed = set().union(project.with_stadium_scene(), *(project.with_picture('stadium', stadium_files.picture_slot(v))
+    seated = [sid for sid, values in project.all_fields('stadium').items() if values.get(bench_seats.FIELD)]
+    changed = set().union(project.with_stadium_scene(), seated, *(project.with_picture('stadium', stadium_files.picture_slot(v))
                                                           for v in stadium_files.PICTURE_VARIANTS)) - set(created)
     for sid in sorted(changed):
         builder.later('stadium', builder.name('stadium', sid, project), None,

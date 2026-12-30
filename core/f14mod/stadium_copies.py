@@ -19,7 +19,7 @@ import weakref
 
 from PIL import Image
 
-from . import chunk, dressing, images, rendercdb, stadium_files
+from . import chunk, dressing, images, rendercdb, stadium_files, technical_areas
 from .filestore import digest
 from .project import STADIUM_ID_MARK, STADIUM_SCENE_NAME
 from .stadium_files import LIGHTING, TEXTURES, TIMES_OF_DAY
@@ -83,7 +83,8 @@ def _game_lighting(files, sid: int) -> dict[str, dict[str, list]]:
 
 
 def differences(files, rec: dict, read, game_values: dict) -> list[str]:
-    """What the package's stadium has that is not the game's, besides the scene: 'name', 'data', 'pictures', 'lighting'.
+    """What the package's stadium has that is not the game's, besides the scene: 'name', 'data', 'pictures', 'lighting',
+    'technical' (where the coaches stand).
     rec: its record (f14mod.package); read(file): the bytes of one of its files; game_values: the editor's values of the
     game's row."""
     out, sid, values = [], rec['id'], rec.get('fields') or {}
@@ -113,6 +114,15 @@ def differences(files, rec: dict, read, game_values: dict) -> list[str]:
             theirs = None
         if theirs != _game_lighting(files, sid):
             out.append('lighting')
+    areas = next((r['data'] for r in (rec.get('tables') or {}).get('stadium_scene', [])
+                  if r['name'] == technical_areas.SETTINGS), None)
+    if areas is not None:
+        try:
+            theirs = json.loads(read(areas))
+        except ValueError:
+            theirs = None
+        if theirs != technical_areas.game_areas(files).get(sid):
+            out.append('technical')
     return out
 
 
