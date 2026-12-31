@@ -13,7 +13,7 @@ from f14mod.big import BigArchive
 from f14mod.gamefs import GameFiles
 from f14mod.project import Project, ProjectError
 
-MATCH_OFF = {'more_substitutions': False, 'bigger_bench': False}
+MATCH_OFF = {'more_substitutions': False, 'bigger_bench': False, 'background_sound': False}
 
 
 @pytest.fixture
@@ -205,7 +205,8 @@ def test_crash_log_goes_beside_the_executable_and_comes_out(game, tmp_path, monk
     assert not (game_folder / 'dinput8.dll').exists() and not (game_folder / 'f14_patches.ini').exists()
 
 
-@pytest.mark.parametrize('on', [['more_substitutions'], ['bigger_bench'], ['crash_log', 'more_substitutions', 'bigger_bench']])
+@pytest.mark.parametrize('on', [['more_substitutions'], ['bigger_bench'], ['background_sound'],
+                                ['crash_log', 'more_substitutions', 'bigger_bench', 'background_sound']])
 def test_match_options_are_switched_on_by_themselves(game, tmp_path, monkeypatch, on):
     project = Project(str(tmp_path / 'p.sqlite'))
     project.save_game_patches({name: True for name in on})

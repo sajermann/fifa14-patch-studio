@@ -15,7 +15,7 @@
  * Only the newest MAX_SESSIONS runs are kept.
  *
  * f14_patches.ini beside it says which options are on; without that file, only the crash log. match_rules.cpp has the
- * others: more substitutions and a bigger bench.
+ * match options (more substitutions and a bigger bench) and background_sound.cpp the sound without focus.
  *
  * The file calls are watched from inside CreateFile, after its "mov edi, edi": the usual hot-patch place at the start
  * stays free for other DLLs of the game folder that redirect files. They run first, in any load order, and the path
@@ -771,6 +771,7 @@ static void begin(HMODULE self)
 }
 
 void start_match_rules(int more_substitutions, int bigger_bench);
+void start_background_sound(int on);
 static int log_on;
 
 void crashlog_say(const char *line)
@@ -799,6 +800,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
         if (log_on)
             begin(self);
         start_match_rules(option(L"more_substitutions", 0), option(L"bigger_bench", 0));
+        start_background_sound(option(L"background_sound", 0));
     } else if (reason == DLL_PROCESS_DETACH && log_on) {
         say_closing(reserved ? "normal" : "unloaded");
     }

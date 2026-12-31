@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from f14api import main
 
-MATCH_OFF = {'more_substitutions': False, 'bigger_bench': False}
+MATCH_OFF = {'more_substitutions': False, 'bigger_bench': False, 'background_sound': False}
 
 
 @pytest.fixture

@@ -38,6 +38,12 @@ const GAME_PATCHES: { id: GamePatch; title: MessageKey; description: MessageKey;
     note: 'patches.biggerBench.note',
   },
   {
+    id: 'background_sound',
+    title: 'patches.backgroundSound.title',
+    description: 'patches.backgroundSound.description',
+    note: 'patches.backgroundSound.note',
+  },
+  {
     id: 'crash_log',
     title: 'patches.crashLog.title',
     description: 'patches.crashLog.description',
