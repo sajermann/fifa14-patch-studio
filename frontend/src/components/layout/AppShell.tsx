@@ -1,5 +1,6 @@
 import { AlertTriangle, CaseSensitive, Eye, FileDown, Flag, Footprints, Hammer, Hand, Heart, Images, Landmark, LayoutGrid, LayoutPanelTop, Loader2, Medal, Megaphone, Puzzle, Scissors, Settings, Shield, Smile, Trophy, Users, Volleyball } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { Button } from '@/components/ui/button'
 import { useI18n, type MessageKey } from '@/i18n'
 import { APP_NAME, APP_VERSION, AUTHOR_GITHUB, AUTHOR_NAME, DONATE_URL, REPO_URL } from '@/lib/about'
@@ -183,7 +184,10 @@ export function AppShell() {
         )}
         <JobWatcher />
         <main key={pathname.split('/')[1]} className="min-h-0 flex-1 overflow-auto p-6">
-          <Outlet />
+          {/* an error of a page stays in the page; another address starts clean */}
+          <ErrorBoundary resetKey={pathname} what="page">
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
     </div>

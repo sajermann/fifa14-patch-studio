@@ -101,7 +101,7 @@ UPDATE_GROUPS: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple
     },
     'player': {
         'names': (('names',), (), ()),
-        'data': (('info', 'career'), ('player_sources',), ()),
+        'data': (('info', 'career'), ('player_sources', 'player_suspects'), ()),
         'positions': (('positions',), (), ()),
         'ratings': (('pace', 'shooting', 'passing', 'dribbling', 'defending', 'physical', 'goalkeeping', 'style',
                      'traits'), (), ()),
@@ -852,6 +852,8 @@ def _group_contents(kind: str, rec: dict) -> dict[str, str]:
         out.setdefault(update_group(kind, 'picture', slot), {}).setdefault('pictures', {})[slot] = value
     for table, rows in (rec.get('tables') or {}).items():
         if table.endswith('_set'):  # only says the list is the project's (a list of none is still a list)
+            continue
+        if table == 'player_suspects':  # a mark on values that are compared themselves
             continue
         kept = []
         for r in rows:

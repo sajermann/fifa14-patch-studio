@@ -19,6 +19,7 @@ faces are copied as they are.
 import functools
 import hashlib
 import io
+import json
 import os
 import shutil
 import tempfile
@@ -157,6 +158,21 @@ class PatchBuilder:
         else:
             future = self.pool.submit(run)
         self.jobs.append((future, kind, name))
+
+    def value(self, key: str | None, make) -> Future:
+        """make() -> JSON-able value the database step needs, made in the thread pool or reused from the cache."""
+        def run():
+            if key is not None and (made := self.cache.get(key, patch_files=False)) is not None:
+                return json.loads(made['value.json'])
+            value = make()
+            if key is not None:
+                self.cache.put(key, {'value.json': json.dumps(value).encode()})
+            return value
+        if self.pool is not None:
+            return self.pool.submit(run)
+        future: Future = Future()
+        future.set_result(run())
+        return future
 
     def collect(self, progress=None, check=None) -> None:
         """Waits for the pictures (progress('images', done, total, kind=..., name=...) while waiting; check() may
@@ -1398,7 +1414,7 @@ def _renamed(name: str, old: int, new: int) -> str | None:
 
 def team_files(files: GameFiles, db: Database, project: Project, builder: 'PatchBuilder') -> dict:
     """Crest, kit and minikit files of the teams the user changed or created, and the model's other files for a created
-    team (warm-up; banners, flags and boards only for a copy: TEAM_CROWD_FILES); kit colors and collar go into its
+    team (warm-up; banners, flags and boards only for a copy: TEAM_CROWD_FILES); kit colors (read from the pictures) and collar go into its
     teamkits rows."""
     created = set(project.created('team'))
     all_kits = project.all_kits()
@@ -1414,6 +1430,7 @@ def team_files(files: GameFiles, db: Database, project: Project, builder: 'Patch
     # the model's files of each (template, copy), found once: hundreds of created teams share a few templates
     model_files: dict[tuple[int, bool], list[tuple[str, str, str]]] = {}
     read_once: dict[str, bytes | None] = {}
+    colors_of: list[tuple[list, Future]] = []  # (teamkits row, its colors being read from the kit's pictures)
     for tid in sorted(teams):
         team_name = builder.name('team', tid, project)
         template, copy = _team_source(project, tid) if tid in created else (tid, True)
@@ -1473,10 +1490,14 @@ def team_files(files: GameFiles, db: Database, project: Project, builder: 'Patch
                                                  if kits_table.get(r, 'teamtechid') == template), kits_table.records[0])
                 row = _clone(kits_table, model, teamtechid=tid, teamkitid=_next(kits_table, 'teamkitid'),
                              teamkittypetechid=kind, year=0)
-            for prefix, color in zip(('teamcolorprim', 'teamcolorsec'), config.get('colors') or []):
-                for c, v in zip('rgb', color):
-                    if _has(kits_table, f'{prefix}{c}'):
-                        kits_table.set(row, f'{prefix}{c}', int(v))
+            if config.get('source') == 'game':
+                _copy_kit_colors(kits_table, row, config['team'], config.get('kind', kind))
+            elif not keep:
+                shown_pics = {n: pics[n] for n in ('jersey', 'shorts') if n in pics}
+                colors_of.append((row, builder.value(
+                    builder.key('kit-colors', ('teamkits',), kind, config, sorted(shown_pics),
+                                *[shown_pics[n] for n in sorted(shown_pics)]),
+                    functools.partial(_kit_colors, files, config, kind, shown_pics))))
             if config.get('collar') is not None and _has(kits_table, 'jerseycollargeometrytype'):
                 kits_table.set(row, 'jerseycollargeometrytype', int(config['collar']))
             shown = {k: v for k, v in (config.get('print') or {}).items() if v is not None}
@@ -1499,7 +1520,30 @@ def team_files(files: GameFiles, db: Database, project: Project, builder: 'Patch
         if banner is not None:
             builder.later('flag', team_name, builder.key('crowd-banner', ('crowd', 'teamkits'), tid, template, banner),
                           functools.partial(_crowd_banner_files, files, tid, template, banner))
+    for row, future in colors_of:
+        for prefix, color in future.result().items():
+            for c, v in zip('rgb', color):
+                if _has(kits_table, f'{prefix}{c}'):
+                    kits_table.set(row, f'{prefix}{c}', int(v))
     return counts
+
+
+def _copy_kit_colors(kits_table: Table, row: list, team: int, kind: int) -> None:
+    """The colors of a kit that is a game team's own: the ones of that team's row."""
+    own = next((r for r in kits_table.records if kits_table.get(r, 'teamtechid') == team
+                and kits_table.get(r, 'teamkittypetechid') == kind and kits_table.get(r, 'year') == 0), None)
+    for column in (f'{prefix}{c}' for prefix in teamkits.KIT_COLORS for c in 'rgb'):
+        if own is not None and _has(kits_table, column):
+            kits_table.set(row, column, kits_table.get(own, column))
+
+
+def _kit_colors(files: GameFiles, config: dict, kind: int, pngs: dict[str, bytes]) -> dict[str, list[int]]:
+    """The database colors of an uploaded or generic kit. The game picks the referee's kit by them."""
+    if config.get('source') == 'generic':
+        pictures = teamkits.textures(teamkits.kit_file(files, config, kind, teamkits.MODEL_TEAM, None, {}))
+    else:
+        pictures = {name: images.decode_png(data) for name, data in pngs.items()}
+    return teamkits.kit_colors(pictures.get('jersey'), pictures.get('shorts'))
 
 
 def _crowd_flag_files(files: GameFiles, tid: int, template: int, plain: bool, crest, colors, pngs: list) -> dict[str, bytes]:

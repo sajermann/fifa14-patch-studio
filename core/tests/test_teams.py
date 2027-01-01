@@ -511,3 +511,35 @@ def test_the_game_national_team_a_marked_team_replaces_is_hidden():
     assert builder.national_teams(game, {120197: 45}) == {45: 120197, 14: 1318}
     assert builder.national_teams(game, {120198: 45, 120197: 45}) == {45: 120197, 14: 1318}
     assert builder.national_teams(game, {1362: 14}) == {14: 1362}  # moved to another country: 45 has none
+
+
+def test_kit_colors_follow_the_pictures(installed, tmp_path):
+    """The kit colors of the database (the game picks the referee's kit by them) are the ones the kit shows, not the
+    ones of the team the row was copied from."""
+    striped = Image.new('RGBA', (100, 100), (200, 0, 0, 255))
+    striped.paste((0, 0, 0, 255), (0, 0, 40, 100))
+    buf = io.BytesIO()
+    striped.save(buf, 'PNG')
+    project = Project(str(tmp_path / 'p.sqlite'))
+    project.set_kit(fakegame.TEAM, 0, {'source': 'upload'})
+    project.set_picture('team', fakegame.TEAM, 'kit0_jersey', buf.getvalue())
+    project.set_picture('team', fakegame.TEAM, 'kit0_shorts', _png((240, 240, 240)))
+    project.set_kit(fakegame.TEAM, 1, {'source': 'game', 'team': fakegame.TEAM, 'kind': 2})
+    project.set_kit(fakegame.TEAM, 5, {'source': 'generic', 'model': 7500, 'colors': [[0, 0, 250], [255, 255, 255]]})
+    _, tables, _ = _build(installed, tmp_path, project)
+    rows = {r['teamkittypetechid']: r for r in tables['teamkits'] if r['teamtechid'] == fakegame.TEAM and r['year'] == 0}
+
+    def color(kind, name):
+        return [rows[kind][f'teamcolor{name}{c}'] for c in 'rgb']
+    assert [color(0, n) for n in ('prim', 'sec', 'tert')] == [[200, 0, 0], [0, 0, 0], [240, 240, 240]]
+    assert color(1, 'prim') == [18, 18, 18]
+    assert color(5, 'prim') == [0, 0, 250]
+    assert color(2, 'prim') == [18, 18, 18]  # a kit the user did not touch
+
+
+def test_kit_colors_ignore_what_is_small_or_transparent():
+    shirt = Image.new('RGBA', (100, 100), (0, 0, 0, 0))
+    shirt.paste((20, 60, 200, 255), (0, 0, 40, 100))
+    shirt.paste((255, 255, 0, 255), (0, 0, 3, 100))  # a detail, not a second color
+    assert teamkits.kit_colors(shirt, None) == {'teamcolorprim': [20, 60, 200], 'teamcolorsec': [20, 60, 200]}
+    assert teamkits.kit_colors(None, None) == {}

@@ -5,6 +5,7 @@ import type { PlayerTeamBody } from '@/api/client'
 import { api } from '@/api/client'
 import type { FaceChoice, FacePart, FieldValue, PlayerDetail, PlayerOptions } from '@/api/types'
 import { ThumbnailField, ThumbnailPicker } from '@/components/common/AppearanceThumbnails'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { Stepper } from '@/components/common/form'
 import { useFieldLabel } from '@/components/common/edit'
 import type { PreviewKit, View } from '@/components/team/KitPreview'
@@ -310,15 +311,17 @@ export function PlayerLook({
       {/* the 3D preview takes all the free width, pushing the reference photo to the right */}
       <Card className="order-1 h-fit min-w-0 flex-1 gap-2 overflow-hidden py-0 xl:sticky xl:top-4 xl:order-2">
         <div className="aspect-[3/4] max-h-[75vh] w-full bg-gradient-to-b from-muted to-background">
-          <Suspense
-            fallback={
-              <div className="flex size-full items-center justify-center text-muted-foreground">
-                <LoaderCircle className="size-6 animate-spin" />
-              </div>
-            }
-          >
-            <KitPreview kit={kit} look={look} initialView="face" viewRequest={viewRequest} />
-          </Suspense>
+          <ErrorBoundary resetKey={JSON.stringify(look)} what="preview">
+            <Suspense
+              fallback={
+                <div className="flex size-full items-center justify-center text-muted-foreground">
+                  <LoaderCircle className="size-6 animate-spin" />
+                </div>
+              }
+            >
+              <KitPreview kit={kit} look={look} initialView="face" viewRequest={viewRequest} />
+            </Suspense>
+          </ErrorBoundary>
         </div>
         <p className="px-4 pb-3 text-center text-xs text-muted-foreground">{team ? t('look.previewKit', { team: teamName ?? `#${team.team}` }) : t('look.previewNoTeam')}</p>
       </Card>

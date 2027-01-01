@@ -201,3 +201,27 @@ def test_blank_player(client):
     job = build()
     assert job['state'] == 'done' and job['result']['database']['created']['player'] >= 1, job
     client.delete(f'/api/players/{pid}')
+
+
+def test_the_list_shows_the_saved_birth_date_and_what_is_suspect(client):
+    pid = client.post('/api/players', json={'fields': {'name.common': 'N01', 'birthdate': '2001-02-03',
+                                                       'nationality': 54, 'preferredposition1': 25}}).json()['id']
+
+    def shown():
+        row = next(p for p in client.get('/api/players', params={'q': str(pid)}).json()['items'] if p['id'] == pid)
+        whole = client.get(f'/api/players/{pid}').json()
+        keys = ('birthdate', 'birthdate_suspect', 'nationality_suspect')
+        assert [row[k] for k in keys] == [whole[k] for k in keys]
+        return tuple(row[k] for k in keys)
+    try:
+        assert shown() == ('2001-02-03', False, False)
+        con = main.project().connect()
+        con.execute('INSERT INTO player_suspects VALUES (?, 1, 1)', (pid,))  # as an import leaves it
+        con.commit()
+        con.close()
+        assert shown() == ('2001-02-03', True, True)
+        saved = client.get(f'/api/players/{pid}').json()['saved']
+        client.put(f'/api/players/{pid}', json={'fields': {**saved, 'birthdate': '1999-09-09'}})
+        assert shown() == ('1999-09-09', False, True)
+    finally:
+        client.delete(f'/api/players/{pid}')

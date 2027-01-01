@@ -50,9 +50,7 @@ def test_assets(game):
     assert src.flag_path(54) == 'data/ui/imgassets/flags512x512/f_54.dds' or src.flag_path(54) is None
 
 
-def test_suspect_birthdates(loose_game):
-    src = Fifa14Source(loose_game)
-    assert src.suspect_birthdates == {150000}
+def test_dates_count_from_the_first_day():
     assert fifa14.to_date(0) == '1582-10-14'
 
 

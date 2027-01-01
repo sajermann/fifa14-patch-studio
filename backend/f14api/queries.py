@@ -135,7 +135,7 @@ VIEWS = [
                CASE WHEN {BLANK_PLAYER} THEN {fields.PLAYER_DEFAULTS['potential']} ELSE t.potential END,
                COALESCE({_saved_sql('player', 'c', 'preferredposition1')}, CASE WHEN {BLANK_PLAYER} THEN NULL ELSE t.position END),
                COALESCE({_saved_sql('player', 'c', 'nationality')}, CASE WHEN {BLANK_PLAYER} THEN NULL ELSE t.nationality END),
-               CASE WHEN {BLANK_PLAYER} THEN '{fields.PLAYER_DEFAULTS['birthdate']}' ELSE t.birthdate END,
+               COALESCE({_saved_sql('player', 'c', 'birthdate')}, CASE WHEN {BLANK_PLAYER} THEN '{fields.PLAYER_DEFAULTS['birthdate']}' ELSE t.birthdate END),
                COALESCE({_saved_sql('player', 'c', 'height')}, CASE WHEN {BLANK_PLAYER} THEN {fields.PLAYER_DEFAULTS['height']} ELSE t.height END),
                EXISTS (SELECT 1 FROM p.pictures WHERE kind = 'player' AND id = c.id AND slot = 'photo'), CAST(c.id AS TEXT),
                {_created_codes()},
@@ -1029,6 +1029,11 @@ def teams(con, lang: str, q='', league: int | None = None, edited: bool | None =
     return out
 
 
+def _suspect(name: str) -> str:
+    """Whether the player's value came in as a placeholder of the source patch (project.py, schema 28)."""
+    return f'COALESCE((SELECT x.{name} FROM p.player_suspects x WHERE x.player_id = pl.id), 0)'
+
+
 def players(con, lang: str, q='', team: int | None = None, position: int | None = None, sort=None, direction=None,
             page=1, size=DEFAULT_PAGE_SIZE, origin: str | None = None, status: str | None = None,
             face: str | None = None) -> dict:
@@ -1038,6 +1043,7 @@ def players(con, lang: str, q='', team: int | None = None, position: int | None 
         'potential': 'pl.potential', 'position': 'pl.position', 'birthdate': 'pl.birthdate', 'height': 'pl.height',
         'nationality': 'pl.nationality',
         'nationality_name': f'(SELECT {_country_name()} FROM v_nations n WHERE n.id = pl.nationality)',
+        'birthdate_suspect': _suspect('birthdate'), 'nationality_suspect': _suspect('nationality'),
         'has_photo': 'pl.has_photo', 'has_face': _real_face('pl'), 'team_id': 'cl.team_id',
         'team': f"(SELECT {_team_name('abbr15')} FROM v_teams t WHERE t.id = cl.team_id)",
         'edited': _edited('player', 'pl'), 'created_at': _date('player', 'pl', 'created_at'),
@@ -1080,7 +1086,7 @@ def players(con, lang: str, q='', team: int | None = None, position: int | None 
     out = _page(con, light, where, params, sorts, sort, direction, ('overall', 'desc'), page, size,
                 new_first=not group, whole=whole)
     for r in out['items']:
-        for key in ('has_photo', 'has_face', 'edited', 'is_new', 'hidden'):
+        for key in ('has_photo', 'has_face', 'edited', 'is_new', 'hidden', 'birthdate_suspect', 'nationality_suspect'):
             r[key] = bool(r[key])
         r['position_name'] = fifa14.position_name(r['position'])
     return out
@@ -1524,6 +1530,7 @@ def player(con, lang: str, pid: int) -> dict | None:
         SELECT pl.id, {_player_name()} AS name, pl.first, pl.last, pl.common, pl.jersey_name, pl.is_new, pl.overall,
                pl.potential, pl.position, pl.birthdate, pl.height, pl.nationality, pl.has_photo, pl.raw,
                {_dates('player', 'pl')}, {_flag('hidden', 'player', 'pl')} AS hidden,
+               {_suspect('birthdate')} AS birthdate_suspect, {_suspect('nationality')} AS nationality_suspect,
                (SELECT template FROM p.player_sources WHERE player_id = pl.id) AS template,
                (SELECT updated_at FROM p.pictures WHERE kind = 'player' AND id = pl.id AND slot = 'photo') AS own_photo,
                (SELECT json_group_array(name) FROM p.player_files WHERE player_id = pl.id) AS face_files,
@@ -1549,6 +1556,7 @@ def player(con, lang: str, pid: int) -> dict | None:
             out['face_missing'] = facepack.missing_parts(face_files, bald=hair == 0)
     return {
         **out, 'names': names, 'is_new': is_new, 'hidden': bool(out['hidden']),
+        'birthdate_suspect': bool(out['birthdate_suspect']), 'nationality_suspect': bool(out['nationality_suspect']),
         'position_name': fifa14.position_name(out['position']), 'weight': raw.get('weight'),
         'nationality_name': form['refs']['nation'].get(out['nationality']), 'has_photo': bool(out['has_photo']),
         'game_face': bool(raw.get('headclasscode') == 0) and not is_new,

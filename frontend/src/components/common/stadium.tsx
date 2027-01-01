@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import type { StadiumInfo } from '@/api/types'
 import { Badge, Facts, RawTable, Section } from '@/components/common/detail'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { StadiumImage } from '@/components/common/pictures'
 import type { SidelineValue } from '@/components/common/SidelineFigures'
 import { hasMessage, useI18n, type MessageKey } from '@/i18n'
@@ -56,15 +57,17 @@ export function Stadium3D({
       ) : open ? (
         <div className="flex h-full min-h-48 flex-col gap-2">
           <div className="min-h-0 flex-1 overflow-hidden rounded-md bg-muted">
-            <Suspense
-              fallback={
-                <div className="flex size-full items-center justify-center text-muted-foreground">
-                  <LoaderCircle className="size-6 animate-spin" />
-                </div>
-              }
-            >
-              <StadiumPreview key={stadium.id} id={stadium.id} times={stadium.times} sideline={sideline} focus={focus} />
-            </Suspense>
+            <ErrorBoundary resetKey={stadium.id} what="preview">
+              <Suspense
+                fallback={
+                  <div className="flex size-full items-center justify-center text-muted-foreground">
+                    <LoaderCircle className="size-6 animate-spin" />
+                  </div>
+                }
+              >
+                <StadiumPreview key={stadium.id} id={stadium.id} times={stadium.times} sideline={sideline} focus={focus} />
+              </Suspense>
+            </ErrorBoundary>
           </div>
           <p className="text-xs text-muted-foreground">{t(sideline ? 'stadium3d.sidelineHint' : 'stadium3d.hint')}</p>
         </div>

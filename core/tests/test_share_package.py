@@ -702,3 +702,41 @@ def test_looks_picked_on_their_own_come_in_as_items_of_their_screens(tmp_path):
     assert dst.equipment_files('numberfont', number) == {'1': b'N1', '7': b'N7'}
     assert dst.equipment_files('namefont', name) == {'font': b'F91'}
     assert dst.fields('namefont', name)['name'] == 'Club Sans' and dst.fields('eyes', eyes)['name'] == '40'
+
+
+def test_values_the_source_patch_never_filled_in_stay_marked_until_corrected(tmp_path):
+    def mark(manifest, files):
+        for p in manifest['players'][:2]:
+            p['raw']['players'][0]['birthdate'] = 148733
+            p.update(birthdate='1990-01-01', birthdate_suspect=True, nationality_suspect=True)
+    path = _package(tmp_path)
+    _rewrite(path, mark)
+    bundle = share.read(path)
+    dst = Project(os.path.join(tmp_path, 'dst.sqlite'))
+    dest = FakeDest(dst)
+    ids = share.plan(bundle, dest)
+    share.apply(dst, bundle, ids, {k for k, v in ids.items() if v['default']}, dest)
+    p1, p2, p3 = (ids[f'player:{n}']['id'] for n in (9001, 9002, 9003))
+    assert dst.suspects(p1) == dst.suspects(p2) == {'birthdate', 'nationality'} and dst.suspects(p3) == set()
+    values = dst.fields('player', p1)
+    assert values['birthdate'] == '1990-01-01'
+    # a save without touching them keeps the marks (the screen leaves out a date that is the blank player's)
+    dst.save('player', p1, fields={n: v for n, v in values.items() if n != 'birthdate'})
+    assert dst.suspects(p1) == {'birthdate', 'nationality'}
+    dst.save('player', p1, fields={**values, 'nationality': 45})
+    assert dst.suspects(p1) == {'birthdate'}
+    dst.save('player', p1, fields={**values, 'birthdate': '1940-10-23', 'nationality': 54})
+    assert dst.suspects(p1) == set()  # corrected, even back to the same country
+    # a project's own zip takes the marks along, and the player deleted leaves none
+    writer = share.Writer()
+    writer.add(dst, 'player', p2)
+    own = os.path.join(tmp_path, 'own.zip')
+    writer.write(own)
+    other = Project(os.path.join(tmp_path, 'other.sqlite'))
+    there = FakeDest(other)
+    bundle = share.read(own)
+    ids = share.plan(bundle, there)
+    share.apply(other, bundle, ids, set(ids), there)
+    assert other.suspects(ids[f'player:{p2}']['id']) == {'birthdate', 'nationality'}
+    dst.delete('player', p2)
+    assert dst.suspects(p2) == set()

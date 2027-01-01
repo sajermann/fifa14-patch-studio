@@ -5,6 +5,7 @@ import { LoadingBlock } from '@/components/layout/LoadingBlock'
 import { api } from '@/api/client'
 import type { KitConfig, KitFonts, KitPart, KitPrint, KitPrintBody, TeamDetail, TeamKit } from '@/api/types'
 import { Section } from '@/components/common/detail'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { readPicture } from '@/components/common/pictures'
 import { KitFontPicker, NumberColorSelect, useKitFonts } from '@/components/equipment/fonts'
 import { Button } from '@/components/ui/button'
@@ -589,15 +590,17 @@ export function TeamKits({
             {team.roster.length === 0 && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{t('kit.previewSample')}</p>}
           </div>
           <div className="aspect-[3/4] w-full overflow-hidden rounded-md bg-gradient-to-b from-muted to-background">
-            <Suspense
-              fallback={
-                <div className="flex size-full items-center justify-center text-muted-foreground">
-                  <LoaderCircle className="size-6 animate-spin" />
-                </div>
-              }
-            >
-              <KitPreview kit={previewKit} look={wearerLook} />
-            </Suspense>
+            <ErrorBoundary resetKey={shownKind} what="preview">
+              <Suspense
+                fallback={
+                  <div className="flex size-full items-center justify-center text-muted-foreground">
+                    <LoaderCircle className="size-6 animate-spin" />
+                  </div>
+                }
+              >
+                <KitPreview kit={previewKit} look={wearerLook} />
+              </Suspense>
+            </ErrorBoundary>
           </div>
         </div>
       </div>

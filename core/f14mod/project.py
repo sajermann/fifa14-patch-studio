@@ -131,6 +131,9 @@ They depend on the leagues, teams, squads, countries and rules, so triggers (TOU
 them changes, whoever writes it, and f14api.tournament_data works them out again after the save or import.
 Schema 27 (21/12/2026) adds to them what the tournament's screen shows: `tournament_today.preview` (the phases with
 their dates and the ready-made formats that fit) and `tournament_total.leagues` (the leagues the patch will have).
+Schema 28 (01/01/2027) adds `player_suspects`: which values of an imported player its package says are placeholders of
+the source patch (the same in nearly every player). Only a mark for the screens; a save with another value takes it
+off. Older files open as they are (the new table starts empty).
 """
 import hashlib
 import json
@@ -139,9 +142,10 @@ import sqlite3
 import time
 
 from . import fifa14, formation as formations, overall
+from .fields import PLAYER_DEFAULTS
 from .filestore import CHANTS, EQUIPMENT as EQUIPMENT_FOLDERS, EQUIPMENT_EXT, FACES, GENERIC, PICTURES, STADIUMS, FileStore, StoredFile
 
-SCHEMA_VERSION = 27  # 24: origin_groups; 25: player_overalls; 26: tournament_today; 27: its preview
+SCHEMA_VERSION = 28  # 25: player_overalls; 26: tournament_today; 27: its preview; 28: player_suspects
 FILES_SUFFIX = '_files'  # project.sqlite keeps its files in project_files/ (f14mod.filestore)
 DEFAULT_LANG = '*'
 KINDS = ('team', 'league', 'player', 'country', 'stadium', 'adboard', 'boot', 'glove', 'ball', 'formation', 'eyes',
@@ -187,6 +191,7 @@ CREATE TABLE IF NOT EXISTS team_rosters (team_id INTEGER, player_id INTEGER, ord
 CREATE TABLE IF NOT EXISTS team_kits (team_id INTEGER, kind INTEGER, config TEXT, PRIMARY KEY (team_id, kind));
 CREATE TABLE IF NOT EXISTS player_sources (player_id INTEGER PRIMARY KEY, template INTEGER);
 CREATE TABLE IF NOT EXISTS player_overalls (player_id INTEGER PRIMARY KEY, overall INTEGER);
+CREATE TABLE IF NOT EXISTS player_suspects (player_id INTEGER PRIMARY KEY, birthdate INTEGER, nationality INTEGER);
 CREATE TABLE IF NOT EXISTS player_files (player_id INTEGER, name TEXT, file TEXT, size INTEGER, digest TEXT,
                                          PRIMARY KEY (player_id, name));
 CREATE TABLE IF NOT EXISTS dates (kind TEXT, id INTEGER, created_at INTEGER, updated_at INTEGER,
@@ -283,7 +288,7 @@ OWN_TABLES = {
     'team': (('team_sources', 'team_id'), ('team_rosters_set', 'team_id'), ('team_rosters', 'team_id'),
              ('team_kits', 'team_id'), ('team_stadiums', 'team_id'), ('team_adboards', 'team_id'),
              ('team_chants', 'team_id')),
-    'player': (('player_sources', 'player_id'), ('player_files', 'player_id')),
+    'player': (('player_sources', 'player_id'), ('player_files', 'player_id'), ('player_suspects', 'player_id')),
     'country': (),
     'stadium': (('stadium_sources', 'stadium_id'), ('stadium_scene', 'stadium_id')),
     'adboard': (),
@@ -593,6 +598,8 @@ class Project:
                 table, column = NAME_TABLES[kind]
                 con.execute(f'DELETE FROM {table} WHERE {column} = ?', (oid,))
                 con.executemany(f'INSERT INTO {table} VALUES (?,?,?,?)', name_rows)
+            if kind == 'player':
+                self._settle_suspects(con, oid, fields or {})
             con.execute('DELETE FROM fields WHERE kind = ? AND id = ?', (kind, oid))
             con.executemany('INSERT INTO fields VALUES (?,?,?,?)', field_rows)
             own = kind == 'team' and con.execute(  # a team's squad, kits, pictures, stadium, board or chants keep it edited
@@ -624,6 +631,34 @@ class Project:
         finally:
             con.close()
 
+    @staticmethod
+    def _settle_suspects(con: sqlite3.Connection, player_id: int, values: dict) -> None:
+        """Before a player's new values are written: one that changes is the user's, no longer suspect."""
+        marked = con.execute('SELECT birthdate, nationality FROM player_suspects WHERE player_id = ?', (player_id,)).fetchone()
+        if marked is None:
+            return
+        old = {r['field']: json.loads(r['value']) for r in con.execute(
+            "SELECT field, value FROM fields WHERE kind = 'player' AND id = ? AND field IN ('birthdate', 'nationality')",
+            (player_id,))}
+        left = {}
+        for name in ('birthdate', 'nationality'):  # a value the same as the blank player's is not kept: it is that one
+            before, after = (v.get(name) or PLAYER_DEFAULTS.get(name) for v in (old, values))
+            left[name] = int(bool(marked[name]) and before == after)
+        if any(left.values()):
+            con.execute('UPDATE player_suspects SET birthdate = ?, nationality = ? WHERE player_id = ?',
+                        (left['birthdate'], left['nationality'], player_id))
+        else:
+            con.execute('DELETE FROM player_suspects WHERE player_id = ?', (player_id,))
+
+    def suspects(self, player_id: int) -> set[str]:
+        """The fields of a player that came in as placeholders of the source patch and nobody corrected."""
+        con = self.connect()
+        try:
+            r = con.execute('SELECT birthdate, nationality FROM player_suspects WHERE player_id = ?', (player_id,)).fetchone()
+            return {name for name in r.keys() if r[name]} if r else set()
+        finally:
+            con.close()
+
     @_dated
     def reset(self, kind: str, oid: int) -> None:
         con = self.connect()
@@ -638,6 +673,7 @@ class Project:
                 con.execute('DELETE FROM league_adboards WHERE league_id = ?', (oid,))
             if kind == 'player':
                 con.execute('DELETE FROM player_files WHERE player_id = ?', (oid,))
+                con.execute('DELETE FROM player_suspects WHERE player_id = ?', (oid,))
             if kind in EQUIPMENT_KINDS:
                 con.execute('DELETE FROM equipment_files WHERE kind = ? AND id = ?', (kind, oid))
             if kind == 'stadium':

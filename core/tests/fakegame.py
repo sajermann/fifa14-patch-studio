@@ -118,7 +118,8 @@ def _kits():
                      'jerseynamecolorg': 255, 'jerseynamecolorb': kind * 100, 'numbercolor': 1, 'numberfonttype': 1,
                      'shortsnumbercolor': 2, 'shortsnumberfonttype': 1, 'jerseycollargeometrytype': 3,
                      'jerseyfrontnumberplacementcode': 1, 'shortsnumberplacementcode': 0, 'jerseynamelayouttype': 0,
-                     'jerseynamefonttype': 2, 'jerseybacknameplacementcode': 1})
+                     'jerseynamefonttype': 2, 'jerseybacknameplacementcode': 1,
+                     **{f'teamcolor{n}{c}': 16 + kind for n in ('prim', 'sec', 'tert') for c in 'rgb'}})
     rows.append({**rows[0], 'year': 1, 'jerseycollargeometrytype': 9})
     return rows
 

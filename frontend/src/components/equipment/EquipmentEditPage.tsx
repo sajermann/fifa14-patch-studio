@@ -20,6 +20,7 @@ import {
   OutOfPatchBadge,
   usePendingHide,
 } from "@/components/common/HideButton";
+import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { readPicture, ZoomDialog } from "@/components/common/pictures";
 import {
   equipmentPictureUrl,
@@ -678,65 +679,67 @@ export function EquipmentEditPage({ kind }: { kind: EquipmentKind }) {
           </Section>
           <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card xl:min-h-64 xl:flex-1">
             <div className="aspect-[4/3] max-h-[50vh] w-full bg-gradient-to-b from-muted to-background xl:aspect-auto xl:max-h-none xl:min-h-0 xl:flex-1">
-              {isFont(kind) ? (
-                <FontPreview
-                  kind={kind}
-                  item={data}
-                  empty={
-                    isNew && !data.files.length
-                      ? k("previewNeedsFiles")
-                      : undefined
-                  }
-                />
-              ) : kind === "hair" ? (
-                missing && !data.files.length ? (
-                  <div className="flex size-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
-                    {k("previewNeedsFiles")}
-                  </div>
-                ) : (
+              <ErrorBoundary resetKey={`${kind}/${code}/${data.version}`} what="preview">
+                {isFont(kind) ? (
+                  <FontPreview
+                    kind={kind}
+                    item={data}
+                    empty={
+                      isNew && !data.files.length
+                        ? k("previewNeedsFiles")
+                        : undefined
+                    }
+                  />
+                ) : kind === "hair" ? (
+                  missing && !data.files.length ? (
+                    <div className="flex size-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
+                      {k("previewNeedsFiles")}
+                    </div>
+                  ) : (
+                    <Suspense fallback={null}>
+                      <KitPreview
+                        kit={NO_KIT}
+                        look={{
+                          ...MODEL_LOOK,
+                          hair: code,
+                          hair_version: data.version,
+                        }}
+                        initialView="face"
+                      />
+                    </Suspense>
+                  )
+                ) : kind === "beard" ? (
                   <Suspense fallback={null}>
                     <KitPreview
                       kit={NO_KIT}
-                      look={{
-                        ...MODEL_LOOK,
-                        hair: code,
-                        hair_version: data.version,
-                      }}
+                      look={{ ...MODEL_LOOK, face: `0_0_${BEARD_COLOR}_${code}_0_4` }}
                       initialView="face"
                     />
                   </Suspense>
-                )
-              ) : kind === "beard" ? (
-                <Suspense fallback={null}>
-                  <KitPreview
-                    kit={NO_KIT}
-                    look={{ ...MODEL_LOOK, face: `0_0_${BEARD_COLOR}_${code}_0_4` }}
-                    initialView="face"
+                ) : kind === "eyes" ? (
+                  <TexturePreview
+                    kind={kind}
+                    code={code}
+                    version={data.version}
+                    empty={
+                      missing && !data.files.length
+                        ? k("previewNeedsFiles")
+                        : undefined
+                    }
                   />
-                </Suspense>
-              ) : kind === "eyes" ? (
-                <TexturePreview
-                  kind={kind}
-                  code={code}
-                  version={data.version}
-                  empty={
-                    missing && !data.files.length
-                      ? k("previewNeedsFiles")
-                      : undefined
-                  }
-                />
-              ) : (
-                <EquipmentPreview
-                  kind={kind}
-                  code={code}
-                  version={data.version}
-                  empty={
-                    missing && !data.files.length
-                      ? k("previewNeedsFiles")
-                      : undefined
-                  }
-                />
-              )}
+                ) : (
+                  <EquipmentPreview
+                    kind={kind}
+                    code={code}
+                    version={data.version}
+                    empty={
+                      missing && !data.files.length
+                        ? k("previewNeedsFiles")
+                        : undefined
+                    }
+                  />
+                )}
+              </ErrorBoundary>
             </div>
             <p
               className="px-4 py-2 text-center text-xs text-muted-foreground"

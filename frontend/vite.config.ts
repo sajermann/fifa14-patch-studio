@@ -22,5 +22,7 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(tauriConfig.version) },
   resolve: { alias: { '@': path.resolve(__dirname, './src') } },
   server: { port: 5177, proxy: { '/api': `http://127.0.0.1:${apiPort}` } },
+  // another backend = a second dev server: with the same cache, one erases the files the other is serving
+  cacheDir: apiPort === '8773' ? 'node_modules/.vite' : `node_modules/.vite-${apiPort}`,
   build: { chunkSizeWarningLimit: 1500 },
 })

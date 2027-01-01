@@ -87,7 +87,7 @@ def test_a_change_makes_only_what_it_touches(installed, tmp_path):
     project.set_picture('team', fakegame.TEAM, 'kit0_jersey', _png((90, 0, 0)))  # only the kit changes
     again = buildcache.BuildCache(folder)
     builder.build(files, project, str(tmp_path / 'two'), worker_count=1, cache=again)
-    assert again.misses == 1 and again.hits >= 2
+    assert again.misses == 2 and again.hits >= 2  # the kit files and the kit colors of the database
     # the old kit is not used any more: the folder keeps one build's entries
     entries = sum(n.endswith('.zip') for _, _, names in os.walk(folder) for n in names)
     assert entries == again.hits + again.misses

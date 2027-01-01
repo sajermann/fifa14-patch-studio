@@ -17,9 +17,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { api, type PlayerTeamBody } from '@/api/client'
 import { EntryDates } from '@/components/common/dates'
 import type { PlayerDetail } from '@/api/types'
-import { OriginalBadge, OverallBadge, RawTable, Section } from '@/components/common/detail'
+import { Badge, OriginalBadge, OverallBadge, RawTable, Section } from '@/components/common/detail'
 import { computeOverall } from '@/lib/overall'
-import { EditActions, FieldsEditor, useEntityForm, useFieldLabel } from '@/components/common/edit'
+import { EditActions, FieldsEditor, sameValue, useEntityForm, useFieldLabel } from '@/components/common/edit'
 import { HideButton, OutOfPatchBadge, usePendingHide } from '@/components/common/HideButton'
 import { EntityIssues, Stepper } from '@/components/common/form'
 import { EquipmentChoice } from '@/components/equipment/EquipmentChoice'
@@ -155,7 +155,13 @@ export function PlayerPage() {
   // a real face: the one chosen here (a pack's or another player's), else the game's own one
   const face = fields.face as { source?: string } | null | undefined
   const realFace = face?.source ? face.source !== 'generic' : data.game_face
-  const editor = (groups: string[], columns?: string, bars?: boolean) => <FieldsEditor form={data} groups={groups} fields={fields} setField={entity.setField} columns={columns} bars={bars} />
+  // what the source patch never filled in: marked until it is another value
+  const suspect = (name: 'birthdate' | 'nationality') =>
+    data[`${name}_suspect`] && sameValue(fields[name] ?? data.values[name], data.saved[name] ?? data.values[name]) && (
+      <span title={t('player.suspectHint')} className="shrink-0"><Badge tone="warn">{t('player.suspect')}</Badge></span>
+    )
+  const badges = { birthdate: suspect('birthdate'), nationality: suspect('nationality') }
+  const editor = (groups: string[], columns?: string, bars?: boolean) => <FieldsEditor form={data} groups={groups} badges={badges} fields={fields} setField={entity.setField} columns={columns} bars={bars} />
   return (
     <div className="space-y-4">
       <BackButton back={back} />

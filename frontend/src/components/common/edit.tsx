@@ -50,7 +50,7 @@ export const cleanNames = (names: NameTable): NameTable =>
       .filter(([, v]) => Object.keys(v).length),
   )
 
-const sameValue = (a: FieldValue | undefined, b: FieldValue | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+export const sameValue = (a: FieldValue | undefined, b: FieldValue | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
 /** The fields that differ from the game (empty = the game's value). */
 export const cleanFields = (fields: Fields, original: Fields): Fields =>
@@ -736,12 +736,15 @@ export function FieldsEditor({
   bars = false,
   skip = [],
   headings = {},
+  badges = {},
   rowClassName,
 }: {
   form: EditForm
   groups: string[]
   /** A heading shown above a field (the field's name -> the heading): the parts of a group, as the game shows them. */
   headings?: Record<string, ReactNode>
+  /** A badge next to a field's label (the field's name -> the badge). */
+  badges?: Record<string, ReactNode>
   /** Fields edited elsewhere on the page (not shown here). */
   skip?: string[]
   fields: Fields
@@ -774,7 +777,10 @@ export function FieldsEditor({
                   {headings[name] && <p className="pt-1 text-xs font-medium tracking-wide text-muted-foreground uppercase first:pt-0">{headings[name]}</p>}
                   <div className={cn('grid items-center gap-1 sm:grid-cols-[minmax(9rem,40%)_1fr] sm:gap-3', rowClassName)}>
                     <div className="min-w-0">
-                      <p className="truncate text-sm">{label(name)}</p>
+                      <div className="flex flex-wrap items-center gap-x-2">
+                        <p className="truncate text-sm">{label(name)}</p>
+                        {badges[name]}
+                      </div>
                       {hint(name) && <p className="text-xs text-muted-foreground">{hint(name)}</p>}
                     </div>
                     <FieldInput refs={form.refs} spec={spec} value={fields[spec.name]} original={form.values[spec.name]} onChange={(v) => setField(spec.name, v)} roster={roster} bar={bars} />

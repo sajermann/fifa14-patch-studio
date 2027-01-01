@@ -269,6 +269,38 @@ def kit_file(files, config: dict, kind: int, template: int, crest: Image.Image |
     raise ValueError(f'unknown kit source {source!r}')
 
 
+KIT_COLORS = ('teamcolorprim', 'teamcolorsec', 'teamcolortert')  # teamkits columns, each + r/g/b
+
+
+def _dominant(pixels: np.ndarray) -> np.ndarray:
+    """The color most pixels ([[r, g, b]...]) have, give or take the shading."""
+    bins = pixels >> 5
+    codes = bins[:, 0] * 64 + bins[:, 1] * 8 + bins[:, 2]
+    center = np.median(pixels[codes == np.bincount(codes).argmax()], axis=0)
+    return np.median(pixels[np.abs(pixels - center).max(axis=1) < 48], axis=0).astype(int)
+
+
+def kit_colors(jersey: Image.Image | None, shorts: Image.Image | None) -> dict[str, list[int]]:
+    """The colors the database keeps of a kit ({column prefix: [r, g, b]}), read from its pictures by the rule of the
+    game's own kits: first = the main color of the jersey, second = its next color when it covers a tenth of the
+    jersey (else the first again), third = the main color of the shorts. A picture left out gives no color."""
+    def pixels(picture):
+        a = np.asarray(picture.convert('RGBA').resize((128, 128), Image.Resampling.NEAREST)).reshape(-1, 4).astype(int)
+        return a[a[:, 3] >= 128][:, :3]
+    out = {}
+    if jersey is not None and len(shirt := pixels(jersey)):
+        first = second = _dominant(shirt)
+        others = shirt[np.abs(shirt - first).max(axis=1) >= 64]
+        if len(others):
+            color = _dominant(others)
+            if (np.abs(others - color).max(axis=1) < 48).sum() >= len(shirt) / 10:
+                second = color
+        out['teamcolorprim'], out['teamcolorsec'] = first.tolist(), second.tolist()
+    if shorts is not None and len(short := pixels(shorts)):
+        out['teamcolortert'] = _dominant(short).tolist()
+    return out
+
+
 def minikit(files, config: dict, kind: int, template: int, picture: Image.Image | None) -> bytes:
     """The minikit (kit picture of the menus): the user's picture, the game kit's own, or the model's shirt shape
     tinted with the kit's first color."""

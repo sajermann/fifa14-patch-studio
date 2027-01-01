@@ -11,7 +11,7 @@ import { useFrom } from '@/lib/back'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api } from '@/api/client'
 import { DateCells, DateHeads } from '@/components/common/dates'
-import { OriginalBadge, OverallBadge } from '@/components/common/detail'
+import { Badge, OriginalBadge, OverallBadge } from '@/components/common/detail'
 import { EntityIssues } from '@/components/common/form'
 import { Photo } from '@/components/common/pictures'
 import { BulkActions, RowCheckbox, SelectAllCheckbox, SelectAllDialog, useListSelection } from '@/components/common/selection'
@@ -146,10 +146,10 @@ export function PlayersPage() {
                 <OverallBadge value={p.overall} />
               </TableCell>
               <TableCell className="text-center">{p.position_name ?? '—'}</TableCell>
-              <TableCell className="text-center tabular-nums">{p.birthdate ?? '—'}</TableCell>
+              <TableCell className="text-center tabular-nums">{p.birthdate_suspect ? <span title={`${p.birthdate} · ${t('player.suspectHint')}`}><Badge tone="warn">?</Badge></span> : (p.birthdate ?? '—')}</TableCell>
               <TableCell className="text-center text-muted-foreground tabular-nums">{p.id}</TableCell>
               <TableCell>
-                {p.nationality != null && p.nationality_name ? (
+                {p.nationality_suspect ? <span title={`${p.nationality_name ?? p.nationality} · ${t('player.suspectHint')}`}><Badge tone="warn">?</Badge></span> : p.nationality != null && p.nationality_name ? (
                   <Link to={`/countries/${p.nationality}`} state={from.state} className="underline-offset-4 hover:underline focus-visible:underline">
                     {p.nationality_name}
                   </Link>

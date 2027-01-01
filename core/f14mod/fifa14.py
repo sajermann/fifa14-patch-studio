@@ -233,7 +233,6 @@ KIT_CODE_VALUES = {'jerseysleevelengthcode': (0, 1), 'socklengthcode': (0, 1, 2)
                    'hasseasonaljersey': (0, 1, 2, 3, 4)}  # hasseasonaljersey only shows in cold / snow matches
 
 DATE_ZERO = datetime.date(1582, 10, 14)  # database dates are days since this day
-SUSPECT_SHARE = 0.20  # a birth date shared by more than this share of the players is a placeholder
 # The year the game counts the players' ages from outside the Career, whatever the calendar's first year
 # (CALSTART_YEAR): Edit teams > Transfers lists only players of 16 or more, so a player born after 1997 is missing
 # there. The build can write the birth dates this many years earlier than today's (birthdate_years) so the game sees
@@ -319,12 +318,6 @@ class Fifa14Source:
         self.team_kits: dict[int, list[dict]] = {}
         for row in self.rows('teamkits'):
             self.team_kits.setdefault(row['teamtechid'], []).append(row)
-        counts: dict[int, int] = {}
-        for p in self.players.values():
-            if p.get('birthdate') is not None:
-                counts[p['birthdate']] = counts.get(p['birthdate'], 0) + 1
-        total = len(self.players) or 1
-        self.suspect_birthdates = {d for d, n in counts.items() if n / total > SUSPECT_SHARE}
         self.national_teams = {n['teamid']: nid for nid, n in self.nations.items() if n.get('teamid', -1) >= 0}
 
     def tables_with(self, column: str) -> list[str]:

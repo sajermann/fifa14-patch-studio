@@ -394,6 +394,10 @@ class _Converter:
         if _int(pl.get('nationality_id')):
             values['nationality'] = pl['nationality_id']
         tables = {'player_sources': [{'template': None}]}
+        # what the package says the source patch never filled in (`nationality_suspect`: packages since 01/01/2027)
+        suspects = {name: int(pl.get(f'{name}_suspect') is True and name in values) for name in ('birthdate', 'nationality')}
+        if any(suspects.values()):
+            tables['player_suspects'] = [suspects]
         face = {}
         for path, part in ((pl.get('face') or {}).get('files') or {}).items():
             game_path = path.lower()

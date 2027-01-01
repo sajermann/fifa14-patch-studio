@@ -455,6 +455,9 @@ export interface PlayerRow extends Dated {
   position: number | null
   position_name: string | null
   birthdate: string | null
+  /** The value came in as a placeholder of the source patch and nobody corrected it. */
+  birthdate_suspect: boolean
+  nationality_suspect: boolean
   height: number | null
   nationality: number | null
   nationality_name: string | null
@@ -803,6 +806,9 @@ export interface PlayerDetail extends EditForm, Dated {
   position: number | null
   position_name: string | null
   birthdate: string | null
+  /** The value came in as a placeholder of the source patch and nobody corrected it. */
+  birthdate_suspect: boolean
+  nationality_suspect: boolean
   height: number | null
   weight: number | null
   nationality: number | null

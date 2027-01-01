@@ -138,8 +138,8 @@ class BuildCache:
             else:
                 self.misses += 1
 
-    def get(self, k):
-        """{name: bytes} stored under k, or None."""
+    def get(self, k, patch_files=True):
+        """{name: bytes} stored under k, or None. patch_files = the entry holds files of the patch (counted as reused)."""
         if not self.folder:
             self._count(False)
             return None
@@ -151,7 +151,7 @@ class BuildCache:
         except (OSError, zipfile.BadZipFile, KeyError):
             self._count(False)
             return None
-        self._count(True, len(files))
+        self._count(True, len(files) if patch_files else 0)
         return files
 
     def put(self, k, files):
